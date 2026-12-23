@@ -37,6 +37,17 @@ lines are now, or refuses if it can't be certain.
   ranges inside the file are accepted. Placing an edit after a change is tested, not proved.
 - **Switch:** `--edit text|lines`. `text`, the exact-match edit, is still the default. The choice is saved with the session.
 
+### The base is extensible
+
+Like pi, the harness can be changed by the model that runs in it. An extension is one AILANG file whose exported
+functions become tools. pi's extensions are TypeScript with full access, registered through an API. Ours need no API,
+because an AILANG function's type already gives its arguments and its effects, and the compiler holds it to them.
+
+- **Built:** tools, `on_call` and `on_result` hooks, replacing built-in tools, and loading again on change. Starting one takes about 25 ms.
+- **Next:** commands for the person (`/name`), and stream rules as extensions.
+- **New tactics start as extensions** when they can. `look` already is one.
+- **Folder:** only `~/.oma/extensions`. A project's own folder would run a stranger's code on opening their repository, so it needs a way to ask first.
+
 ### Tactic 2: stream rules
 
 A rule is a pattern and a reminder. If the reply matches while it is being written, stop it, discard it,
@@ -54,7 +65,7 @@ oh-my-pi connects language servers and debuggers. AILANG's compiler can answer m
 including effects and proofs.
 
 - **Built:** saving an `.ail` file returns the `check` and `verify` results in the same turn.
-- **Next, a `look` tool:** a module's types, effects, contracts and direct calls without its code. `ailang inspect` already gives this.
+- **Built, as an extension:** `look` lists a module's functions with their types and effects, without the code.
 - **Then:** who calls this function, and what type belongs here. `ailang lsp` has references and hover,
   and a hole (`_?`) reports the type it needs.
 - **Verdicts must be right.** Building tactic 1, we found `verify` reporting a counterexample to a contract
@@ -179,9 +190,10 @@ result gets one saying the run stopped, because providers reject a conversation 
 | # | What | Needs | Done when |
 |---|---|---|---|
 | 1 | Base agent: one prompt, tools, sessions, resume | Nothing | **Built.** Still to do: one real job with a real model |
-| 2 | Tagged line edits | Nothing | **Built.** Still to do: the comparison |
-| 3 | Edit benchmark and first comparison | Access to the model | `docs/TACTICS.md` has its first result |
-| 4 | `look` tool and compiler questions | Nothing | Compared on jobs that use unfamiliar modules |
+| 2 | Tagged line edits | Nothing | **Built and compared.** Not the default |
+| 3 | Edit benchmark and first comparison | Access to the model | **Done:** [`docs/TACTICS.md`](../../docs/TACTICS.md) |
+| 3a | Extensions the model can write, and line-by-line chat | Nothing | **Built.** Commands and stream rules to come |
+| 4 | `look` tool and compiler questions | Nothing (`look` is built) | Compared on jobs that use unfamiliar modules |
 | 5 | World underneath, then World's own tools | A person to approve World sessions | The three sides are compared on cost, damage, resuming and explaining |
 | 6 | Stream rules, on text then on tool arguments | `ToolCallDelta` for the second half | Compared on AILANG writing jobs |
 | 7 | Interactive screen | Terminal input fix ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | A person can use it for an hour without a stuck key |
@@ -276,6 +288,7 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 | No event for tool arguments as they stream | Marked as future work in `std/ai`; reported | Our OpenAI provider sees them; for other models, check the finished call |
 | Tools don't work with OpenAI's light models | Reported 23 December | Our own OpenAI provider |
 | Finished replies leave out hidden reasoning tokens, which are billed | Reported 23 December | Take them from the streaming callback |
+| `openrouter:` is sent as part of the model name in step calls | Reported 23 December | The worker removes it |
 | Launch time | [#2935](https://github.com/sunholo-data/ailang/issues/2935) | None |
 | No single-file programs | Reported | Install AILANG |
 

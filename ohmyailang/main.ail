@@ -1,25 +1,28 @@
 module ohmyailang/main
 
--- The command line: oma [-m MODEL] [--effort E] [--edit text|lines] [--max-steps N] [--resume] PROMPT
+-- The command line. With a prompt, oma does one job; without one, it chats until Ctrl-D.
 import std/clock (now)
 import std/env (getArgs, getEnvOr)
 import std/fs (readFileResult, fileExists)
-import std/io (eprintln, exit)
+import std/io (eprint, eprintln, readLineOpt, exit)
 import std/list (reverse, drop)
 import std/option (Some, None)
 import std/result (Result, Ok, Err)
-import std/string (split, join, stringToInt, trim)
-import ohmyailang/loop (turns)
+import std/string (split, join, stringToInt, trim, endsWith)
+import ohmyailang/extensions (Extension, reload, changes, guide)
+import ohmyailang/loop (Totals, turns, host, tell)
+import ohmyailang/model (Setup)
 import ohmyailang/session (append, create, folder, latest, load, message)
 
-export type Options = { model: string, effort: string, edit: string, maxSteps: int, resume: bool, prompt: string } deriving (Eq)
+export type Options = { model: string, effort: string, edit: string, maxSteps: int, resume: bool, extensions: bool, files: [string], prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { model: "", effort: "", edit: "", maxSteps: 200, resume: false, prompt: "" }
+pure func defaults() -> Options = { model: "", effort: "", edit: "", maxSteps: 200, resume: false, extensions: true, files: [], prompt: "" }
 
-pure func usage() -> string = "usage: oma [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--resume] PROMPT"
+pure func usage() -> string = "usage: oma [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [-e FILE.ail] [--no-extensions] [--resume] [PROMPT]"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
-  [] => if trim(o.prompt) == "" then Err(usage()) else Ok(o),
+  [] => Ok(o),
+  "--help" :: _ => Err(usage()),
   "-m" :: m :: rest => parseArgs(rest, { o | model: m }),
   "--effort" :: e :: rest => parseArgs(rest, { o | effort: e }),
   "--edit" :: e :: rest => if e == "text" || e == "lines" then parseArgs(rest, { o | edit: e }) else Err("--edit is text or lines"),
@@ -27,6 +30,8 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
     Some(k) if k > 0 => parseArgs(rest, { o | maxSteps: k }),
     _ => Err("--max-steps needs a number above 0")
   },
+  "-e" :: f :: rest => if endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
+  "--no-extensions" :: rest => parseArgs(rest, { o | extensions: false }),
   "--resume" :: rest => parseArgs(rest, { o | resume: true }),
   "--" :: rest => parseArgs([], { o | prompt: join(" ", rest) }),
   x :: rest => parseArgs(rest, { o | prompt: trim("${o.prompt} ${x}") })
@@ -45,7 +50,9 @@ func instructions(dir: string) -> string ! {FS} {
   if dir == "" || fileExists("${dir}/.git") then here else "${instructions(parent(dir))}${here}"
 }
 
-func system(cwd: string) -> string ! {FS} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${instructions(cwd)}"
+func system(cwd: string, extDir: string) -> string ! {FS} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${if extDir == "" then "" else guide(extDir)}${instructions(cwd)}"
+
+pure func extensionDir(o: Options, home: string) -> string = if o.extensions then "${home}/.oma/extensions" else ""
 
 func begin(o: Options, home: string, cwd: string) -> Result[(string, string, string), string] ! {FS, Clock} {
   let dir = folder(home, cwd)
@@ -58,30 +65,54 @@ func begin(o: Options, home: string, cwd: string) -> Result[(string, string, str
   } else if o.model == "" then Err("choose a model with -m or OMA_MODEL")
   else match create(dir, now(), o.model, if o.edit == "" then "text" else o.edit, cwd) {
     Err(e) => Err(e),
-    Ok(path) => match append(path, message("system", system(cwd))) {
+    Ok(path) => match append(path, message("system", system(cwd, extensionDir(o, home)))) {
       Err(e) => Err(e),
       Ok(_) => Ok((path, o.model, if o.edit == "" then "text" else o.edit))
     }
   }
 }
 
+-- One message from the person, answered.
+func reply(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} = match append(s.session, message("user", prompt)) {
+  Err(e) => {
+    eprintln("oma: ${e}")
+    (1, exts)
+  },
+  Ok(_) => {
+    let (code, t, exts2) = turns(s, exts, { steps: 0, tokensIn: 0, cached: 0, thinking: 0, tokensOut: 0 })
+    eprintln("oma: ${show(t.steps)} steps, ${show(t.tokensIn)} tokens in (${show(t.cached)} cached), ${show(t.tokensOut)} out, ${show(t.thinking)} thinking")
+    (code, exts2)
+  }
+}
+
+func chat(s: Setup, exts: [Extension]) -> int ! {IO, FS, Process, Stream, Clock} {
+  eprint("\n> ")
+  match readLineOpt() {
+    None => 0,
+    Some(line) => if trim(line) == "" then chat(s, exts) else {
+      let (_, exts2) = reply(s, exts, line)
+      chat(s, exts2)
+    }
+  }
+}
+
 func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
-  let cwd = getEnvOr("OMA_CWD", "")
-  match begin(o, getEnvOr("HOME", ""), cwd) {
+  let home = getEnvOr("HOME", "")
+  match begin(o, home, getEnvOr("OMA_CWD", "")) {
     Err(e) => {
       eprintln("oma: ${e}")
       1
     },
-    Ok((path, model, edit)) => match append(path, message("user", o.prompt)) {
-      Err(e) => {
-        eprintln("oma: ${e}")
-        1
-      },
-      Ok(_) => {
-        let setup = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, openai: getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }
-        let (code, t) = turns(setup, { steps: 0, tokensIn: 0, cached: 0, thinking: 0, tokensOut: 0 })
-        eprintln("oma: ${show(t.steps)} steps, ${show(t.tokensIn)} tokens in (${show(t.cached)} cached), ${show(t.tokensOut)} out, ${show(t.thinking)} thinking")
+    Ok((path, model, edit)) => {
+      let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, openai: getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home) }
+      let exts = reload(host(s), [])
+      tell(changes([], exts))
+      if trim(o.prompt) != "" then {
+        let (code, _) = reply(s, exts, o.prompt)
         code
+      } else {
+        eprintln("oma: chatting with ${model}. Ctrl-D ends; --resume goes on later.")
+        chat(s, exts)
       }
     }
   }

@@ -2,48 +2,72 @@ module ohmyailang/loop
 
 -- Ask the model, run the tools it calls, repeat. Everything is saved before the next step,
 -- so a stopped run can go on with --resume.
-import std/ai (ToolCall)
+import std/ai (ToolCall, ToolSchema)
 import std/clock (sleep)
 import std/io (println, eprintln)
-import std/list (length as listLength)
+import std/list (length as listLength, forEachE)
+import std/option (Some, None)
 import std/result (Result, Ok, Err)
+import std/string (join, trim)
+import ohmyailang/extensions (Extension, Host, reload, changes, findTool, withBuiltIns, call, refusal, rewrite)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (Next, RunTools, Finished, CutOff, StepLimit, next, retryWaitMs)
 import ohmyailang/session (append, message, toolResult, noteUsage, noteNative)
-import ohmyailang/text (printable)
-import ohmyailang/tools (decodeAction, describe, run)
+import ohmyailang/text (printable, clip)
+import ohmyailang/tools (decodeAction, describe, run, schemas)
 
 export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int }
 
-func askAgain(s: Setup, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} = match ask(s) {
+func askAgain(s: Setup, tools: [ToolSchema], attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} = match ask(s, tools) {
   Ok(r) => Ok(r),
   Err(f) => {
     let wait = retryWaitMs(attempt, f.retryable)
     if wait < 0 then Err(f) else {
       eprintln("oma: ${printable(f.why)}; trying again in ${show(wait / 1000)} s")
       sleep(wait)
-      askAgain(s, attempt + 1)
+      askAgain(s, tools, attempt + 1)
     }
   }
 }
 
-func runCalls(s: Setup, calls: [ToolCall]) -> Result[(), string] ! {IO, FS, Process} = match calls {
-  [] => Ok(()),
-  c :: rest => {
+export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles, dir: s.extDir, scratch: s.session }
+
+export func tell(lines: [string]) -> () ! {IO} = forEachE(\l. eprintln("oma: ${printable(l)}"), lines)
+
+func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Process} = match findTool(exts, c.name) {
+  Some(t) => {
+    eprintln("> ${printable("${c.name} ${clip(c.arguments, 200)}")}")
+    match call(host(s), t, if trim(c.arguments) == "" then "{}" else c.arguments, 120000) { Ok(out) => clip(out, 60000), Err(e) => "error: ${clip(e, 4000)}" }
+  },
+  None => {
     let action = decodeAction(c.name, c.arguments)
     eprintln("> ${printable(describe(action))}")
-    match append(s.session, toolResult(c.id, run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen" }))) {
+    run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir })
+  }
+}
+
+-- Extensions are read again after each call, so a new one is ready for the model's next step.
+func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extension], string] ! {IO, FS, Process} = match calls {
+  [] => Ok(exts),
+  c :: rest => {
+    let no = refusal(host(s), exts, c.name, c.arguments)
+    let out = if no != "" then "error: ${no}" else rewrite(host(s), exts, c.name, c.arguments, perform(s, exts, c))
+    if no != "" then tell([no]) else ()
+    let exts2 = reload(host(s), exts)
+    let news = changes(exts, exts2)
+    tell(news)
+    match append(s.session, toolResult(c.id, join("\n", out :: news))) {
       Err(e) => Err(e),
-      Ok(_) => runCalls(s, rest)
+      Ok(_) => runCalls(s, exts2, rest)
     }
   }
 }
 
 -- Exit codes: 0 done, 1 failed, 2 stopped early.
-export func turns(s: Setup, t: Totals) -> (int, Totals) ! {IO, FS, Process, Stream, Clock} = match askAgain(s, 0) {
+export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) ! {IO, FS, Process, Stream, Clock} = match askAgain(s, withBuiltIns(schemas(s.edit), exts), 0) {
   Err(f) => {
     eprintln("oma: ${printable(f.why)}")
-    (1, t)
+    (1, t, exts)
   },
   Ok(r) => {
     if r.content != "" then println("") else ()
@@ -53,24 +77,24 @@ export func turns(s: Setup, t: Totals) -> (int, Totals) ! {IO, FS, Process, Stre
     match append(s.session, { message("assistant", r.content) | tool_calls: r.calls }) {
       Err(e) => {
         eprintln("oma: could not save the session: ${e}")
-        (1, t2)
+        (1, t2, exts)
       },
       Ok(_) => match next(t2.steps, s.maxSteps, listLength(r.calls), r.finish == "length") {
-        Finished => (0, t2),
+        Finished => (0, t2, exts),
         CutOff => {
           eprintln("oma: the reply was cut off at the model's output limit")
-          (2, t2)
+          (2, t2, exts)
         },
         StepLimit => {
           eprintln("oma: stopped after ${show(t2.steps)} steps; use --resume to go on")
-          (2, t2)
+          (2, t2, exts)
         },
-        RunTools => match runCalls(s, r.calls) {
+        RunTools => match runCalls(s, exts, r.calls) {
           Err(e) => {
             eprintln("oma: could not save the session: ${e}")
-            (1, t2)
+            (1, t2, exts)
           },
-          Ok(_) => turns(s, t2)
+          Ok(exts2) => turns(s, exts2, t2)
         }
       }
     }

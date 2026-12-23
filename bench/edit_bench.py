@@ -89,7 +89,7 @@ def run(job, side, model, n):
             time.sleep(2)
             try:
                 os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):  # already gone
                 pass
             _, err = p.communicate()
         log = [json.loads(l) for f in home.glob(".oma/sessions/*/*.jsonl") for l in f.read_text().splitlines()]

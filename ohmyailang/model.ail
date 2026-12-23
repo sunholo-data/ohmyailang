@@ -1,8 +1,8 @@
 module ohmyailang/model
 
 -- Starts the worker, shows the reply as it arrives, and reads back the finished reply.
-import std/ai (ToolCall)
-import std/fs (readFileResult, removeFileResult)
+import std/ai (ToolCall, ToolSchema)
+import std/fs (readFileResult, writeFileResult, removeFileResult)
 import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, getBool, getArray, jo, kv, js)
 import std/list (map)
@@ -12,12 +12,13 @@ import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith,
 import std/string (startsWith)
 import ohmyailang/session (decodeCall)
 import ohmyailang/text (printable)
+import ohmyailang/tools (encodeSchemas)
 
 export type Reply = { content: string, calls: [ToolCall], finish: string, native: [Json], tokensIn: int, cached: int, thinking: int, tokensOut: int }
 
 export type Failure = { why: string, retryable: bool }
 
-export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, openai: string }
+export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, openai: string, extFiles: [string], extDir: string }
 
 func show1(e: StreamEvent) -> bool ! {IO} = match e {
   SourceText(_, line) => {
@@ -40,21 +41,27 @@ pure func parseReply(text: string) -> Result[Reply, Failure] = match decode(text
   }
 }
 
+-- How OpenRouter names this program in its rankings and logs. Other providers ignore it.
+pure func openRouterApp() -> [string] = ["--openrouter-referer", "https://github.com/sunholo-data/ohmyailang", "--openrouter-title", "Oh My AILANG", "--openrouter-categories", "cli-agent"]
+
 -- std/ai still uses OpenAI's older API, which refuses tools on its current light models.
 -- So GPT models get our own worker, which may reach only the one address.
-pure func workerArgs(s: Setup) -> [string] = if not startsWith(s.model, "gpt-") then ["--caps", "IO,FS,AI", "--ai", s.model, "--ai-timeout", "900s"]
+pure func workerArgs(s: Setup) -> [string] = if not startsWith(s.model, "gpt-") then ["--caps", "IO,FS,AI", "--ai", s.model, "--ai-timeout", "900s"] ++ openRouterApp()
 else ["--caps", "IO,FS,Env,Stream", "--stream-idle-timeout", "10m", "--stream-max-duration", "30m", "--stream-max-message", "16MB"] ++ (if startsWith(s.openai, "http://127.0.0.1") then ["--stream-allow-http", "--stream-allow-localhost"] else ["--stream-allow-domains", "api.openai.com"])
 
 pure func workerFile(s: Setup) -> string = if startsWith(s.model, "gpt-") then "worker_openai" else "worker"
 
-export func ask(s: Setup) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
+export func ask(s: Setup, tools: [ToolSchema]) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
   let reply = "${s.session}.reply"
   let _ = removeFileResult(reply)
-  let args = encode(jo([kv("session", js(s.session)), kv("reply", js(reply)), kv("model", js(s.model)), kv("effort", js(s.effort)), kv("edit", js(s.edit)), kv("url", js(s.openai))]))
+  let toolFile = "${s.session}.tools"
+  let _ = writeFileResult(toolFile, encodeSchemas(tools))
+  let args = encode(jo([kv("session", js(s.session)), kv("reply", js(reply)), kv("model", js(s.model)), kv("effort", js(s.effort)), kv("tools", js(toolFile)), kv("url", js(s.openai))]))
   let worker = asyncExecProcessLines(s.ailang, ["run", "--package-dir", s.home] ++ workerArgs(s) ++ ["--no-print", "--entry", "main", "--args-json", args, "${s.home}/ohmyailang/${workerFile(s)}.ail"], "model", 1)
   let _ = selectEventsWith([worker], { idleTimeoutMs: 900000, maxDurationMs: 3600000 }, show1)
   let _ = cancelProcessSource(worker)
   let got = readFileResult(reply)
+  let _ = removeFileResult(toolFile)
   let _ = removeFileResult(reply)
   match got {
     Ok(t) => parseReply(t),

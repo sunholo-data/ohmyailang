@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import time
@@ -26,7 +27,7 @@ def oma(tmp_path):
             self.stub = Stub(script)
             env = {"PATH": os.environ["PATH"], "HOME": str(home), "OMA_MODEL": "ollama:stub",
                    "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", **env}
-            return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         def __call__(self, script, *args, **env):
             p = self.start(script, *args, **env)
@@ -144,8 +145,8 @@ def test_runs_through_a_link(oma, tmp_path):
     assert oma([{"say": "hi"}], "go") == 0, oma.err
 
 
-def test_needs_a_prompt_and_a_model(oma):
-    assert oma([]) == 1 and "usage" in oma.err
+def test_help_and_needs_a_model(oma):
+    assert oma([], "--help") == 1 and "usage" in oma.err
     assert oma([], "go", OMA_MODEL="") == 1 and "choose a model" in oma.err
     assert not oma.stub.seen
 
@@ -253,3 +254,14 @@ def test_openai_cut_off_reply_is_not_success(oma):
 def test_the_openai_key_can_only_go_to_openai(oma):
     assert oma([], "go", **{**GPT, "OMA_OPENAI_URL": "https://example.com/v1"}) == 1
     assert "not in allowlist" in oma.err or "not allowed" in oma.err, oma.err
+
+
+def test_openrouter_knows_the_app_and_sees_one_session(oma, tmp_path):
+    real, log, fake = shutil.which("ailang"), tmp_path / "log", tmp_path / "ailang"
+    fake.write_text(f'#!/bin/sh\necho "$OPENROUTER_SESSION_ID $*" >> "{log}"\nexec "{real}" "$@"\n')
+    fake.chmod(0o755)
+    assert oma([{"tools": [["bash", {"command": "true"}]]}, {"say": "ok"}], "hi", OMA_AILANG=str(fake)) == 0, oma.err
+    calls = [l for l in log.read_text().splitlines() if "worker.ail" in l]
+    assert len(calls) == 2 and len({c.split()[0] for c in calls}) == 1 and calls[0].startswith("oma-")
+    for part in ("--openrouter-referer https://github.com/sunholo-data/ohmyailang", "--openrouter-title Oh My AILANG", "--openrouter-categories cli-agent"):
+        assert part in calls[0]

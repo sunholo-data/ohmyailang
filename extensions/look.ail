@@ -1,0 +1,20 @@
+module look
+
+import std/bytes (toString)
+import std/json (decode, encode, getArray, getString)
+import std/list (flatMap, filterMap, map)
+import std/option (Some, None, getOrElse)
+import std/process (exec)
+import std/result (Ok, Err)
+import std/string (join)
+
+pure func lines(report: string) -> string = match decode(report) {
+  Err(e) => "error: ${e}",
+  Ok(j) => join("\n", flatMap(\f. getOrElse(getString(f, "module"), "") :: map(\s. "  ${getOrElse(getString(s, "name"), "")}${getOrElse(getString(s, "signature"), "")}", getOrElse(getArray(f, "symbols"), [])), getOrElse(getArray(j, "files"), [])))
+}
+
+-- List the functions of an AILANG file or folder with their types and effects, without the code. Cheaper than reading the file.
+export func look(a: { path: string }) -> string ! {Process} = match exec("ailang", ["inspect", a.path, "--json"]) {
+  Ok(o) => if o.exitCode == 0 then lines(toString(o.stdout)) else "error: ${toString(o.stdout)}${toString(o.stderr)}",
+  Err(e) => "error: ${show(e)}"
+}

@@ -14,7 +14,7 @@ import std/stream (httpStreamPost, sseResponse, sourceOfConn, selectEventsWith, 
 import std/string (contains)
 import ohmyailang/openai (request, finished, refused, isLast)
 import ohmyailang/session (load, encodeCall)
-import ohmyailang/tools (schemas)
+import ohmyailang/tools (loadSchemas)
 import ohmyailang/worker (leave, failed)
 
 -- A handler can't keep what it has seen, so the last event waits in a file.
@@ -49,12 +49,12 @@ func onRefusal(last: string, e: StreamEvent) -> bool ! {FS} = match e {
   _ => true
 }
 
-export func main(a: { session: string, reply: string, model: string, effort: string, edit: string, url: string }) -> () ! {IO, FS, Env, Stream} = match load(a.session) {
+export func main(a: { session: string, reply: string, model: string, effort: string, tools: string, url: string }) -> () ! {IO, FS, Env, Stream} = match load(a.session) {
   Err(e) => leave(a.reply, failed("Session", e, false)),
   Ok(s) => {
     let last = "${a.reply}.last"
     let _ = removeFileResult(last)
-    let body = request(a.model, a.effort, sha256Hex(a.session), s.messages, s.native, schemas(a.edit))
+    let body = request(a.model, a.effort, sha256Hex(a.session), s.messages, s.native, loadSchemas(a.tools))
     match httpStreamPost("${a.url}/responses", body, { headers: [{ name: "Authorization", value: "Bearer ${getEnvOr("OPENAI_API_KEY", "")}" }] }) {
       Err(e) => leave(a.reply, failed("OpenAI", show(e), not contains(show(e), "allowlist"))),
       Ok(conn) => {

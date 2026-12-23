@@ -5,8 +5,8 @@ import std/ai (ToolSchema, ToolCall)
 import std/bytes (toString)
 import std/fs (readFileResult, writeFileResult, isFile, isDir, listDir, mkdirAllResult)
 import std/crypto (sha256Hex)
-import std/json (Json, decode, getString, getInt, getArray)
-import std/list (length as listLength, reverse, take, drop, filterMap)
+import std/json (Json, decode, encode, getString, getInt, getArray, jo, ja, kv, js)
+import std/list (length as listLength, map, reverse, take, drop, filterMap)
 import std/option (Option, Some, None, getOrElse)
 import std/process (execWith, ProcessOutput, ProcessError, NotAllowed, NotFound as NoProgram, PermissionDenied, Timeout, OutputLimitExceeded, SpawnFailed, AbnormalExit)
 import std/result (Result, Ok, Err)
@@ -22,7 +22,8 @@ pure func schema(name: string, description: string, props: string, required: str
 pure func prop(name: string, kind: string, about: string) -> string = "\"${name}\":{\"type\":\"${kind}\",\"description\":\"${about}\"}"
 
 -- Where a run keeps what the tools need. `edit` is the edit tactic: "text" or "lines".
-export type Place = { ailang: string, edit: string, seen: string }
+-- Files in `ext` are checked by the extension loader, not here.
+export type Place = { ailang: string, edit: string, seen: string, ext: string }
 
 pure func editSchema(edit: string) -> ToolSchema = if edit != "lines" then
   schema("edit", "Replace text in a file. `old` must match exactly and occur once; leave out the line numbers that read adds.", join(",", [prop("path", "string", "File"), prop("old", "string", "Text to replace"), prop("new", "string", "Text to put there")]), "\"path\",\"old\",\"new\"")
@@ -37,6 +38,19 @@ export pure func schemas(edit: string) -> [ToolSchema] = [
   schema("grep", "Search file contents with an extended regular expression.", join(",", [prop("pattern", "string", "Regular expression"), prop("path", "string", "Where to look; the working folder if left out")]), "\"pattern\""),
   schema("glob", "Find files by name, such as *.py or src/*.ts.", join(",", [prop("pattern", "string", "Name pattern"), prop("path", "string", "Where to look; the working folder if left out")]), "\"pattern\"")
 ]
+
+export pure func encodeSchemas(ts: [ToolSchema]) -> string = encode(ja(map(\t. jo([kv("name", js(t.name)), kv("description", js(t.description)), kv("parameters", js(t.parameters))]), ts)))
+
+pure func decodeSchema(j: Json) -> Option[ToolSchema] = match (getString(j, "name"), getString(j, "description"), getString(j, "parameters")) {
+  (Some(n), Some(d), Some(p)) => Some({ name: n, description: d, parameters: p }),
+  _ => None
+}
+
+-- The model worker reads the tools the parent left for it.
+export func loadSchemas(path: string) -> [ToolSchema] ! {FS} = match readFileResult(path) {
+  Err(_) => [],
+  Ok(t) => match decode("{\"tools\":${t}}") { Ok(j) => filterMap(decodeSchema, getOrElse(getArray(j, "tools"), [])), Err(_) => [] }
+}
 
 pure func need(j: Json, key: string, k: string -> Action) -> Action = match getString(j, key) {
   Some(v) => k(v),
@@ -146,7 +160,7 @@ func save(path: string, text: string, done: string, at: Place) -> string ! {FS, 
   Err(e) => "error: ${e}",
   Ok(_) => match writeFileResult(path, text) {
     Err(e) => "error: ${e}",
-    Ok(_) => "${remember(at, path, text)}${done}${verdict(path, text, at.ailang)}"
+    Ok(_) => "${remember(at, path, text)}${done}${if at.ext != "" && startsWith(path, "${at.ext}/") then "" else verdict(path, text, at.ailang)}"
   }
 }
 

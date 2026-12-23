@@ -11,9 +11,9 @@ import std/json (Json, encode, jo, ja, kv, js, jb, jint)
 import std/list (map)
 import std/option (getOrElse)
 import std/result (Ok, Err)
-import std/string (stringToInt)
+import std/string (stringToInt, startsWith, substring, length)
 import ohmyailang/session (load, encodeCall)
-import ohmyailang/tools (schemas)
+import ohmyailang/tools (loadSchemas)
 
 -- The finished reply does not count hidden reasoning, which is billed, and a callback can't
 -- keep state, so that count waits in a file.
@@ -29,6 +29,11 @@ func piece(thinking: string, e: AIStreamEvent) -> () ! {IO, FS} = match e {
   }
 }
 
+-- `openrouter:` picks the provider when the worker starts. AILANG would send it as part of the name.
+export pure func wireName(model: string) -> string tests [("openrouter:z-ai/glm-5.3", "z-ai/glm-5.3"), ("claude-haiku-5-5", "claude-haiku-5-5")] {
+  if startsWith(model, "openrouter:") then substring(model, 11, length(model)) else model
+}
+
 export pure func failed(code: string, why: string, retryable: bool) -> Json = jo([kv("error", js("${code}: ${why}")), kv("retryable", jb(retryable))])
 
 -- Rename into place, so the parent never reads half a reply.
@@ -37,11 +42,11 @@ export func leave(path: string, j: Json) -> () ! {IO, FS} = match writeFileResul
   Err(e) => println(e)
 }
 
-export func main(a: { session: string, reply: string, model: string, effort: string, edit: string }) -> () ! {IO, FS, AI} = match load(a.session) {
+export func main(a: { session: string, reply: string, model: string, effort: string, tools: string }) -> () ! {IO, FS, AI} = match load(a.session) {
   Err(e) => leave(a.reply, failed("Session", e, false)),
   Ok(s) => {
     let options = if a.effort == "" then "{}" else encode(jo([kv("reasoning_effort", js(a.effort))]))
-    match stepWithStreamOptions(a.model, s.messages, schemas(a.edit), [{ position: "system", ttl: "ephemeral" }], options, \e. piece("${a.reply}.thinking", e)) {
+    match stepWithStreamOptions(wireName(a.model), s.messages, loadSchemas(a.tools), [{ position: "system", ttl: "ephemeral" }], options, \e. piece("${a.reply}.thinking", e)) {
       Err(e) => leave(a.reply, failed(e.code, e.message, e.retryable)),
       Ok(r) => {
         let thought = match readFileResult("${a.reply}.thinking") { Ok(n) => getOrElse(stringToInt(n), 0), Err(_) => 0 }

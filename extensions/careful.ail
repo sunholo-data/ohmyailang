@@ -1,0 +1,10 @@
+module careful
+
+import std/list (any)
+import std/string (contains)
+
+-- Refuse shell commands that throw work away. It reads the command's text, so it catches slips, not tricks.
+export pure func on_call(a: { arguments: string, tool: string }) -> string =
+  if a.tool == "bash" && any(\bad. contains(a.arguments, bad), ["git reset --hard", "git checkout -- ", "git clean -", "push --force", "push -f"])
+  then "this command can throw work away; ask the person first"
+  else ""

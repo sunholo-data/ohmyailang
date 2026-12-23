@@ -1,0 +1,236 @@
+module ohmyailang/extensions
+
+-- An extension is one .ail file. Each function it exports becomes a tool: the comment above it is
+-- the description, its record type is the arguments, and its effects are all it may use. Two names
+-- are hooks: on_call runs before every tool call and on_result after it.
+-- Files are read again after every tool call, so the model can write a tool and then use it.
+import std/ai (ToolSchema)
+import std/bytes (toString)
+import std/fs (readFileResult, writeFileResult, removeFileResult, isDir, listDir)
+import std/json (Json, decode, encode, getString, getInt, getArray, jo, ja, kv, js, jb)
+import std/list (map, filter, filterMap, flatMap, any, find, reverse, take, sortBy)
+import std/option (Option, Some, None, getOrElse)
+import std/process (execWith, ProcessEnvVar, ProcessOutput, ProcessError, Timeout)
+import std/result (Result, Ok, Err)
+import std/string (split, join, trim, startsWith, endsWith, contains, substring, length, compare)
+import ohmyailang/text (clip)
+
+export type Tool = { file: string, schema: ToolSchema, takesNothing: bool, effects: [string] }
+
+-- `problem` says why the file was not loaded; then it has no tools.
+export type Extension = { file: string, text: string, tools: [Tool], problem: string }
+
+export type Host = { ailang: string, files: [string], dir: string, scratch: string }
+
+pure func nameOf(file: string) -> string tests [("/a/count.ail", "count"), ("count.ail", "count")] {
+  match reverse(split(file, "/")) { last :: _ => substring(last, 0, length(last) - 4), [] => file }
+}
+
+-- The comment lines directly above line `n`.
+export pure func commentAbove(text: string, n: int) -> string tests [
+  (("-- a\n\n-- b\n-- c\nexport", 5), "b c"), (("x\nexport", 2), ""), (("export", 1), "")
+] {
+  join(" ", reverse(comments(reverse(take(n - 1, split(text, "\n"))))))
+}
+
+pure func comments(above: [string]) -> [string] = match above {
+  l :: rest => if startsWith(l, "--") then trim(substring(l, 2, length(l))) :: comments(rest) else [],
+  [] => []
+}
+
+pure func kindOf(t: string) -> Option[Json] = match t {
+  "string" => Some(jo([kv("type", js("string"))])),
+  "int" => Some(jo([kv("type", js("integer"))])),
+  "float" => Some(jo([kv("type", js("number"))])),
+  "bool" => Some(jo([kv("type", js("boolean"))])),
+  _ => if startsWith(t, "list[") && endsWith(t, "]") then match kindOf(substring(t, 5, length(t) - 1)) {
+    Some(k) => Some(jo([kv("type", js("array")), kv("items", k)])),
+    None => None
+  } else None
+}
+
+pure func field(f: string) -> Option[(string, Json)] = match split(f, ": ") {
+  name :: kind :: [] => match kindOf(kind) { Some(k) => Some((name, k)), None => None },
+  _ => None
+}
+
+pure func allFields(fs: [string]) -> Option[[(string, Json)]] = match fs {
+  [] => Some([]),
+  f :: rest => match (field(f), allFields(rest)) { (Some(x), Some(xs)) => Some(x :: xs), _ => None }
+}
+
+-- A function's type, as `ailang inspect` prints it, turned into the JSON schema of its arguments.
+export pure func parameters(signature: string) -> Option[string] tests [
+  ("({ n: int, path: string }) -> string ! {FS}", Some("{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"path\":{\"type\":\"string\"}},\"required\":[\"n\",\"path\"]}")),
+  ("({ xs: list[string] }) -> string", Some("{\"type\":\"object\",\"properties\":{\"xs\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"xs\"]}")),
+  ("(()) -> string", Some("{\"type\":\"object\",\"properties\":{},\"required\":[]}")),
+  ("({ a: string }) -> int", None),
+  ("({ a: { b: int } }) -> string", None),
+  ("(string, int) -> string", None)
+] {
+  match split(signature, ") -> ") {
+    args :: result :: [] => if result != "string" && not startsWith(result, "string ! ") then None
+      else if args == "(()" then Some(schemaOf([]))
+      else if not startsWith(args, "({ ") || not endsWith(args, " }") then None
+      else match allFields(split(substring(args, 3, length(args) - 2), ", ")) { Some(fs) => Some(schemaOf(fs)), None => None },
+    _ => None
+  }
+}
+
+pure func schemaOf(fs: [(string, Json)]) -> string = encode(jo([kv("type", js("object")), kv("properties", jo(map(\f. match f { (n, k) => kv(n, k) }, fs))), kv("required", ja(map(\f. match f { (n, _) => js(n) }, fs)))]))
+
+pure func texts(j: Json, key: string) -> [string] = filterMap(\x. getString(jo([kv("v", x)]), "v"), getOrElse(getArray(j, key), []))
+
+-- Model keys stay with the model worker, so an extension can't use AI or Secret.
+pure func grantable(e: string) -> bool = any(\x. x == e, ["IO", "FS", "Net", "Env", "Process", "Clock", "Stream", "Rand"])
+
+-- An effect can carry details, such as Net[scope=public]; permission goes by its name.
+pure func plainEffect(e: string) -> string tests [("Net[scope=public]", "Net"), ("FS @limit=2", "FS"), ("IO", "IO")] {
+  match split(e, "[") { a :: _ => match split(a, " ") { b :: _ => b, [] => a }, [] => e }
+}
+
+pure func hookType(name: string) -> string = match name {
+  "on_call" => "({ arguments: string, tool: string }) -> string",
+  "on_result" => "({ arguments: string, result: string, tool: string }) -> string",
+  _ => ""
+}
+
+pure func isHook(name: string) -> bool = hookType(name) != ""
+
+pure func toTool(file: string, text: string, s: Json) -> Result[Tool, string] {
+  let name = getOrElse(getString(s, "name"), "")
+  let signature = getOrElse(getString(s, "signature"), "")
+  let effects = map(plainEffect, texts(s, "effects"))
+  let about = commentAbove(text, getOrElse(getInt(s, "line"), 1))
+  match filter(\e. not grantable(e), effects) {
+    e :: _ => Err("${name} uses ${e}, which extensions may not"),
+    [] => match parameters(signature) {
+      None => Err("${name} must take one record of string, int, float, bool or lists of those, or (), and return string; don't export helpers"),
+      Some(p) => if isHook(name) && signature != hookType(name) && not startsWith(signature, "${hookType(name)} ! ") then Err("${name} must have the type ${hookType(name)}")
+        else if about == "" && not isHook(name) then Err("${name} needs a comment on the line above; it tells the model what the tool does")
+        else Ok({ file: file, schema: { name: name, description: about, parameters: p }, takesNothing: startsWith(signature, "(())"), effects: effects })
+    }
+  }
+}
+
+pure func toolsOf(file: string, text: string, symbols: [Json]) -> Result[[Tool], string] = match symbols {
+  [] => Ok([]),
+  s :: rest => match (toTool(file, text, s), toolsOf(file, text, rest)) {
+    (Err(e), _) => Err(e),
+    (_, Err(e)) => Err(e),
+    (Ok(t), Ok(ts)) => Ok(t :: ts)
+  }
+}
+
+pure func exported(report: string) -> [Json] = match decode(report) {
+  Err(_) => [],
+  Ok(j) => filter(\s. contains(encode(s), "\"exported\":true"), flatMap(\f. getOrElse(getArray(f, "symbols"), []), getOrElse(getArray(j, "files"), [])))
+}
+
+-- Extension files live outside any package, so the compiler warns about their module names.
+pure func withoutWarning(s: string) -> string = trim(join("\n", filter(\l. not contains(l, "MOD010 (relaxed)") && not contains(l, "Running under --relax-modules"), split(s, "\n"))))
+
+pure func noKey(name: string) -> ProcessEnvVar = { key: name, value: "" }
+
+func compiler(h: Host, args: [string], ms: int) -> Result[string, string] ! {Process} {
+  let env = { key: "AILANG_RELAX_MODULES", value: "1" } :: map(noKey, ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OLLAMA_API_KEY"])
+  match execWith({ cmd: h.ailang, args: args, env: env, clearEnv: false, cwd: "", timeoutMs: ms }) {
+    Ok(o) => if o.exitCode == 0 then Ok(toString(o.stdout)) else Err(withoutWarning("${toString(o.stdout)}${toString(o.stderr)}")),
+    Err(Timeout(n, _, _)) => Err("stopped after ${show(n / 1000)} s"),
+    Err(e) => Err(show(e))
+  }
+}
+
+func open(h: Host, file: string, text: string) -> Extension ! {Process} {
+  let failed = \why. { file: file, text: text, tools: [], problem: why }
+  match compiler(h, ["inspect", file, "--json"], 60000) {
+    Err(e) => failed(clip(e, 4000)),
+    Ok(report) => match toolsOf(file, text, exported(report)) {
+      Err(e) => failed(e),
+      Ok([]) => failed("it exports no functions"),
+      Ok(ts) => { file: file, text: text, tools: ts, problem: "" }
+    }
+  }
+}
+
+func fileList(h: Host) -> [string] ! {FS} = h.files ++ (if h.dir == "" || not isDir(h.dir) then [] else map(\f. "${h.dir}/${f}", sortBy(compare, filter(\f. endsWith(f, ".ail"), listDir(h.dir)))))
+
+func reopen(h: Host, old: [Extension], files: [string]) -> [Extension] ! {FS, Process} = match files {
+  [] => [],
+  f :: rest => {
+    let text = match readFileResult(f) { Ok(t) => t, Err(_) => "" }
+    let e = match find(\x. x.file == f && x.text == text, old) { Some(same) => same, None => open(h, f, text) }
+    e :: reopen(h, old, rest)
+  }
+}
+
+-- Only files whose text changed are compiled again.
+export func reload(h: Host, old: [Extension]) -> [Extension] ! {FS, Process} = reopen(h, old, fileList(h))
+
+pure func about(e: Extension) -> string = if e.problem != "" then "extension ${nameOf(e.file)} was not loaded: ${e.problem}"
+else "extension ${nameOf(e.file)} loaded: ${join(", ", map(\t. "${t.schema.name}${if t.effects == [] then "" else " (${join(", ", t.effects)})"}", e.tools))}"
+
+-- What changed between two loads, one line each.
+export pure func changes(old: [Extension], now: [Extension]) -> [string] =
+  map(about, filter(\e. not any(\o. o.file == e.file && o.text == e.text, old), now))
+  ++ map(\o. "extension ${nameOf(o.file)} was removed", filter(\o. not any(\e. e.file == o.file, now), old))
+
+pure func allTools(es: [Extension]) -> [Tool] = flatMap(\e. e.tools, es)
+
+-- The first extension to claim a name keeps it.
+export pure func findTool(es: [Extension], name: string) -> Option[Tool] = if isHook(name) then None else find(\t. t.schema.name == name, allTools(es))
+
+pure func firsts(ts: [Tool], seen: [string]) -> [ToolSchema] = match ts {
+  [] => [],
+  t :: rest => if isHook(t.schema.name) || any(\n. n == t.schema.name, seen) then firsts(rest, seen) else t.schema :: firsts(rest, t.schema.name :: seen)
+}
+
+-- An extension can replace a built-in tool by using its name.
+export pure func withBuiltIns(builtIn: [ToolSchema], es: [Extension]) -> [ToolSchema] {
+  let mine = firsts(allTools(es), [])
+  filter(\b. not any(\m. m.name == b.name, mine), builtIn) ++ mine
+}
+
+pure func withoutLastNewline(s: string) -> string = if endsWith(s, "\n") then substring(s, 0, length(s) - 1) else s
+
+export func call(h: Host, t: Tool, arguments: string, ms: int) -> Result[string, string] ! {FS, Process} {
+  let args = "${h.scratch}.args"
+  match writeFileResult(args, if t.takesNothing then "null" else arguments) {
+    Err(e) => Err(e),
+    Ok(_) => {
+      let out = compiler(h, ["run", "--caps", join(",", t.effects), "--entry", t.schema.name, "--args-file", args, t.file], ms)
+      let _ = removeFileResult(args)
+      match out { Ok(s) => Ok(withoutLastNewline(s)), Err(e) => Err(e) }
+    }
+  }
+}
+
+pure func hooks(es: [Extension], name: string) -> [Tool] = filter(\t. t.schema.name == name, allTools(es))
+
+-- "" lets the call through. A guard that crashes refuses, because it did not say yes.
+export func refusal(h: Host, es: [Extension], tool: string, arguments: string) -> string ! {FS, Process} = ask(h, hooks(es, "on_call"), encode(jo([kv("tool", js(tool)), kv("arguments", js(arguments))])))
+
+func ask(h: Host, guards: [Tool], args: string) -> string ! {FS, Process} = match guards {
+  [] => "",
+  g :: rest => match call(h, g, args, 10000) {
+    Err(e) => "extension ${nameOf(g.file)} failed: ${clip(e, 2000)}",
+    Ok(why) => if trim(why) == "" then ask(h, rest, args) else "refused by extension ${nameOf(g.file)}: ${why}"
+  }
+}
+
+-- Each on_result gets the last one's text. One that crashes changes nothing, and says so.
+export func rewrite(h: Host, es: [Extension], tool: string, arguments: string, result: string) -> string ! {FS, Process} = pass(h, hooks(es, "on_result"), tool, arguments, result)
+
+func pass(h: Host, hs: [Tool], tool: string, arguments: string, result: string) -> string ! {FS, Process} = match hs {
+  [] => result,
+  t :: rest => {
+    let next = match call(h, t, encode(jo([kv("tool", js(tool)), kv("arguments", js(arguments)), kv("result", js(result))])), 10000) {
+      Ok(s) => s,
+      Err(e) => "${result}\n[extension ${nameOf(t.file)} failed: ${clip(e, 2000)}]"
+    }
+    pass(h, rest, tool, arguments, next)
+  }
+}
+
+-- For the system prompt.
+export pure func guide(dir: string) -> string = "\n\n# Extensions\nYou can change this harness while it runs. Save an AILANG file as ${dir}/NAME.ail (starting `module NAME`) and it loads at once; the tool result says if it did not. Every exported function is a new tool. The `--` comment directly above it is the tool's description. It takes one record (string, int, float, bool or lists of those), returns string, and may use only the effects in its type. A tool with a built-in's name replaces it.\n```\nmodule count\n\nimport std/fs (readFile)\nimport std/list (length)\nimport std/string (split)\n\n-- Count the lines in a file.\nexport func count_lines(a: { path: string }) -> string ! {FS} = show(length(split(readFile(a.path), \"\\n\")))\n```\nTwo names are hooks. `on_call(a: { tool: string, arguments: string }) -> string` runs before each tool call; return \"\" to allow it, or the reason to refuse. `on_result(a: { tool: string, arguments: string, result: string }) -> string` returns the result the model sees. Run `ailang prompt` to learn the syntax. Extensions stay for later sessions, so write one only when the user asks or agrees."
