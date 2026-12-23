@@ -144,7 +144,7 @@ func submit(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} {
   match split(words, " ") {
     "" :: _ => u,
     "/quit" :: _ => { clear | quit: true },
-    "/help" :: _ => draw(clear, ["/help         List the commands.", "/model NAME   Use another model.", "/new          Start a new session.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""]),
+    "/help" :: _ => draw(clear, ["/help         List the commands.", "/model NAME   Use another model.", "/new          Start a new session.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""]),
     "/model" :: name :: [] => draw({ clear | model: name }, [dim("The next message goes to ${plain(name)}."), ""]),
     "/new" :: _ => if busy(u) then draw(u, [dim("Stop this run first, with Esc.")]) else {
       match another(u) {
@@ -254,7 +254,7 @@ pure func earlier(m: Message, columns: int) -> [string] = if m.content == "" the
 func history(path: string, columns: int) -> [string] ! {FS} = match load(path) {
   Err(_) => [],
   Ok(s) => {
-    let spoken = filter(\m. m.content != "" && (m.role == "user" || m.role == "assistant"), s.messages)
+    let spoken = filter(\m. m.content != "" && not startsWith(m.content, "<harness>") && (m.role == "user" || m.role == "assistant"), s.messages)
     foldl(\acc m. acc ++ earlier(m, columns), [], if listLength(spoken) > 10 then drop(listLength(spoken) - 10, spoken) else spoken)
   }
 }

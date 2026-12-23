@@ -8,6 +8,7 @@ import std/list (length as listLength)
 import std/option (Some, None)
 import std/result (Result, Ok, Err)
 import std/string (join, trim)
+import ohmyailang/compact (Same, Shorter, Trouble, makeRoom, onlyNotes, recall, recallSchema, tooLong)
 import ohmyailang/extensions (Extension, Host, reload, changes, findTool, withBuiltIns, call, refusal, rewrite)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (Next, RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
@@ -18,15 +19,39 @@ import ohmyailang/tools (decodeAction, describe, change, run, schemas)
 
 export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
 
-func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} = match ask(s, host(s), exts, mayStop(stops), withBuiltIns(schemas(s.edit), exts)) {
+-- Says what it did. True if old results are left out, now or before.
+export func room(s: Setup, exts: [Extension], force: bool) -> (bool, int) ! {IO, FS, Process} = match makeRoom(host(s), exts, s.session, s.context, force) {
+  Trouble(e) => {
+    note(s.json, "could not make room: ${e}")
+    (false, 0)
+  },
+  Same(before, say) => {
+    notes(s.json, say)
+    (before, 0)
+  },
+  Shorter(saved, say) => {
+    notes(s.json, say)
+    (true, saved)
+  }
+}
+
+func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} {
+  let (trimmed, _) = room(s, exts, false)
+  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(if trimmed then schemas(s.edit) ++ [recallSchema()] else schemas(s.edit), exts)) {
   Ok(r) => Ok(r),
-  Err(f) => {
+  Err(f) => if tooLong(f.why) then {
+    note(s.json, f.why)
+    -- Each round leaves out at least one more result, so this ends.
+    let (_, saved) = room(s, exts, true)
+    if saved > 0 then askAgain(s, exts, stops, attempt) else Err({ why: "the conversation is too long for the model, and nothing more can be left out; start a new session", retryable: false })
+  } else {
     let wait = retryWaitMs(attempt, f.retryable)
     if wait < 0 then Err(f) else {
       note(s.json, "${f.why}; trying again in ${show(wait / 1000)} s")
       sleep(wait)
       askAgain(s, exts, stops, attempt + 1)
     }
+  }
   }
 }
 
@@ -37,7 +62,10 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Proc
     started(s.json, "${c.name} ${clip(c.arguments, 200)}", "")
     match call(host(s), t, if trim(c.arguments) == "" then "{}" else c.arguments, 120000) { Ok(out) => clip(out, 60000), Err(e) => "error: ${clip(e, 4000)}" }
   },
-  None => {
+  None => if c.name == "recall" then {
+    started(s.json, "recall ${clip(c.arguments, 200)}", "")
+    recall(s.session, c.arguments)
+  } else {
     let action = decodeAction(c.name, c.arguments)
     started(s.json, describe(action), change(action))
     run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir })
@@ -97,7 +125,10 @@ export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Exte
         (1, t2, exts)
       },
       Ok(_) => match next(t2.steps, s.maxSteps, listLength(r.calls), r.finish == "length") {
-        Finished => (0, t2, exts),
+        Finished => if t2.steps < s.maxSteps && onlyNotes(s.session) then match append(s.session, message("user", "<harness>Go on with the task. If it is already done, say so in one line.</harness>")) {
+          Err(_) => (0, t2, exts),
+          Ok(_) => turns(s, exts, t2)
+        } else (0, t2, exts),
         CutOff => {
           note(s.json, "the reply was cut off at the model's output limit")
           (2, t2, exts)

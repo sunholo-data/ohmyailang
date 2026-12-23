@@ -21,7 +21,7 @@ export type Reply = { objection: string, content: string, calls: [ToolCall], fin
 
 export type Failure = { why: string, retryable: bool }
 
-export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, openai: string, extFiles: [string], extDir: string, json: bool }
+export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, openai: string, extFiles: [string], extDir: string, json: bool, context: int }
 
 func removeFolder(dir: string) -> Result[(), string] ! {FS} {
   forEachE(\f. ignore(removeFileResult("${dir}/${f}")), listDir(dir))

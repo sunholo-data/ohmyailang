@@ -39,3 +39,26 @@ ensures { result >= 1000, result <= 600000 }
 {
   if seconds <= 0 then 120000 else if seconds > 600 then 600000 else seconds * 1000
 }
+
+-- How many tokens to come down to, or -1 to leave the conversation alone. Half, so it is rare.
+export pure func roomTarget(tokens: int, limit: int, force: bool) -> int ! {}
+requires { tokens >= 0, limit > 0 }
+ensures { (result == 0 - 1) == (not force && tokens < limit), result <= tokens, result <= limit }
+{
+  if not force && tokens < limit then 0 - 1 else if tokens < limit then tokens / 2 else limit / 2
+}
+
+-- Whether tool result `n` may be left out. The model has seen the first `known` of them.
+export pure func mayLeaveOut(n: int, known: int, size: int, noteSize: int) -> bool ! {}
+ensures { result == (n <= known && size > noteSize) }
+{
+  n <= known && size > noteSize
+}
+
+-- Saving little is not worth making the provider read the whole conversation afresh.
+export pure func worthIt(saved: int, limit: int, force: bool) -> bool ! {}
+requires { saved >= 0, limit > 0 }
+ensures { force || not result || saved * 10 >= limit }
+{
+  force || saved * 10 >= limit
+}

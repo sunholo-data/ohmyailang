@@ -45,7 +45,7 @@ box stays below it.
 | Up, Down | Earlier messages |
 | Ctrl-D | Leaves; `oma --resume` goes on later |
 
-Commands: `/help`, `/model NAME`, `/new`, `/quit`, and any from extensions.
+Commands: `/help`, `/model NAME`, `/new`, `/compact`, `/quit`, and any from extensions.
 
 `--plain` chats line by line instead, as does a pipe. `--json` prints one JSON event per line, which is what the
 screen itself reads, so another program can show a run its own way.
@@ -74,13 +74,14 @@ There is nothing to register. The comment is the tool's description, the type gi
 is all it may touch: if the code used the network, it would not compile. Ask `oma` for a tool and it can write
 one itself. Files are loaded again when they change, and a tool named like a built-in one replaces it.
 
-Three names are hooks:
+Four names are hooks:
 
 | Hook | Runs | Returns |
 |---|---|---|
 | `on_stream(a: { tool: string, text: string })` | at each new line of a reply, or of a tool's arguments | `""` to go on, or why to stop and start again |
 | `on_call(a: { tool: string, arguments: string })` | before each tool call | `""` to allow it, or why not |
 | `on_result(a: { tool: string, arguments: string, result: string })` | after each tool call | what the model sees |
+| `on_compact(a: { results: string, tokens: int, target: int })` | when the conversation is too long | the numbers of the old results to leave out |
 
 With OpenAI models, `on_stream` sees tool arguments as they are written. With others it sees them when they are
 finished, still before anything runs. A reply can be stopped twice in a row; the third goes through. Stopped
@@ -89,10 +90,34 @@ replies are billed, but the provider doesn't say for how much, so `oma` counts t
 A function named `cmd_review(a: { text: string })` is your command `/review`: what it returns is sent to the model.
 `/help` lists commands.
 
-[`extensions/`](extensions) has three to try: `look.ail` lists the functions in AILANG code without reading it all, and
-`careful.ail` refuses commands that throw work away, and
-`no_gaps.ail` stops a file being written with "rest of the code" where the code should be. Load one with `-e extensions/look.ail`, or copy it into the folder.
+[`extensions/`](extensions) has four to try: `look.ail` lists the functions in AILANG code without reading it all,
+`careful.ail` refuses commands that throw work away, `no_gaps.ail` stops a file being written with "rest of the code"
+where the code should be, and `keep_edits.ail` is another way to make room. Load one with `-e extensions/look.ail`, or copy it into the folder.
 `--no-extensions` starts without the folder.
+
+**Extensions from packages.** An extension can import any AILANG package. Put an `ailang.toml` that names the package
+in the extensions folder and run `ailang lock` there. The extension is then a few lines that pass the call on:
+
+```ailang
+module compact
+
+import pkg/you/your_package/pick (pick)
+
+export pure func on_compact(a: { results: string, target: int, tokens: int }) -> string = pick(a.results, a.target)
+```
+
+Add the file to use that way, remove it to go back to the built-in one.
+
+## Long conversations
+
+At 100,000 tokens (`--context` changes it), `oma` asks the model to write down what it still needs. Then it leaves the
+oldest file reads and command output out of what it sends, down to half. Your messages, the model's replies and results
+it hasn't seen yet always stay, whichever extension picks. The session file keeps everything, and the model can `recall`
+an old result. If the provider says a conversation is too long, `oma` makes room and tries again.
+
+`/compact` does it now. For a model with a small context, such as many local ones, set `--context` below its size.
+
+Long messages and the text of old edits are not shortened yet, so a very long job can still run out of room.
 
 ## What limits it
 

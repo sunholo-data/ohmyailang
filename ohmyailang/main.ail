@@ -17,15 +17,15 @@ import ohmyailang/text (printable)
 import ohmyailang/ui (run as openScreen)
 
 import ohmyailang/extensions (Extension, reload, changes, guide, commandOf, findCommand, commandList, call)
-import ohmyailang/loop (Totals, turns, host)
+import ohmyailang/loop (Totals, turns, host, room)
 import ohmyailang/model (Setup)
 import ohmyailang/session (append, create, folder, latest, load, message)
 
-export type Options = { model: string, effort: string, edit: string, maxSteps: int, resume: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, prompt: string } deriving (Eq)
+export type Options = { model: string, effort: string, edit: string, maxSteps: int, resume: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { model: "", effort: "", edit: "", maxSteps: 200, resume: false, extensions: true, files: [], json: false, plain: false, session: "", prompt: "" }
+pure func defaults() -> Options = { model: "", effort: "", edit: "", maxSteps: 200, resume: false, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [-e FILE.ail] [--no-extensions] [--plain] [--json] [--resume] [PROMPT]"
+pure func usage() -> string = "usage: oma [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--plain] [--json] [--resume] [PROMPT]"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(o),
@@ -36,6 +36,10 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   "--max-steps" :: n :: rest => match stringToInt(n) {
     Some(k) if k > 0 => parseArgs(rest, { o | maxSteps: k }),
     _ => Err("--max-steps needs a number above 0")
+  },
+  "--context" :: n :: rest => match stringToInt(n) {
+    Some(k) if k > 0 => parseArgs(rest, { o | context: k }),
+    _ => Err("--context needs a number of tokens above 0")
   },
   "-e" :: f :: rest => if endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
   "--no-extensions" :: rest => parseArgs(rest, { o | extensions: false }),
@@ -90,7 +94,12 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
   match commandOf(line) {
     None => answer(s, exts, line),
     Some(("help", _)) => {
-      notes(s.json, "/help  List the commands." :: commandList(exts))
+      notes(s.json, "/help  List the commands." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
+      (0, exts)
+    },
+    Some(("compact", _)) => {
+      let (_, saved) = room(s, exts, true)
+      if saved == 0 then note(s.json, "there is nothing to leave out") else ()
       (0, exts)
     },
     Some((name, text)) => match findCommand(exts, name) {
@@ -136,7 +145,7 @@ func hasScreen() -> bool ! {IO, Env} = getEnvOr("TERM", "dumb") != "dumb" && (ma
 
 -- Flags a screen gives each run it starts.
 pure func passedOn(o: Options) -> [string] =
-  (if o.effort == "" then [] else ["--effort", o.effort]) ++ ["--max-steps", show(o.maxSteps)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ flatMap(\f. ["-e", f], o.files)
+  (if o.effort == "" then [] else ["--effort", o.effort]) ++ ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ flatMap(\f. ["-e", f], o.files)
 
 func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let home = getEnvOr("HOME", "")
@@ -146,7 +155,7 @@ func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
       1
     },
     Ok((path, model, edit)) => {
-      let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, openai: getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json }
+      let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, openai: getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         code

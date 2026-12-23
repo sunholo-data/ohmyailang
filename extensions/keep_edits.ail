@@ -1,0 +1,18 @@
+module keep_edits
+
+import std/json (Json, decode, getString, getInt)
+import std/list (filterMap)
+import std/option (Option, Some, None)
+import std/result (Ok, Err)
+import std/string (split, join)
+
+pure func number(line: string) -> Option[string] = match decode(line) {
+  Err(_) => None,
+  Ok(j) => match (getString(j, "tool"), getInt(j, "n")) {
+    (Some(tool), Some(n)) => if tool == "edit" || tool == "write" then None else Some(show(n)),
+    _ => None
+  }
+}
+
+-- Another way to make room: leave out every old result except those of edits, however big they are.
+export pure func on_compact(a: { results: string, target: int, tokens: int }) -> string = join(" ", filterMap(number, split(a.results, "\n")))

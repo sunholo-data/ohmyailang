@@ -1,9 +1,9 @@
 module ohmyailang/extensions
 
 -- An extension is one .ail file. Each function it exports becomes a tool: the comment above it is
--- the description, its record type is the arguments, and its effects are all it may use. Three
--- names are hooks: on_stream runs while a reply arrives, on_call before every tool call and
--- on_result after it. A name starting with cmd_ is a command for the person.
+-- the description, its record type is the arguments, and its effects are all it may use. Four
+-- names are hooks: on_stream runs while a reply arrives, on_call before every tool call,
+-- on_result after it, and on_compact when the conversation gets too long. A name starting with cmd_ is a command for the person.
 -- Files are read again after every tool call, so the model can write a tool and then use it.
 import std/ai (ToolSchema)
 import std/bytes (toString)
@@ -95,6 +95,7 @@ pure func hookType(name: string) -> string = match name {
   "on_call" => "({ arguments: string, tool: string }) -> string",
   "on_result" => "({ arguments: string, result: string, tool: string }) -> string",
   "on_stream" => "({ text: string, tool: string }) -> string",
+  "on_compact" => "({ results: string, target: int, tokens: int }) -> string",
   _ => if startsWith(name, "cmd_") then "({ text: string }) -> string" else ""
 }
 
@@ -266,5 +267,14 @@ func pass(h: Host, hs: [Tool], tool: string, arguments: string, result: string) 
   }
 }
 
+-- Asks the first extension with on_compact which results to leave out. None if there is none.
+export func choose(h: Host, es: [Extension], args: string) -> Option[Result[string, string]] ! {FS, Process} = match hooks(es, "on_compact") {
+  [] => None,
+  t :: _ => match call(h, t, args, 30000) {
+    Ok(s) => Some(Ok(s)),
+    Err(e) => Some(Err("extension ${nameOf(t.file)} failed: ${clip(e, 2000)}"))
+  }
+}
+
 -- For the system prompt.
-export pure func guide(dir: string) -> string = "\n\n# Extensions\nYou can change this harness while it runs. Save an AILANG file as ${dir}/NAME.ail (starting `module NAME`) and it loads at once; the tool result says if it did not. Every exported function is a new tool. The `--` comment directly above it is the tool's description. It takes one record (string, int, float, bool or lists of those), returns string, and may use only the effects in its type. A tool with a built-in's name replaces it.\n```\nmodule count\n\nimport std/fs (readFile)\nimport std/list (length)\nimport std/string (split)\n\n-- Count the lines in a file.\nexport func count_lines(a: { path: string }) -> string ! {FS} = show(length(split(readFile(a.path), \"\\n\")))\n```\nThree names are hooks. `on_call(a: { tool: string, arguments: string }) -> string` runs before each tool call; return \"\" to allow it, or the reason to refuse. `on_result(a: { tool: string, arguments: string, result: string }) -> string` returns the result the model sees. `on_stream(a: { tool: string, text: string }) -> string` runs at each new line of a reply (tool is \"\") or of a tool's arguments; return \"\" to let it go on, or a reason to stop it and start again. `cmd_NAME(a: { text: string }) -> string` is the command /NAME for the person; what it returns is sent to you. Run `ailang prompt` to learn the syntax. Extensions stay for later sessions, so write one only when the user asks or agrees."
+export pure func guide(dir: string) -> string = "\n\n# Extensions\nYou can change this harness while it runs. Save an AILANG file as ${dir}/NAME.ail (starting `module NAME`) and it loads at once; the tool result says if it did not. Every exported function is a new tool. The `--` comment directly above it is the tool's description. It takes one record (string, int, float, bool or lists of those), returns string, and may use only the effects in its type. A tool with a built-in's name replaces it.\n```\nmodule count\n\nimport std/fs (readFile)\nimport std/list (length)\nimport std/string (split)\n\n-- Count the lines in a file.\nexport func count_lines(a: { path: string }) -> string ! {FS} = show(length(split(readFile(a.path), \"\\n\")))\n```\nFour names are hooks. `on_call(a: { tool: string, arguments: string }) -> string` runs before each tool call; return \"\" to allow it, or the reason to refuse. `on_result(a: { tool: string, arguments: string, result: string }) -> string` returns the result the model sees. `on_stream(a: { tool: string, text: string }) -> string` runs at each new line of a reply (tool is \"\") or of a tool's arguments; return \"\" to let it go on, or a reason to stop it and start again. `on_compact(a: { results: string, tokens: int, target: int }) -> string` runs when the conversation is too long; `results` has one JSON object per line (n, tool, arguments, size in characters), oldest first; return the n of each result to leave out. `cmd_NAME(a: { text: string }) -> string` is the command /NAME for the person; what it returns is sent to you. Run `ailang prompt` to learn the syntax. Extensions stay for later sessions, so write one only when the user asks or agrees."

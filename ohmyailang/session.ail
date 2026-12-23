@@ -4,8 +4,8 @@ module ohmyailang/session
 -- The model worker reads the same file, so the conversation has a single copy.
 import std/ai (Message, ToolCall)
 import std/fs (appendFileResult, readFileResult, listDir, isDir, mkdirAll)
-import std/json (Json, decode, encode, getString, getArray, jo, ja, kv, js, jint)
-import std/list (map, filter, filterMap, flatMap, any, maximumString)
+import std/json (Json, decode, encode, getString, getInt, getArray, jo, ja, kv, js, jint)
+import std/list (map, filter, filterMap, flatMap, any, find, reverse, maximumString)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/string (split, trim, endsWith, replace)
@@ -25,17 +25,25 @@ export pure func decodeCall(j: Json) -> ToolCall = { id: getOrElse(getString(j, 
 
 export pure func encodeMessage(m: Message) -> Json = jo([kv("role", js(m.role)), kv("content", js(m.content)), kv("tool_calls", ja(map(encodeCall, m.tool_calls))), kv("tool_call_id", js(m.tool_call_id))])
 
-pure func decodeMessage(j: Json) -> Option[Message] = match getString(j, "role") {
+export pure func decodeMessage(j: Json) -> Option[Message] = match getString(j, "role") {
   None => None,
   Some(role) => Some({ role: role, content: getOrElse(getString(j, "content"), ""), tool_calls: map(decodeCall, getOrElse(getArray(j, "tool_calls"), [])), tool_call_id: getOrElse(getString(j, "tool_call_id"), ""), media: [] })
 }
 
 -- Every tool call needs an answer or providers refuse the conversation. A run stopped
--- part-way leaves calls open, so close them where they stand.
+-- part-way leaves calls open, so close them where they stand. Answers come right after their call.
 export pure func closeOpenCalls(ms: [Message]) -> [Message] =
-  flatMap(\m. m :: map(\c. toolResult(c.id, "error: the run stopped before this finished; it may have partly run"), filter(\c. not answered(ms, c.id), m.tool_calls)), ms)
+  close(ms, [])
 
-pure func answered(ms: [Message], id: string) -> bool = any(\m. m.role == "tool" && m.tool_call_id == id, ms)
+pure func close(ms: [Message], done: [Message]) -> [Message] = match ms {
+  [] => reverse(done),
+  m :: rest => close(rest, reverse(map(\c. toolResult(c.id, "error: the run stopped before this finished; it may have partly run"), filter(\c. not answered(rest, c.id), m.tool_calls))) ++ (m :: done))
+}
+
+pure func answered(after: [Message], id: string) -> bool = match after {
+  m :: rest => m.role == "tool" && (m.tool_call_id == id || answered(rest, id)),
+  [] => false
+}
 
 pure func decodeNative(j: Json) -> Option[Native] = match (getString(j, "native_for"), getArray(j, "native")) {
   (Some(call), Some(items)) => Some({ call: call, items: items }),
@@ -44,13 +52,24 @@ pure func decodeNative(j: Json) -> Option[Native] = match (getString(j, "native_
 
 export func noteNative(path: string, call: string, items: [Json]) -> Result[(), string] ! {FS} = appendFileResult(path, "${encode(jo([kv("native_for", js(call)), kv("native", ja(items))]))}\n")
 
-pure func parseLines(text: string) -> [Json] = filterMap(\l. match decode(l) { Ok(j) => Some(j), Err(_) => None }, filter(\l. trim(l) != "", split(text, "\n")))
+export pure func rowsOf(text: string) -> [Json] = filterMap(\l. match decode(l) { Ok(j) => Some(j), Err(_) => None }, filter(\l. trim(l) != "", split(text, "\n")))
+
+-- Tool results left out to save room (see compact.ail): their number, and the note sent instead.
+pure func leftOut(rows: [Json]) -> [(int, string)] = flatMap(\j. filterMap(\t. match (getInt(t, "n"), getString(t, "note")) { (Some(n), Some(s)) => Some((n, s)), _ => None }, getOrElse(getArray(j, "trim"), [])), rows)
+
+pure func shorten(ms: [Message], notes: [(int, string)], n: int, done: [Message]) -> [Message] = match ms {
+  [] => reverse(done),
+  m :: rest => if m.role != "tool" then shorten(rest, notes, n, m :: done) else match find(\t. match t { (k, _) => k == n }, notes) {
+    Some((_, note)) => shorten(rest, notes, n + 1, { m | content: note } :: done),
+    None => shorten(rest, notes, n + 1, m :: done)
+  }
+}
 
 export pure func parseSession(path: string, text: string) -> Session {
-  let rows = parseLines(text)
+  let rows = rowsOf(text)
   let model = match filterMap(\j. getString(j, "model"), rows) { m :: _ => m, [] => "" }
   let edit = match filterMap(\j. getString(j, "edit"), rows) { e :: _ => e, [] => "text" }
-  { path: path, model: model, edit: edit, messages: closeOpenCalls(filterMap(decodeMessage, rows)), native: filterMap(decodeNative, rows) }
+  { path: path, model: model, edit: edit, messages: closeOpenCalls(shorten(filterMap(decodeMessage, rows), leftOut(rows), 1, [])), native: filterMap(decodeNative, rows) }
 }
 
 -- One round trip through text, including an open call: [roles joined].

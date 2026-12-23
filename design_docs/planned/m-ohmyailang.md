@@ -116,7 +116,7 @@ approve its sessions. `oma` connects over MCP with the `sunholo/mcp_client` pack
 | Rewind | Drop a dead-end exploration, keep a short report | Needs long jobs to show anything |
 | Best of several | Run several attempts, pick one that compiles and runs | Already measured in Motoko; costs a multiple in tokens |
 | Advisor | A second model reviews the work | The first comparisons use one model, so it would review itself |
-| Compaction, subagents | Outlast the context; split work | Needed for long jobs, not for these comparisons |
+| Subagents | Split work | Needed for long jobs, not for these comparisons |
 
 **Left out:** MCP, memory, plan mode, voice, debuggers.
 
@@ -197,12 +197,36 @@ result gets one saying the run stopped, because providers reject a conversation 
 | 5 | World underneath, then World's own tools | A person to approve World sessions | The three sides are compared on cost, damage, resuming and explaining |
 | 6 | Compare stream rules | `ToolCallDelta` for models other than OpenAI's | Compared on AILANG writing jobs |
 | 7 | Interactive screen | Nothing now: reopening the terminal gets past the input fault ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | **Built.** Still to do: a person uses it for an hour |
-| 8 | Rewind, compaction, subagents | Nothing known | A job longer than the model's context finishes |
+| 8a | Compaction 1: leave out old tool results, `recall`, `on_compact` | Nothing | **Built.** Still to do: compare on long jobs |
+| 8b | Compaction 2: a handoff summary when that is not enough | Nothing known | A job longer than the model's context finishes with its early facts intact |
+| 8c | Rewind, subagents | Nothing known | Not designed yet |
 
 The screen came late: tactics can be compared without one. It draws like pi, in the normal terminal and not on a
 separate full-window page, so the terminal's own scrolling and copying work. Each message is answered by a separate
 `oma --json` process: keys keep working while the model is busy, and stopping a run is stopping a process. World
 will do the fencing of commands, so `oma` has no sandbox of its own.
+
+## Compaction
+
+A long job fills the model's context, mostly with old file reads and command output. `compact.ail` leaves the oldest
+of those out of what is sent and puts a one-line note in their place.
+
+- **Nothing is deleted.** The session file gets a line saying what is left out. `recall` returns the original.
+- **A method only picks.** An extension's `on_compact` gets the list and returns numbers. The harness applies them, so
+  no method can drop a message, part a call from its result, or hide a result the model has not seen. `ailang verify`
+  proves the rule that decides which results may go; tests cover the rest.
+- **Notes first.** One step before, the model is asked to write down what it still needs. It can still see everything
+  then, and the provider still has it cached. The first version had only `recall`: in a live test GPT-6 Luna recalled
+  the same results in a circle until it ran out of steps. With notes first, it got every answer right in 7 of 7 runs
+  of that small job, though 2 of them still went back for old results and took twice the tokens.
+- **Rarely, and a lot at once.** It starts at the limit and goes down to half, because each change makes the provider
+  read everything afresh. It does nothing if it would save less than a tenth of the limit.
+- **A refusal is recovered.** If the provider says the conversation is too long, it makes room and tries again.
+- **Methods can be packages.** An extension can import any AILANG package once its folder has an `ailang.toml` and a
+  lock file, so a method can be published, pinned to a version and swapped.
+
+**Not covered yet:** long messages, and the text of old edits and writes, always stay. A job made mostly of those can
+still run out of room. That needs the handoff summary (8b), which needs a wider hook than a list of numbers.
 
 ## Provider packages
 
@@ -243,9 +267,9 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 1,950 lines of AILANG in 15 modules, plus a short start script. The screen is 436 of them. None of it
+- About 2,210 lines of AILANG in 16 modules, plus a short start script. The screen is 436 of them. None of it
   needed a change to AILANG.
-- 67 end-to-end tests that run the real command, 14 of them in a real terminal, plus inline tests and proofs.
+- 90 end-to-end tests that run the real command, 15 of them in a real terminal, plus inline tests and proofs.
 
 Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
 

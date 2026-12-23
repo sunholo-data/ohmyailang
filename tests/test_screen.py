@@ -264,6 +264,18 @@ def test_model_text_cannot_draw(oma, screen):
     assert "> go" in s.now() and s.term.title == ""
 
 
+def test_the_context_limit_reaches_each_run(oma, screen):
+    (oma.dir / "a").write_text("line\n" * 2000)
+    s = screen([{"tools": [["read", {"path": "a"}]]}, {"tools": [["bash", {"command": "true"}]], "in": 500}, {"tools": [["bash", {"command": "true"}]], "in": 7000}, {"say": "noted", "in": 7000}, {"say": "fine now"}], "--context", "6000")
+    s.type("go").enter().wait("fine now").rest()
+    assert "made room" in s.all()
+    assert ["write down every fact" in str(r) for r in s.stub.seen] == [False] * 3 + [True] * 2
+    s.type("/compact").enter().wait("nothing to leave out")
+    s.type(CTRL_D).close()
+    s = screen([], "--resume").wait("fine now")
+    assert "noted" in s.now() and "harness>" not in s.all()
+
+
 def test_flags_reach_each_run(oma, screen):
     (folder(oma) / "count.ail").write_text(COUNT)
     s = screen([{"tools": [["bash", {"command": "true"}]]}] * 3, "--no-extensions", "--max-steps", "1")

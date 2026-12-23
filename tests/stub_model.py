@@ -3,7 +3,8 @@
 The script is a list with one entry per model turn:
   {"tools": [["read", {"path": "a"}], ...]}   tool calls; {"say": "text"} an answer without any
   "pace": 1 sends the reply in pieces, that many seconds apart, and counts them in stub.sent
-  "status": 503 fails that request; "delay": 5 waits first; "finish": "length" cuts the reply off
+  "in": 5000 is the input tokens it reports, 100 if left out
+  "status": 503 fails that request, and "why" is the message; "delay": 5 waits first; "finish": "length" cuts the reply off
 """
 import json
 import threading
@@ -17,7 +18,7 @@ def responses(turn, i):
     if turn.get("say"):
         out.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": turn["say"]}]})
     out += [{"type": "function_call", "call_id": f"call_{i}_{k}", "name": n, "arguments": json.dumps(a)} for k, (n, a) in enumerate(turn.get("tools", []))]
-    usage = {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 60}, "output_tokens": 10, "output_tokens_details": {"reasoning_tokens": 4}}
+    usage = {"input_tokens": turn.get("in", 100), "input_tokens_details": {"cached_tokens": 60}, "output_tokens": 10, "output_tokens_details": {"reasoning_tokens": 4}}
     calls = [e for k, (n, a) in enumerate(turn.get("tools", [])) for e in
              [{"type": "response.output_item.added", "output_index": k + 1, "item": {"type": "function_call", "name": n}}]
              + [{"type": "response.function_call_arguments.delta", "output_index": k + 1, "delta": p} for p in json.dumps(a).replace("\\n", "\\n\0").split("\0")]]
@@ -47,14 +48,14 @@ class Stub:
                 time.sleep(turn.get("delay", 0))
                 status = turn.get("status", 200)
                 if status != 200:
-                    return self.answer(status, "application/json", b'{"error":{"message":"synthetic outage"}}')
+                    return self.answer(status, "application/json", json.dumps({"error": {"message": turn.get("why", "synthetic outage")}}).encode())
                 if self.path.endswith("/responses"):
                     return self.answer(200, "text/event-stream", responses(turn, i), turn.get("pace", 0))
                 calls = [{"index": k, "id": f"call_{i}_{k}", "type": "function",
                           "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a)}}
                          for k, (n, a) in enumerate(turn.get("tools", []))]
                 finish = turn.get("finish", "tool_calls" if calls else "stop")
-                usage = {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110, "completion_tokens_details": {"reasoning_tokens": 4}}
+                usage = {"prompt_tokens": turn.get("in", 100), "completion_tokens": 10, "total_tokens": turn.get("in", 100) + 10, "completion_tokens_details": {"reasoning_tokens": 4}}
                 message = {"role": "assistant", "content": turn.get("say", "")}
                 if calls:
                     message["tool_calls"] = calls
