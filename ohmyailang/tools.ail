@@ -1,0 +1,189 @@
+module ohmyailang/tools
+
+-- What the model can call. `decodeAction` is pure; `run` does the work.
+import std/ai (ToolSchema, ToolCall)
+import std/bytes (toString)
+import std/fs (readFileResult, writeFileResult, isFile, isDir, listDir, mkdirAllResult)
+import std/crypto (sha256Hex)
+import std/json (Json, decode, getString, getInt, getArray)
+import std/list (length as listLength, reverse, take, drop, filterMap)
+import std/option (Option, Some, None, getOrElse)
+import std/process (execWith, ProcessOutput, ProcessError, NotAllowed, NotFound as NoProgram, PermissionDenied, Timeout, OutputLimitExceeded, SpawnFailed, AbnormalExit)
+import std/result (Result, Ok, Err)
+import std/string (split, join, endsWith, contains, trim, length, startsWith, substring)
+import ohmyailang/lines (Change, Applied, Refused, tagOf, edit as editLines)
+import ohmyailang/policy (commandLimitMs)
+import ohmyailang/text (applyEdit, Edited, NotFound, Ambiguous, Unchanged, clip, numbered)
+
+export type Action = Read(string, int, int) | Write(string, string) | Edit(string, string, string) | EditLines(string, string, [Change]) | Bash(string, int) | Grep(string, string) | Glob(string, string) | Bad(string) deriving (Eq)
+
+pure func schema(name: string, description: string, props: string, required: string) -> ToolSchema = { name: name, description: description, parameters: "{\"type\":\"object\",\"properties\":{${props}},\"required\":[${required}]}" }
+
+pure func prop(name: string, kind: string, about: string) -> string = "\"${name}\":{\"type\":\"${kind}\",\"description\":\"${about}\"}"
+
+-- Where a run keeps what the tools need. `edit` is the edit tactic: "text" or "lines".
+export type Place = { ailang: string, edit: string, seen: string }
+
+pure func editSchema(edit: string) -> ToolSchema = if edit != "lines" then
+  schema("edit", "Replace text in a file. `old` must match exactly and occur once; leave out the line numbers that read adds.", join(",", [prop("path", "string", "File"), prop("old", "string", "Text to replace"), prop("new", "string", "Text to put there")]), "\"path\",\"old\",\"new\"")
+else
+  schema("edit", "Replace lines of a file by number. `tag` is the 4 characters after # that read, write and edit give for the file. All line numbers are the ones shown with that tag, even with several changes. Never repeat lines outside first-last in `text`.", join(",", [prop("path", "string", "File"), prop("tag", "string", "The file's tag"), "\"changes\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{${join(",", [prop("first", "integer", "First line to replace"), prop("last", "integer", "Last line to replace; first - 1 inserts before first"), prop("text", "string", "New lines, with their indentation; empty deletes")])}},\"required\":[\"first\",\"last\",\"text\"]}}"]), "\"path\",\"tag\",\"changes\"")
+
+export pure func schemas(edit: string) -> [ToolSchema] = [
+  schema("read", "Read a text file, with line numbers, or list a folder.", join(",", [prop("path", "string", "File or folder"), prop("offset", "integer", "First line, from 1"), prop("limit", "integer", "Lines to return, 2000 if left out")]), "\"path\""),
+  schema("write", "Create a file, or replace all of it.", join(",", [prop("path", "string", "File"), prop("content", "string", "The whole new content")]), "\"path\",\"content\""),
+  editSchema(edit),
+  schema("bash", "Run a shell command in the working folder. Returns its output and exit code.", join(",", [prop("command", "string", "The command"), prop("timeout", "integer", "Seconds, 120 if left out, at most 600")]), "\"command\""),
+  schema("grep", "Search file contents with an extended regular expression.", join(",", [prop("pattern", "string", "Regular expression"), prop("path", "string", "Where to look; the working folder if left out")]), "\"pattern\""),
+  schema("glob", "Find files by name, such as *.py or src/*.ts.", join(",", [prop("pattern", "string", "Name pattern"), prop("path", "string", "Where to look; the working folder if left out")]), "\"pattern\"")
+]
+
+pure func need(j: Json, key: string, k: string -> Action) -> Action = match getString(j, key) {
+  Some(v) => k(v),
+  None => Bad("the argument \"${key}\" is missing")
+}
+
+pure func change(j: Json) -> Option[Change] = match (getInt(j, "first"), getInt(j, "last"), getString(j, "text")) {
+  (Some(f), Some(l), Some(t)) => Some({ first: f, last: l, text: t }),
+  _ => None
+}
+
+-- One bad change refuses the whole edit, so a file is never half edited.
+pure func lineEdit(j: Json, path: string) -> Action = match (getString(j, "tag"), getArray(j, "changes")) {
+  (Some(tag), Some(rows)) => {
+    let cs = filterMap(change, rows)
+    if listLength(cs) == listLength(rows) then EditLines(path, tag, cs) else Bad("every change needs first, last and text")
+  },
+  _ => Bad("edit needs path, tag and changes")
+}
+
+export pure func decodeAction(name: string, arguments: string) -> Action tests [
+  (("read", "{\"path\":\"a\"}"), Read("a", 1, 2000)),
+  (("edit", "{\"path\":\"a\",\"old\":\"x\",\"new\":\"\"}"), Edit("a", "x", "")),
+  (("edit", "{\"path\":\"a\",\"tag\":\"ab12\",\"changes\":[{\"first\":1,\"last\":2,\"text\":\"x\"}]}"), EditLines("a", "ab12", [{ first: 1, last: 2, text: "x" }])),
+  (("edit", "{\"path\":\"a\",\"tag\":\"ab12\",\"changes\":[{\"first\":1}]}"), Bad("every change needs first, last and text")),
+  (("write", "{\"path\":\"a\"}"), Bad("the argument \"content\" is missing")),
+  (("bash", "{\"command\":\"ls\",\"timeout\":5}"), Bash("ls", 5)),
+  (("grep", "{\"pattern\":\"x\"}"), Grep("x", ".")),
+  (("fly", "{}"), Bad("there is no tool named fly")),
+  (("read", "{\"path\":"), Bad("the arguments are not valid JSON; they may have been cut off"))
+] {
+  match decode(arguments) {
+  Err(_) => Bad("the arguments are not valid JSON; they may have been cut off"),
+  Ok(j) => match name {
+    "read" => need(j, "path", \p. Read(p, getOrElse(getInt(j, "offset"), 1), getOrElse(getInt(j, "limit"), 2000))),
+    "write" => need(j, "path", \p. need(j, "content", \c. Write(p, c))),
+    "edit" => need(j, "path", \p. if getArray(j, "changes") != None then lineEdit(j, p) else need(j, "old", \o. need(j, "new", \n. Edit(p, o, n)))),
+    "bash" => need(j, "command", \c. Bash(c, getOrElse(getInt(j, "timeout"), 0))),
+    "grep" => need(j, "pattern", \p. Grep(p, getOrElse(getString(j, "path"), "."))),
+    "glob" => need(j, "pattern", \p. Glob(p, getOrElse(getString(j, "path"), "."))),
+    _ => Bad("there is no tool named ${name}")
+  }
+}
+}
+
+-- One line for the person watching.
+export pure func describe(a: Action) -> string = match a {
+  Read(p, _, _) => "read ${p}",
+  Write(p, _) => "write ${p}",
+  Edit(p, _, _) => "edit ${p}",
+  EditLines(p, _, _) => "edit ${p}",
+  Bash(c, _) => "bash ${clip(c, 200)}",
+  Grep(p, w) => "grep ${p} in ${w}",
+  Glob(p, w) => "glob ${p} in ${w}",
+  Bad(why) => "refused: ${why}"
+}
+
+pure func parentOf(path: string) -> string tests [("a/b/c.txt", "a/b"), ("c.txt", "."), ("/c", "/")] {
+  let up = join("/", reverse(drop(1, reverse(split(path, "/")))))
+  if up != "" then up else if startsWith(path, "/") then "/" else "."
+}
+
+pure func outcome(r: Result[ProcessOutput, ProcessError]) -> (int, string) = match r {
+  Ok(o) => (o.exitCode, "${toString(o.stdout)}${toString(o.stderr)}"),
+  Err(Timeout(ms, out, err)) => (124, "${toString(out)}${toString(err)}\n[stopped after ${show(ms / 1000)} s]"),
+  Err(OutputLimitExceeded(n, out, err)) => (1, "${toString(out)}${toString(err)}\n[stopped: more than ${show(n)} bytes of output]"),
+  Err(AbnormalExit(_, sig, out, err)) => (1, "${toString(out)}${toString(err)}\n[killed by ${sig}]"),
+  Err(NotAllowed(m)) => (126, "not allowed: ${m}"),
+  Err(NoProgram(m)) => (127, "not found: ${m}"),
+  Err(PermissionDenied(m)) => (126, "permission denied: ${m}"),
+  Err(SpawnFailed(m)) => (1, "could not start: ${m}")
+}
+
+func command(cmd: string, args: [string], ms: int) -> (int, string) ! {Process} = outcome(execWith({ cmd: cmd, args: args, env: [], clearEnv: false, cwd: "", timeoutMs: ms }))
+
+-- Model keys are for the model worker, not for commands the model writes.
+pure func withoutKeys(c: string) -> string = "unset ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY GOOGLE_API_KEY OLLAMA_API_KEY\nexec 2>&1\n${c}"
+
+-- After a change to an AILANG file, the compiler's verdict comes back in the same turn.
+func verdict(path: string, text: string, ailang: string) -> string ! {Process} =
+  if not endsWith(path, ".ail") then "" else {
+    let (code, out) = command(ailang, ["check", path], 60000)
+    if code != 0 then "\nailang check failed:\n${clip(trim(out), 4000)}"
+    else if not contains(text, "ensures") then "\nailang check passed"
+    else {
+      let (proved, report) = command(ailang, ["verify", path], 120000)
+      if proved == 0 then "\nailang check and verify passed" else "\nailang check passed, verify failed:\n${clip(trim(report), 4000)}"
+    }
+  }
+
+-- Text the model has seen, kept by path and tag, so a late edit can be placed or refused.
+pure func seenFile(at: Place, path: string, tag: string) -> string = "${at.seen}/${substring(sha256Hex(path), 0, 16)}-${tag}"
+
+func remember(at: Place, path: string, text: string) -> string ! {FS} = if at.edit != "lines" then "" else {
+  let tag = tagOf(text)
+  let _ = mkdirAllResult(at.seen)
+  let _ = writeFileResult(seenFile(at, path, tag), text)
+  "[${path}#${tag}]\n"
+}
+
+func recall(at: Place, path: string, tag: string) -> Option[string] ! {FS} = if length(tag) != 4 || contains(tag, "/") then None else match readFileResult(seenFile(at, path, tag)) {
+  Ok(t) => Some(t),
+  Err(_) => None
+}
+
+func save(path: string, text: string, done: string, at: Place) -> string ! {FS, Process} = match mkdirAllResult(parentOf(path)) {
+  Err(e) => "error: ${e}",
+  Ok(_) => match writeFileResult(path, text) {
+    Err(e) => "error: ${e}",
+    Ok(_) => "${remember(at, path, text)}${done}${verdict(path, text, at.ailang)}"
+  }
+}
+
+export func run(a: Action, at: Place) -> string ! {FS, Process} = match a {
+  Bad(why) => "error: ${why}",
+  Read(p, from, n) => if isDir(p) then join("\n", take(1000, listDir(p))) else match readFileResult(p) {
+    Err(e) => "error: ${e}",
+    Ok(t) => "${remember(at, p, t)}${clip(numbered(t, from, n), 60000)}"
+  },
+  Write(p, c) => save(p, c, "wrote ${show(length(c))} characters to ${p}", at),
+  Edit(p, old, new) => match readFileResult(p) {
+    Err(e) => "error: ${e}",
+    Ok(t) => match applyEdit(t, old, new) {
+      Edited(t2) => save(p, t2, "edited ${p}", at),
+      NotFound => "error: `old` was not found in ${p}. Read the file again and copy the text exactly.",
+      Ambiguous(n) => "error: `old` occurs ${show(n)} times in ${p}. Include more of the text around it.",
+      Unchanged => "error: `old` and `new` are the same"
+    }
+  },
+  EditLines(p, tag, cs) => match readFileResult(p) {
+    Err(e) => "error: ${e}",
+    Ok(t) => match editLines(t, tag, recall(at, p, tag), cs) {
+      Applied(t2, line) => save(p, t2, "edited ${p}; it now reads:\n${numbered(t2, line - 2, 12)}", at),
+      Refused(why) => "error: ${why}"
+    }
+  },
+  Bash(c, s) => {
+    let (code, out) = command("sh", ["-c", withoutKeys(c)], commandLimitMs(s))
+    "${clip(out, 30000)}\n[exit ${show(code)}]"
+  },
+  Grep(p, where) => {
+    let (code, out) = command("grep", ["-rnIE", "--exclude-dir=.git", "--exclude-dir=node_modules", "-e", p, "--", where], 60000)
+    if code == 1 && trim(out) == "" then "no matches" else clip(out, 30000)
+  },
+  Glob(p, where) => {
+    let test = if contains(p, "/") then ["-path", "*/${p}"] else ["-name", p]
+    let (_, out) = command("find", [where, "(", "-name", ".git", "-o", "-name", "node_modules", ")", "-prune", "-o", "-type", "f"] ++ test ++ ["-print"], 60000)
+    if trim(out) == "" then "no matches" else clip(out, 30000)
+  }
+}

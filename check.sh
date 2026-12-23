@@ -1,0 +1,16 @@
+#!/bin/sh
+# Every check: types, inline tests, proofs, then the end-to-end tests.
+cd "$(dirname "$0")" || exit 1
+fail=0
+for f in ohmyailang/*.ail; do
+  out=$(ailang check "$f" 2>&1) || { echo "$out"; fail=1; }
+done
+[ $fail = 0 ] || exit 1
+for m in text lines policy session tools main; do
+  out=$(ailang test "ohmyailang/$m.ail" 2>&1) || { echo "$out"; fail=1; }
+done
+for m in policy lines text; do
+  out=$(ailang verify --strict "ohmyailang/$m.ail" 2>&1) || { echo "$out"; fail=1; }
+done
+uvx --with pytest --with pytest-xdist pytest -q -n 6 tests || fail=1
+exit $fail

@@ -1,0 +1,130 @@
+module ohmyailang/lines
+
+-- Tagged line edits, an idea from oh-my-pi's "hashline". Reading a file gives a short tag
+-- for its content. An edit names that tag and line numbers, so the model never has to
+-- retype old text. If the file has changed since, each edit is moved to where its lines
+-- are now, or refused if that place is not certain.
+import std/crypto (sha256Hex)
+import std/list (length, take, drop, sortBy, map, filterMap, range, nthOr)
+import std/option (Option, Some, None)
+import std/string (split, join, substring, stripSuffix)
+
+-- Replace lines first..last with `text`. last = first - 1 inserts before `first`.
+export type Change = { first: int, last: int, text: string } deriving (Eq)
+
+export type Outcome = Applied(string, int) | Refused(string) deriving (Eq)
+
+export pure func tagOf(text: string) -> string = substring(sha256Hex(text), 0, 4)
+
+export pure func fits(first: int, last: int, total: int) -> bool ! {}
+ensures { result == (first >= 1 && last >= first - 1 && last <= total) }
+{
+  first >= 1 && last >= first - 1 && last <= total
+}
+
+-- The guarantee: what comes before and after the replaced lines is untouched.
+export pure func around(before: [string], new: [string], after: [string]) -> [string] ! {}
+ensures {
+  take(length(before), result) == before,
+  drop(length(before), result) == new ++ after
+}
+{
+  before ++ new ++ after
+}
+
+pure func splice(xs: [string], first: int, last: int, new: [string]) -> [string] = around(take(first - 1, xs), new, drop(last, xs))
+
+-- "" deletes; otherwise one final newline is not an extra line.
+pure func body(text: string) -> [string] tests [("", []), ("a", ["a"]), ("a\nb\n", ["a", "b"]), ("\n", [""])] {
+  if text == "" then [] else split(stripSuffix(text, "\n"), "\n")
+}
+
+pure func problem(cs: [Change], total: int) -> string tests [
+  (([{ first: 3, last: 3, text: "" }, { first: 2, last: 2, text: "" }], 5), ""),
+  (([{ first: 3, last: 3, text: "" }, { first: 2, last: 3, text: "" }], 5), "lines 2-3 and 3-3 overlap")
+] {
+  match cs {
+  [] => "",
+  c :: rest => if not fits(c.first, c.last, total) then "lines ${show(c.first)}-${show(c.last)} are not in the file, which has ${show(total)} lines"
+    else match rest {
+      d :: _ if d.last >= c.first => "lines ${show(d.first)}-${show(d.last)} and ${show(c.first)}-${show(c.last)} overlap",
+      _ => problem(rest, total)
+    }
+  }
+}
+
+pure func applyAll(xs: [string], cs: [Change]) -> [string] = match cs {
+  [] => xs,
+  c :: rest => applyAll(splice(xs, c.first, c.last, body(c.text)), rest)
+}
+
+-- Bottom first, so earlier line numbers stay right.
+pure func downward(cs: [Change]) -> [Change] = sortBy(\a b. if a.first == b.first then b.last - a.last else b.first - a.first, cs)
+
+pure func firstLine(cs: [Change]) -> int = match cs { [] => 1, [c] => c.first, _ :: rest => firstLine(rest) }
+
+pure func applyTo(text: string, cs: [Change]) -> Outcome {
+  let xs = split(text, "\n")
+  let ordered = downward(cs)
+  let why = problem(ordered, length(xs))
+  if why != "" then Refused(why) else {
+    let after = join("\n", applyAll(xs, ordered))
+    if after == text then Refused("the edit changes nothing") else Applied(after, firstLine(ordered))
+  }
+}
+
+-- Where lines first..last of `old`, with one line of context on each side, sit in `now`.
+-- Some(shift) only when there is exactly one such place.
+export pure func shiftOf(old: [string], now: [string], first: int, last: int) -> Option[int] tests [
+  ((["a", "b", "c"], ["new", "a", "b", "c"], 2, 2), Some(1)),
+  ((["a", "b", "c"], ["a", "B", "c"], 2, 2), None),
+  ((["a", "b", "c"], ["A", "b", "c"], 2, 2), None),
+  ((["a", "b", "c"], ["a", "b", "c", "a", "b", "c"], 2, 2), None),
+  ((["a", "b"], ["b", "a"], 1, 0), Some(1))
+] {
+  let from = if first > 1 then first - 1 else 1
+  let to = if last < length(old) then last + 1 else length(old)
+  let want = take(to - from + 1, drop(from - 1, old))
+  let places = filterMap(\i. if take(to - from + 1, drop(i, now)) == want then Some(i + 1 - from) else None, range(0, length(now) - (to - from)))
+  match places { [s] => Some(s), _ => None }
+}
+
+pure func moved(old: [string], now: [string], cs: [Change]) -> Option[[Change]] = match cs {
+  [] => Some([]),
+  c :: rest => if not fits(c.first, c.last, length(old)) then None else match shiftOf(old, now, c.first, c.last) {
+    None => None,
+    Some(s) => match moved(old, now, rest) {
+      None => None,
+      Some(more) => Some({ c | first: c.first + s, last: c.last + s } :: more)
+    }
+  }
+}
+
+-- `seen` is the text the tag was given for, when we still have it.
+export pure func edit(now: string, tag: string, seen: Option[string], cs: [Change]) -> Outcome {
+  let same = match seen { Some(old) => old == now, None => tag == tagOf(now) }
+  if cs == [] then Refused("there are no changes")
+  else if same then applyTo(now, cs)
+  else match seen {
+    None => Refused("the tag ${tag} is not from this file; read it again"),
+    Some(old) => match moved(split(old, "\n"), split(now, "\n"), cs) {
+      None => Refused("the file has changed since it was read, and these lines changed or can't be placed; read it again"),
+      Some(cs2) => applyTo(now, cs2)
+    }
+  }
+}
+
+-- Test helper: read `old`, the file becomes `now`, then the edit arrives.
+export pure func scenario(old: string, now: string, first: int, last: int, text: string) -> Outcome tests [
+  (("a\nb\nc", "a\nb\nc", 2, 2, "B"), Applied("a\nB\nc", 2)),
+  (("a\nb\nc", "a\nb\nc", 2, 1, "x\ny"), Applied("a\nx\ny\nb\nc", 2)),
+  (("a\nb\nc", "a\nb\nc", 2, 3, ""), Applied("a", 2)),
+  (("a\nb\nc", "top\na\nb\nc", 2, 2, "B"), Applied("top\na\nB\nc", 3)),
+  (("a\nb\nc", "a\nchanged\nc", 2, 2, "B"), Refused("the file has changed since it was read, and these lines changed or can't be placed; read it again")),
+  -- These two texts have the same tag.
+  (("a\nb\nc", "a\n70076\nc", 2, 2, "B"), Refused("the file has changed since it was read, and these lines changed or can't be placed; read it again")),
+  (("a\nb", "a\nb", 2, 9, "x"), Refused("lines 2-9 are not in the file, which has 2 lines")),
+  (("a\nb", "a\nb", 1, 1, "a"), Refused("the edit changes nothing"))
+] {
+  edit(now, tagOf(old), Some(old), [{ first: first, last: last, text: text }])
+}

@@ -1,0 +1,13 @@
+module bench/terminal/worker
+import std/io (println, flush)
+import std/result (Ok, Err)
+import std/stream (ssePost, onEvent, runEventLoop, StreamEvent, SSEData, Closed, StreamError)
+func h(ev: StreamEvent) -> bool ! {IO} {
+  match ev { SSEData(_, d) => { println(d); flush(); true }, Closed(_, _) => false, StreamError(_) => false, _ => true }
+}
+export func main(url: string) -> () ! {IO, Stream} {
+  match ssePost(url, "{}", { headers: [] }) {
+    Ok(c) => { onEvent(c, h); runEventLoop(c) },
+    Err(e) => println("ERR ${show(e)}")
+  }
+}

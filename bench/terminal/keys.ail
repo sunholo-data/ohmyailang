@@ -1,0 +1,14 @@
+module bench/terminal/keys
+import std/io (print, println, flush)
+import std/result (Ok, Err)
+import std/terminal (withTerminal, readEvent, TerminalSession, Key, Text)
+func go(s: TerminalSession, n: int) -> () ! {IO} {
+  if n == 0 then () else match readEvent(s, -1) {
+    Ok(Key(Text("q"))) => print("<quit>"),
+    Ok(e) => { print("<${show(e)}>"); flush(); go(s, n - 1) },
+    Err(p) => { print("<ERR ${show(p)}>"); flush(); go(s, n - 1) }
+  }
+}
+export func main() -> () ! {IO} {
+  match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. { print("[READY]"); flush(); go(s, 12) }) { Ok(_) => println("[EXIT]"), Err(p) => println(show(p)) }
+}

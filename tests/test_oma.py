@@ -1,0 +1,205 @@
+"""Runs the real `oma` command against a scripted model: python3 -m pytest -q tests"""
+import hashlib
+import json
+import os
+import pathlib
+import signal
+import subprocess
+import time
+
+import pytest
+
+from stub_model import Stub
+
+OMA = pathlib.Path(__file__).parent.parent / "bin" / "oma"
+
+
+@pytest.fixture
+def oma(tmp_path):
+    work, home = tmp_path / "work", tmp_path / "home"
+    work.mkdir(), home.mkdir(), (work / ".git").mkdir()
+
+    class Run:
+        dir, exe = work, OMA
+
+        def start(self, script, *args, **env):
+            self.stub = Stub(script)
+            env = {"PATH": os.environ["PATH"], "HOME": str(home), "OMA_MODEL": "ollama:stub",
+                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, **env}
+            return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def __call__(self, script, *args, **env):
+            p = self.start(script, *args, **env)
+            self.out, self.err = p.communicate(timeout=60)
+            return p.returncode
+
+        def results(self, request=-1):
+            return [m["content"] for m in self.stub.seen[request]["messages"] if m["role"] == "tool"]
+
+        def sessions(self):
+            return sorted(home.glob(".oma/sessions/*/*.jsonl"))
+
+    return Run()
+
+
+def test_does_a_job(oma):
+    (oma.dir / "a.py").write_text("x = 1\nprint(x)\n")
+    code = oma([
+        {"tools": [["read", {"path": "a.py"}], ["glob", {"pattern": "*.py"}], ["grep", {"pattern": "x = [0-9]"}]]},
+        {"tools": [["edit", {"path": "a.py", "old": "x = 1", "new": "x = 2"}], ["write", {"path": "new/b.txt", "content": "hi"}]]},
+        {"tools": [["bash", {"command": "python3 a.py; echo oops >&2; exit 3"}]]},
+        {"say": "Changed x to 2."},
+    ], "change x")
+    assert code == 0, oma.err
+    assert oma.out.strip() == "Changed x to 2."
+    assert (oma.dir / "a.py").read_text() == "x = 2\nprint(x)\n"
+    assert (oma.dir / "new/b.txt").read_text() == "hi"
+    read, glob, grep, edit, write, bash = oma.results()
+    assert read.startswith("1\tx = 1\n2\tprint(x)")
+    assert "a.py" in glob and "a.py:1:x = 1" in grep
+    assert edit == "edited a.py" and "new/b.txt" in write
+    assert bash == "2\noops\n\n[exit 3]"
+    assert "4 steps, 400 tokens in" in oma.err
+
+
+def test_system_prompt_has_project_instructions(oma):
+    (oma.dir / "AGENTS.md").write_text("Always use tabs.")
+    assert oma([{"say": "ok"}], "hi") == 0
+    first = oma.stub.seen[0]["messages"]
+    assert first[0]["role"] == "system" and "Always use tabs." in first[0]["content"]
+    assert first[1]["content"] == "hi"
+    assert {t["function"]["name"] for t in oma.stub.seen[0]["tools"]} == {"read", "write", "edit", "bash", "grep", "glob"}
+
+
+def test_bad_calls_get_an_answer_the_model_can_use(oma):
+    (oma.dir / "a").write_text("same same")
+    assert oma([{"tools": [["edit", {"path": "a", "old": "same", "new": "x"}], ["fly", {}], ["read", '{"path":'], ["read", {"path": "none"}]]}, {"say": "ok"}], "go") == 0
+    twice, unknown, broken, missing = oma.results()
+    assert "occurs 2 times" in twice and "no tool named fly" in unknown
+    assert "not valid JSON" in broken and missing.startswith("error:")
+    assert (oma.dir / "a").read_text() == "same same"
+
+
+def test_ailang_files_come_back_checked(oma):
+    good = "module {}\nexport pure func half(n: int) -> int ! {{}}\nrequires {{ n >= 0 }}\nensures {{ result <= n }}\n{{\n  {}\n}}\n"
+    assert oma([{"tools": [["write", {"path": "a.ail", "content": good.format("a", "n / 2")}],
+                           ["write", {"path": "b.ail", "content": good.format("b", "n + 1")}],
+                           ["write", {"path": "c.ail", "content": good.format("c", '"no"')}]]}, {"say": "ok"}], "go") == 0
+    proved, wrong, broken = oma.results()
+    assert "check and verify passed" in proved
+    assert "verify failed" in wrong and "Counterexample" in wrong
+    assert "ailang check failed" in broken
+
+
+def test_commands_do_not_see_model_keys(oma):
+    assert oma([{"tools": [["bash", {"command": "env"}]]}, {"say": "ok"}], "go", OPENAI_API_KEY="sk-secret", KEEP="kept") == 0
+    assert "kept" in oma.results()[0] and "sk-secret" not in oma.results()[0]
+
+
+def test_tries_again_after_an_outage(oma):
+    assert oma([{"status": 503}, {"say": "back"}], "go") == 0, oma.err
+    assert oma.out.strip() == "back"
+
+
+def test_stops_at_the_step_limit_and_resumes(oma):
+    assert oma([{"tools": [["bash", {"command": "echo one"}]]}], "--max-steps", "1", "go") == 2
+    assert "--resume" in oma.err
+    assert oma([{"say": "done"}], "--resume", "carry on") == 0, oma.err
+    roles = [m["role"] for m in oma.stub.seen[0]["messages"]]
+    assert roles == ["system", "user", "assistant", "tool", "user"]
+    assert "may have partly run" in oma.results(0)[0]
+    assert len(oma.sessions()) == 1
+
+
+def test_interrupt_stops_the_model_worker_and_keeps_the_session(oma):
+    p = oma.start([{"delay": 20}], "go")
+    deadline = time.time() + 15
+    while not oma.stub.seen and time.time() < deadline:
+        time.sleep(0.02)
+    session = str(oma.sessions()[0])
+    workers = lambda: subprocess.run(["pgrep", "-f", session], capture_output=True, text=True).stdout.split()
+    assert workers()
+    begun = time.time()
+    p.send_signal(signal.SIGINT)
+    p.communicate(timeout=10)
+    assert p.returncode != 0 and time.time() - begun < 5
+    time.sleep(0.3)
+    assert not workers()
+    assert oma([{"say": "hello again"}], "--resume", "still there?") == 0, oma.err
+    assert [m["content"] for m in oma.stub.seen[0]["messages"]][1:] == ["go", "still there?"]
+
+
+def test_cut_off_reply_is_not_success(oma):
+    assert oma([{"say": "half", "finish": "length"}], "go") == 2
+
+
+def test_model_text_cannot_drive_the_terminal(oma):
+    assert oma([{"say": "a\x1b]0;title\x07b"}], "go") == 0
+    assert "\x1b" not in oma.out and "\x07" not in oma.out
+
+
+def test_runs_through_a_link(oma, tmp_path):
+    oma.exe = tmp_path / "oma"
+    oma.exe.symlink_to(OMA)
+    assert oma([{"say": "hi"}], "go") == 0, oma.err
+
+
+def test_needs_a_prompt_and_a_model(oma):
+    assert oma([]) == 1 and "usage" in oma.err
+    assert oma([], "go", OMA_MODEL="") == 1 and "choose a model" in oma.err
+    assert not oma.stub.seen
+
+
+def tag_of(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:4]
+
+
+def lines(path, seen, *changes):
+    return ["edit", {"path": path, "tag": tag_of(seen), "changes": [dict(zip(("first", "last", "text"), c)) for c in changes]}]
+
+
+def test_line_edits(oma):
+    old = "one\ntwo\nthree\nfour\n"
+    new = "one\nTWO\n2.5\nthree\nend\n"
+    (oma.dir / "a").write_text(old)
+    assert oma([{"tools": [["read", {"path": "a"}]]},
+                {"tools": [lines("a", old, (2, 2, "TWO\n2.5"), (4, 4, "end"))]},
+                {"tools": [lines("a", new, (1, 0, "zero"))]},   # the tag comes from the last edit
+                {"say": "ok"}], "--edit", "lines", "go") == 0
+    read, first, second = oma.results()
+    assert read.startswith(f"[a#{tag_of(old)}]\n1\tone\n")
+    assert first.startswith(f"[a#{tag_of(new)}]\nedited a") and "2\tTWO\n3\t2.5" in first
+    assert (oma.dir / "a").read_text() == "zero\n" + new
+    edit = next(t for t in oma.stub.seen[0]["tools"] if t["function"]["name"] == "edit")
+    assert set(edit["function"]["parameters"]["properties"]) == {"path", "tag", "changes"}
+
+
+def test_line_edits_follow_moved_lines_and_refuse_changed_ones(oma):
+    old = "one\ntwo\nthree\nfour\n"
+    (oma.dir / "a").write_text(old)
+    assert oma([{"tools": [["read", {"path": "a"}]]},
+                {"tools": [["bash", {"command": "printf 'top\\none\\ntwo\\nthree\\nFOUR\\n' > a"}],
+                           lines("a", old, (4, 4, "lost")),
+                           lines("a", "never read", (1, 1, "lost")),
+                           lines("a", old, (2, 2, "TWO"))]},
+                {"say": "ok"}], "--edit", "lines", "go") == 0
+    _, _, changed, unknown, moved = oma.results()
+    assert "these lines changed" in changed and "is not from this file" in unknown
+    assert "edited a" in moved
+    assert (oma.dir / "a").read_text() == "top\none\nTWO\nthree\nFOUR\n"
+
+
+def test_resume_keeps_the_edit_tactic(oma):
+    assert oma([{"say": "ok"}], "--edit", "lines", "go") == 0
+    assert oma([{"say": "ok"}], "--resume", "more") == 0
+    edit = next(t for t in oma.stub.seen[0]["tools"] if t["function"]["name"] == "edit")
+    assert "tag" in edit["function"]["parameters"]["properties"]
+    assert oma([], "--resume", "--edit", "text", "more") == 1 and "edits by lines" in oma.err
+
+
+def test_a_tag_only_works_for_its_own_file(oma):
+    (oma.dir / "a").write_text("one\n")
+    (oma.dir / "b").write_text("zero\none\n")
+    assert oma([{"tools": [["read", {"path": "a"}], lines("b", "one\n", (1, 1, "lost"))]}, {"say": "ok"}], "--edit", "lines", "go") == 0
+    assert "is not from this file" in oma.results()[1]
+    assert (oma.dir / "b").read_text() == "zero\none\n"

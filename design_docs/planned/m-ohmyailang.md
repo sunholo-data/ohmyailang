@@ -1,0 +1,244 @@
+# M-OHMYAILANG: a lab for harness tactics, written in AILANG
+
+**Status**: In progress. The base agent and the first tactic work against a scripted model. No real model has run it.
+**Date**: 23 December 2026. Replaces the first version, which described a plain minimal agent.
+
+## Problem
+
+An AI language should make new agent harnesses easy to write. To test that, we need to build one, change
+how it works many times, and see how hard each change was.
+
+We also don't know which harness tactics help. oh-my-pi has dozens, with few published measurements.
+Motoko tried several, and the results surprised us in both directions.
+
+## Goal
+
+A small coding agent, `oma`, where **each tactic can be switched on or off and has to earn its place in a
+comparison.** It should answer two questions:
+
+1. Which tactics help, by how much, and with which model?
+2. How easily can AILANG express each one? Count the lines, the gaps found and what could be proved.
+
+## What makes it an "oh my" harness
+
+The basic loop is the same everywhere: ask the model, run its tools, repeat. That's the original Pi.
+oh-my-pi adds machinery around the loop to catch mistakes and waste. We take three of its ideas and
+give each an AILANG angle. We don't copy the rest: its main package alone is about 795,000 lines.
+
+### Tactic 1: tagged line edits (built)
+
+`read` gives a file a 4-character tag made from its content. An edit names the tag and line numbers, so
+the model never retypes old code. If the file has changed since, `oma` moves the edit to where those
+lines are now, or refuses if it can't be certain.
+
+- **From oh-my-pi:** the tag, line numbers, recovery from a changed file, and returning a new tag after each edit.
+- **Left out:** its block edits, cut and paste, and patch language. We use ordinary JSON arguments.
+- **AILANG angle:** Z3 proves that lines before and after the replaced range are untouched, and that only
+  ranges inside the file are accepted. Placing an edit after a change is tested, not proved.
+- **Switch:** `--edit text|lines`. `text`, the exact-match edit, is still the default. The choice is saved with the session.
+
+### Tactic 2: stream rules
+
+A rule is a pattern and a reminder. If the reply matches while it is being written, stop it, discard it,
+add the reminder and ask again. The rule costs no context until it fires.
+
+- **Can build now:** rules on the reply's text. The worker process already lets us stop a reply at any point.
+- **Needs AILANG:** rules on tool arguments, where most code appears. `std/ai` lists `ToolCallDelta` as
+  future work. Until then, check a finished tool call before running it, which saves the damage but not the tokens.
+- **AILANG angle:** the decision to stop, retry or let through is a pure function with a proved limit on
+  retries. First rules: AILANG syntax that models get wrong, taken from real failures.
+
+### Tactic 3: the compiler as the IDE
+
+oh-my-pi connects language servers and debuggers. AILANG's compiler can answer more than most of those,
+including effects and proofs.
+
+- **Built:** saving an `.ail` file returns the `check` and `verify` results in the same turn.
+- **Next, a `look` tool:** a module's types, effects, contracts and direct calls without its code. `ailang inspect` already gives this.
+- **Then:** who calls this function, and what type belongs here. `ailang lsp` has references and hover,
+  and a hole (`_?`) reports the type it needs.
+- **Verdicts must be right.** Building tactic 1, we found `verify` reporting a counterexample to a contract
+  that holds. A model that trusts it would break correct code.
+
+### Later candidates
+
+| Tactic | Idea | Why not yet |
+|---|---|---|
+| Rewind | Drop a dead-end exploration, keep a short report | Needs long jobs to show anything |
+| Best of several | Run several attempts, pick one that compiles and runs | Already measured in Motoko; costs a multiple in tokens |
+| Advisor | A second model reviews the work | The first comparisons use one model, so it would review itself |
+| Compaction, subagents | Outlast the context; split work | Needed for long jobs, not for these comparisons |
+
+**Left out:** MCP, memory, plan mode, voice, debuggers.
+
+## What we already know
+
+| Evidence | Result | How far to trust it |
+|---|---|---|
+| oh-my-pi's README on tagged edits | Grok Code Fast 1 went from 6.7% to 68.3% on its edit benchmark | Its own figure; not repeated by us |
+| Motoko, replacing whole declarations by name | No gain: 3/3 with it and 3/3 without | Small test, June, Qwen3.6 |
+| Motoko, reading a module's interface instead of its source | Far less read, dependencies used correctly | 2 runs per side, June |
+| Motoko, best of several | 96.9% on one try; at least one good attempt on all 49 tasks | June; easy tasks, and Pi also scored 96.9% on one try |
+| Oh My Blood's job benchmark | DeepSeek V4.1 Flash scored 100% in both harnesses | Too easy to separate tactics |
+| Edit size on our past commits (below) | Line edits need 16–24% fewer characters | Real edits, but no model involved |
+
+So tagged edits may well gain nothing with a model that already edits reliably. That would be a useful
+result, and it's why `text` stays the default until a comparison says otherwise.
+
+**Edit size.** 6,747 edits from recent commits in a private AILANG project, Motoko and AILANG itself, each written both ways:
+
+| Code | Edits | Median, text | Median, lines | All characters, lines vs text |
+|---|---|---|---|---|
+| Private project, AILANG | 572 | 399 | 289 | 24% fewer |
+| Private project, Python | 505 | 320 | 232 | 16% fewer |
+| Motoko, AILANG | 1,654 | 296 | 229 | 17% fewer |
+| AILANG, Go | 4,016 | 259 | 188 | 21% fewer |
+
+The line-edit tool description adds about 450 characters to every request. Script: `bench/edit_size.py`.
+
+## How a tactic is judged
+
+1. **One change at a time.** Same model, same jobs, same everything else.
+2. **Jobs that can fail.** If both sides score near 100%, the jobs are too easy and the result says nothing about success.
+3. **Paired runs, at least 5 per job and side.** Record jobs passed, output tokens, steps and refused edits.
+4. **Decide the rule first.** A tactic becomes the default if it passes more jobs, or as many with at least 10%
+   fewer output tokens. Otherwise it stays off, or goes.
+5. **Write down the losers.** Every comparison goes in `docs/TACTICS.md`, with its cost.
+
+**First comparison: `text` against `lines`.** The jobs follow oh-my-pi's edit benchmark: take a real file,
+break it in one known way, describe the bug, and check the result against the original. Use long files, and
+repeated code where an exact match is ambiguous. Languages: AILANG and Python.
+
+**Model:** DeepSeek V4.1 Flash first. Oh My Blood used it too, so results can be set side by side.
+
+## Base design
+
+```text
+bin/oma ──> main ──> loop ──> model ──starts──> worker (one per model call)
+                      │                            │
+                      └──> tools                   └──> std/ai
+                 session file: read by the worker, written by the loop
+```
+
+**One worker process per model call.** `std/ai` can't cancel a call, but a process can always be stopped.
+In a probe, Esc took effect in about 45 ms even before the server had answered, against about 2 s
+without a worker. The worker costs one AILANG launch per call. When AILANG can cancel calls,
+`model.ail` is the only file that changes.
+
+**Capabilities are split.** The main process gets `IO, FS, Env, Process, Stream, Clock`. Only the worker
+gets `AI`. This limits what our own code can do by mistake. It does not contain the model: `bash` can
+run anything the user can.
+
+**The session file is the conversation.** It has one JSON line per message, saved before the next step.
+The worker reads that file, so nothing is copied between processes. On resume, any tool call without a
+result gets one saying the run stopped, because providers reject a conversation with open calls.
+
+**Decisions are pure and proved.** When to go on, when to retry and how long a command may run are in
+`policy.ail`, with contracts checked by Z3.
+
+## Milestones
+
+| # | What | Needs | Done when |
+|---|---|---|---|
+| 1 | Base agent: one prompt, tools, sessions, resume | Nothing | **Built.** Still to do: one real job with a real model |
+| 2 | Tagged line edits | Nothing | **Built.** Still to do: the comparison |
+| 3 | Edit benchmark and first comparison | Access to the model | `docs/TACTICS.md` has its first result |
+| 4 | `look` tool and compiler questions | Nothing | Compared on jobs that use unfamiliar modules |
+| 5 | Stream rules, on text then on tool arguments | `ToolCallDelta` for the second half | Compared on AILANG writing jobs |
+| 6 | Interactive screen | Terminal input fix ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | A person can use it for an hour without a stuck key |
+| 7 | Rewind, compaction, subagents | Nothing known | A job longer than the model's context finishes |
+
+The screen moved from second to sixth: tactics can be compared without one.
+
+## Package or language change?
+
+Mostly a package. The rule: build it here if AILANG can express it, even awkwardly. Ask for a language
+change only when it can't, or when every harness would need the same workaround.
+
+| Piece | Where | Why |
+|---|---|---|
+| Loop, tools, sessions, prompts, screen layout | This package | Ordinary AILANG |
+| Transcript, input box and other widgets | `sunholo/terminal_ui` package | Already exists; other programs use it |
+| Parts shared with Motoko and other harnesses | A later `harness-kit` package | Extract after two harnesses need the same thing |
+| Keys, paste | AILANG `std/terminal` | Only the runtime reads the terminal |
+| Cancelling a model call | AILANG `std/ai`, `std/stream` | Only the runtime holds the connection |
+| Keys, model and tools in one event loop | AILANG `std/stream` | Only the runtime can wait on all three |
+| Fast launch, single-file programs | AILANG toolchain | Not reachable from a program |
+
+## Built so far
+
+- 783 lines of AILANG in 9 modules, plus a 20-line start script. Tagged line edits took 181 of those lines,
+  and needed no change to AILANG.
+- 16 end-to-end tests that run the real command, inline tests, and 6 functions with proved contracts.
+- Test strength: 29 deliberate breakages. 25 were caught at first; the other 4 showed missing tests, and are caught now.
+
+Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
+
+| | oma | Oh My Blood (its own figure) | oh-my-pi (Oh My Blood's figure) |
+|---|---|---|---|
+| Launch to first model request | 161 ms | 52 ms | 750 ms |
+| Harness time per tool call | 75 ms | 2.9 ms | 36 ms |
+| Memory, main process | 61 MB | 5.8 MB | 306 MB |
+
+The other two were measured on a Linux server with a screen, so this is a rough guide.
+
+## Tests
+
+| ID | Level | Given / When / Then |
+|---|---|---|
+| TST-OMA-01 | end to end | A project / the model reads, edits, writes and runs / files change and the answer prints |
+| TST-OMA-02 | end to end | A model call in progress / Ctrl-C / it stops within 5 s, the worker is gone, `--resume` works |
+| TST-OMA-03 | end to end | A step limit reached mid-job / `--resume` / open tool calls are closed and the job goes on |
+| TST-OMA-04 | end to end | An AILANG edit that breaks a contract / saved / the model gets the counterexample |
+| TST-OMA-05 | end to end | An API key in the environment / the model runs `env` / the key is absent |
+| TST-OMA-06 | end to end | A 503 from the model / a turn runs / it retries and finishes |
+| TST-OMA-07 | proof | Any step count, limit and call count / `next` / tools run only below the limit |
+| TST-OMA-08 | end to end | A file read with a tag / several line changes in one edit / all land, and the new tag works next |
+| TST-OMA-09 | end to end | The file changed after reading / a line edit / it follows moved lines and refuses changed ones |
+| TST-OMA-10 | end to end | A tag from one file / used on another / refused, file untouched |
+| TST-OMA-11 | proof | Any lines before, new and after / an edit joins them / before and after are untouched |
+| TST-OMA-12 | end to end | A session started with `--edit lines` / `--resume` / it keeps that tactic |
+
+`./check.sh` runs all of them.
+
+## AILANG gaps found
+
+| Gap | State | Workaround here |
+|---|---|---|
+| One unsupported key breaks all later input | Design proposed: [#2947](https://github.com/sunholo-data/ailang/pull/2947) | None |
+| Model calls can't be cancelled | Planned: M-AI-CALL-CONTEXT (#231, #578); `ssePost` reported | Worker process |
+| The terminal can't join `selectEvents` | Reported | Poll every 30–50 ms |
+| A `selectEvents` handler can't carry state between events | Reported | Worker leaves its result in a file |
+| Streaming processes drop stderr and take no folder | Reported | `exec 2>&1` in the shell |
+| Event loops can't run on the strict VM | Design proposed: [#2946](https://github.com/sunholo-data/ailang/pull/2946) | Run without the flag |
+| `verify` can report a false counterexample (Z3 4.16.0 returns an invalid model) | Reported 23 December | State the promise another way |
+| No event for tool arguments as they stream | Marked as future work in `std/ai`; reported | Check the finished call before running it |
+| Launch time | [#2935](https://github.com/sunholo-data/ailang/issues/2935) | None |
+| No single-file programs | Reported | Install AILANG |
+
+## Risks
+
+- **No real model has run it.** Tool descriptions and the system prompt are guesses until then.
+- **One model.** A tactic that helps DeepSeek V4.1 Flash may not help another. Results name the model.
+- **Not contained.** `bash` runs as the user. World's sandboxed execution is the likely answer, later.
+- **Tag collisions.** Tags have 65,536 values. Within a session `oma` also compares the full text it
+  showed, so a collision can't misplace an edit.
+
+## Checked before writing
+
+| Claim | How |
+|---|---|
+| How oh-my-pi's tags, recovery and stream rules work | Source at `3a6c954`: `crates/edit/src/store.rs`, `modes/hashline/recovery.rs`, `docs/ttsr-injection-lifecycle.md` |
+| Motoko results | `design_docs/motoko-harness-analysis-log.md` in the AILANG repo, 21–23 June |
+| No tool-argument events | `AIStreamEvent` in `std/ai.ail` |
+| `inspect` output, hole types | Run on this package with v1.5.0 |
+| References and hover in `ailang lsp` | Handlers in `internal/lsp`; not tried from an agent yet |
+| The false counterexample | v1.5.0 and `origin/dev` `d53e0d05c`; the same query run in Z3 with `model_validate=true` |
+| Callback errors don't stop a `std/ai` stream | Comment on `stepWithStream` in `std/ai.ail` |
+| `selectEvents` handlers return only `bool` | Signature in `std/stream.ail` |
+| Esc timings and broken keys | `bench/terminal/probe.py`, on v1.5.0 and `origin/dev` `d53e0d05c` |
+| A program runs from any folder with `--package-dir` | Test through a symlink, from a temporary folder |
+| No `ailang bundle` or `build` command | `ailang --help` and `cmd/ailang` at `d53e0d05c` |
+
+**Review.** No outside design review was run: nothing here changes AILANG itself or another team's files.
+The AILANG changes go through AILANG's own process.

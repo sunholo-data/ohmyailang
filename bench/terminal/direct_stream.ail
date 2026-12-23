@@ -1,0 +1,43 @@
+module bench/terminal/direct_stream
+import std/io (print, println, flush)
+import std/option (Some, None)
+import std/result (Ok, Err)
+import std/clock (now)
+import std/terminal (withTerminal, readEvent, TerminalSession, Key, Text, Escape, Interrupted)
+import std/stream (ssePost, sourceOfConn, selectEventsWith, disconnect, StreamConn, StreamSource, StreamEvent, SSEData, Closed, StreamError, IdleTimedOut, MaxDurationReached, SelectStopReason)
+
+func onEvent(ev: StreamEvent) -> bool ! {IO} {
+  match ev {
+    SSEData(_, d) => { print("[D ${d}]"); flush(); true },
+    Closed(_, _) => { print("[CLOSED]"); false },
+    StreamError(e) => { print("[ERR ${show(e)}]"); false },
+    _ => true
+  }
+}
+
+func pump(s: TerminalSession, conn: StreamConn, src: StreamSource) -> () ! {IO, Stream, Clock} {
+  let why = selectEventsWith([src], { idleTimeoutMs: 30, maxDurationMs: 50 }, onEvent);
+  match readEvent(s, 0) {
+    Ok(Key(Escape)) => { disconnect(conn); print("[ESC-STOPPED]"); flush() },
+    Ok(Key(Text(t))) => { print("[KEY ${t}]"); flush(); next(why, s, conn, src) },
+    _ => next(why, s, conn, src)
+  }
+}
+
+func next(why: SelectStopReason, s: TerminalSession, conn: StreamConn, src: StreamSource) -> () ! {IO, Stream, Clock} {
+  match why {
+    IdleTimedOut => pump(s, conn, src),
+    MaxDurationReached => pump(s, conn, src),
+    other => { print("[END ${show(other)}]"); flush() }
+  }
+}
+
+export func main(url: string) -> () ! {IO, Stream, Clock} {
+  match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. {
+    print("[READY]"); flush();
+    match ssePost(url, "{}", { headers: [] }) {
+      Ok(conn) => { print("[CONNECTED]"); flush(); pump(s, conn, sourceOfConn(conn, "model", 1)) },
+      Err(e) => println("[POSTERR ${show(e)}]")
+    }
+  }) { Ok(_) => println("[EXIT]"), Err(p) => println(show(p)) }
+}

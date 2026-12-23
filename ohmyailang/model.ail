@@ -1,0 +1,55 @@
+module ohmyailang/model
+
+-- Starts the worker, shows the reply as it arrives, and reads back the finished reply.
+import std/ai (ToolCall)
+import std/fs (readFileResult, removeFileResult)
+import std/io (print, flush)
+import std/json (Json, decode, encode, getString, getInt, getBool, getArray, jo, kv, js)
+import std/list (map)
+import std/option (Some, None, getOrElse)
+import std/result (Result, Ok, Err)
+import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamEvent, SourceText, ProcessExited)
+import ohmyailang/session (decodeCall)
+import ohmyailang/text (printable)
+
+export type Reply = { content: string, calls: [ToolCall], finish: string, tokensIn: int, cached: int, tokensOut: int }
+
+export type Failure = { why: string, retryable: bool }
+
+export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string }
+
+func show1(e: StreamEvent) -> bool ! {IO} = match e {
+  SourceText(_, line) => {
+    match decode(line) {
+      Ok(j) => print(printable(getOrElse(getString(j, "text"), ""))),
+      Err(_) => ()
+    }
+    flush()
+    true
+  },
+  ProcessExited(_, _) => false,
+  _ => true
+}
+
+pure func parseReply(text: string) -> Result[Reply, Failure] = match decode(text) {
+  Err(e) => Err({ why: "the model worker left an unreadable reply: ${e}", retryable: true }),
+  Ok(j) => match getString(j, "error") {
+    Some(why) => Err({ why: why, retryable: getOrElse(getBool(j, "retryable"), false) }),
+    None => Ok({ content: getOrElse(getString(j, "content"), ""), calls: map(decodeCall, getOrElse(getArray(j, "tool_calls"), [])), finish: getOrElse(getString(j, "finish"), ""), tokensIn: getOrElse(getInt(j, "in"), 0), cached: getOrElse(getInt(j, "cached"), 0), tokensOut: getOrElse(getInt(j, "out"), 0) })
+  }
+}
+
+export func ask(s: Setup) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
+  let reply = "${s.session}.reply"
+  let _ = removeFileResult(reply)
+  let args = encode(jo([kv("session", js(s.session)), kv("reply", js(reply)), kv("model", js(s.model)), kv("effort", js(s.effort)), kv("edit", js(s.edit))]))
+  let worker = asyncExecProcessLines(s.ailang, ["run", "--package-dir", s.home, "--caps", "IO,FS,AI", "--ai", s.model, "--ai-timeout", "900s", "--no-print", "--entry", "main", "--args-json", args, "${s.home}/ohmyailang/worker.ail"], "model", 1)
+  let _ = selectEventsWith([worker], { idleTimeoutMs: 900000, maxDurationMs: 3600000 }, show1)
+  let _ = cancelProcessSource(worker)
+  let got = readFileResult(reply)
+  let _ = removeFileResult(reply)
+  match got {
+    Ok(t) => parseReply(t),
+    Err(_) => Err({ why: "the model worker stopped without a reply", retryable: true })
+  }
+}

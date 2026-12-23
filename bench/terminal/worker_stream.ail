@@ -1,0 +1,25 @@
+module bench/terminal/worker_stream
+import std/io (print, println, flush)
+import std/result (Ok, Err)
+import std/terminal (withTerminal, readEvent, TerminalSession, Key, Text, Escape)
+import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamSource, StreamEvent, SourceText, ProcessExited, IdleTimedOut, MaxDurationReached, SelectStopReason)
+func onEv(ev: StreamEvent) -> bool ! {IO} {
+  match ev { SourceText(_, d) => { print("[D ${d}]"); flush(); true }, ProcessExited(_, c) => { print("[EXITED ${show(c)}]"); false }, _ => true }
+}
+func pump(s: TerminalSession, src: StreamSource) -> () ! {IO, Stream, Process} {
+  let why = selectEventsWith([src], { idleTimeoutMs: 30, maxDurationMs: 50 }, onEv);
+  match readEvent(s, 0) {
+    Ok(Key(Escape)) => { let r = cancelProcessSource(src); print("[ESC-STOPPED ${show(r)}]"); flush() },
+    Ok(Key(Text(t))) => { print("[KEY ${t}]"); flush(); next(why, s, src) },
+    _ => next(why, s, src)
+  }
+}
+func next(why: SelectStopReason, s: TerminalSession, src: StreamSource) -> () ! {IO, Stream, Process} {
+  match why { IdleTimedOut => pump(s, src), MaxDurationReached => pump(s, src), o => { print("[END ${show(o)}]"); flush() } }
+}
+export func main(url: string) -> () ! {IO, Stream, Process} {
+  match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. {
+    print("[READY]"); flush();
+    pump(s, asyncExecProcessLines("ailang", ["run","--caps","IO,Stream","--stream-allow-http","--stream-allow-localhost","--entry","main","--args-json","\"${url}\"","bench/terminal/worker.ail"], "model", 1))
+  }) { Ok(_) => println("[EXIT]"), Err(p) => println(show(p)) }
+}

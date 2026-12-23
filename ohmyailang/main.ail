@@ -1,0 +1,96 @@
+module ohmyailang/main
+
+-- The command line: oma [-m MODEL] [--effort E] [--edit text|lines] [--max-steps N] [--resume] PROMPT
+import std/clock (now)
+import std/env (getArgs, getEnvOr)
+import std/fs (readFileResult, fileExists)
+import std/io (eprintln, exit)
+import std/list (reverse, drop)
+import std/option (Some, None)
+import std/result (Result, Ok, Err)
+import std/string (split, join, stringToInt, trim)
+import ohmyailang/loop (turns)
+import ohmyailang/session (append, create, folder, latest, load, message)
+
+export type Options = { model: string, effort: string, edit: string, maxSteps: int, resume: bool, prompt: string } deriving (Eq)
+
+pure func defaults() -> Options = { model: "", effort: "", edit: "", maxSteps: 200, resume: false, prompt: "" }
+
+pure func usage() -> string = "usage: oma [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--resume] PROMPT"
+
+export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
+  [] => if trim(o.prompt) == "" then Err(usage()) else Ok(o),
+  "-m" :: m :: rest => parseArgs(rest, { o | model: m }),
+  "--effort" :: e :: rest => parseArgs(rest, { o | effort: e }),
+  "--edit" :: e :: rest => if e == "text" || e == "lines" then parseArgs(rest, { o | edit: e }) else Err("--edit is text or lines"),
+  "--max-steps" :: n :: rest => match stringToInt(n) {
+    Some(k) if k > 0 => parseArgs(rest, { o | maxSteps: k }),
+    _ => Err("--max-steps needs a number above 0")
+  },
+  "--resume" :: rest => parseArgs(rest, { o | resume: true }),
+  "--" :: rest => parseArgs([], { o | prompt: join(" ", rest) }),
+  x :: rest => parseArgs(rest, { o | prompt: trim("${o.prompt} ${x}") })
+}
+
+pure func parent(dir: string) -> string tests [("/a/b", "/a"), ("/a", ""), ("", "")] {
+  join("/", reverse(drop(1, reverse(split(dir, "/")))))
+}
+
+-- AGENTS.md, or else CLAUDE.md, from the working folder up to the repository root.
+func instructions(dir: string) -> string ! {FS} {
+  let here = match readFileResult("${dir}/AGENTS.md") {
+    Ok(t) => "\n\n# Instructions from ${dir}/AGENTS.md\n${t}",
+    Err(_) => match readFileResult("${dir}/CLAUDE.md") { Ok(t) => "\n\n# Instructions from ${dir}/CLAUDE.md\n${t}", Err(_) => "" }
+  }
+  if dir == "" || fileExists("${dir}/.git") then here else "${instructions(parent(dir))}${here}"
+}
+
+func system(cwd: string) -> string ! {FS} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${instructions(cwd)}"
+
+func begin(o: Options, home: string, cwd: string) -> Result[(string, string, string), string] ! {FS, Clock} {
+  let dir = folder(home, cwd)
+  if o.resume then match latest(dir) {
+    None => Err("there is no session to resume in ${cwd}"),
+    Some(path) => match load(path) {
+      Err(e) => Err(e),
+      Ok(s) => if o.edit != "" && o.edit != s.edit then Err("this session edits by ${s.edit}; start a new one to change that") else Ok((path, if o.model == "" then s.model else o.model, s.edit))
+    }
+  } else if o.model == "" then Err("choose a model with -m or OMA_MODEL")
+  else match create(dir, now(), o.model, if o.edit == "" then "text" else o.edit, cwd) {
+    Err(e) => Err(e),
+    Ok(path) => match append(path, message("system", system(cwd))) {
+      Err(e) => Err(e),
+      Ok(_) => Ok((path, o.model, if o.edit == "" then "text" else o.edit))
+    }
+  }
+}
+
+func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
+  let cwd = getEnvOr("OMA_CWD", "")
+  match begin(o, getEnvOr("HOME", ""), cwd) {
+    Err(e) => {
+      eprintln("oma: ${e}")
+      1
+    },
+    Ok((path, model, edit)) => match append(path, message("user", o.prompt)) {
+      Err(e) => {
+        eprintln("oma: ${e}")
+        1
+      },
+      Ok(_) => {
+        let setup = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit }
+        let (code, t) = turns(setup, { steps: 0, tokensIn: 0, cached: 0, tokensOut: 0 })
+        eprintln("oma: ${show(t.steps)} steps, ${show(t.tokensIn)} tokens in (${show(t.cached)} cached), ${show(t.tokensOut)} out")
+        code
+      }
+    }
+  }
+}
+
+export func main() -> () ! {IO, FS, Env, Process, Stream, Clock} = match parseArgs(getArgs(), { defaults() | model: getEnvOr("OMA_MODEL", "") }) {
+  Err(e) => {
+    eprintln("oma: ${e}")
+    exit(1)
+  },
+  Ok(o) => exit(start(o))
+}

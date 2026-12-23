@@ -1,0 +1,32 @@
+module ohmyailang/policy
+
+-- The loop's decisions, kept pure so `ailang verify` can prove them.
+
+export type Next = RunTools | Finished | CutOff | StepLimit deriving (Eq)
+
+export pure func next(step: int, maxSteps: int, calls: int, cut: bool) -> Next ! {}
+requires { step >= 0, maxSteps >= 0, calls >= 0 }
+ensures { (result == RunTools) == (calls > 0 && step < maxSteps), (result == Finished) == (calls == 0 && not cut) }
+{
+  if calls > 0 then (if step < maxSteps then RunTools else StepLimit)
+  else if cut then CutOff
+  else Finished
+}
+
+-- Wait before trying the model again; -1 means give up.
+export pure func retryWaitMs(attempt: int, retryable: bool) -> int ! {}
+requires { attempt >= 0 }
+ensures { result == 0 - 1 || (retryable && attempt < 3 && result >= 1000 && result <= 9000) }
+{
+  if not retryable || attempt >= 3 then 0 - 1
+  else if attempt == 0 then 1000
+  else if attempt == 1 then 3000
+  else 9000
+}
+
+-- A command's time limit in milliseconds: 2 minutes unless asked, never above 10.
+export pure func commandLimitMs(seconds: int) -> int ! {}
+ensures { result >= 1000, result <= 600000 }
+{
+  if seconds <= 0 then 120000 else if seconds > 600 then 600000 else seconds * 1000
+}

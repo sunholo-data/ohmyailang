@@ -1,0 +1,74 @@
+module ohmyailang/text
+
+-- Pure text helpers: editing, clipping, line numbers, and making text safe to print.
+import std/list (length as listLength, drop, take, map, enumerate)
+import std/string (length, substring, split, join, replace, replaceMany)
+
+export type EditResult = Edited(string) | NotFound | Ambiguous(int) | Unchanged deriving (Eq)
+
+export pure func occurrences(hay: string, needle: string) -> int tests [
+  (("a b a", "a"), 2), (("abc", "x"), 0), (("abc", ""), 0)
+] {
+  if needle == "" then 0 else listLength(split(hay, needle)) - 1
+}
+
+-- An edit names text that occurs exactly once, so it can never land in the wrong place.
+export pure func applyEdit(text: string, old: string, new: string) -> EditResult tests [
+  (("one two", "two", "2"), Edited("one 2")),
+  (("a a", "a", "b"), Ambiguous(2)),
+  (("abc", "x", "y"), NotFound),
+  (("abc", "", "y"), NotFound),
+  (("abc", "b", "b"), Unchanged)
+] {
+  let n = occurrences(text, old)
+  if n == 0 then NotFound
+  else if n > 1 then Ambiguous(n)
+  else if old == new then Unchanged
+  else Edited(replace(text, old, new))
+}
+
+-- How many characters of head and tail to keep. The tail gets more: errors come last.
+export pure func headKeep(max: int) -> int ! {}
+requires { max >= 0, max <= 1000000 }
+ensures { result >= 0, result <= max }
+{
+  max / 3
+}
+
+export pure func clip(s: string, max: int) -> string ! {}
+requires { max >= 0, max <= 1000000 }
+tests [
+  (("short", 10), "short"),
+  (("abcdefghi", 6), "ab\n[... 3 characters left out ...]\nfghi")
+] {
+  let n = length(s)
+  if n <= max then s else {
+    let h = headKeep(max)
+    let t = max - h
+    "${substring(s, 0, h)}\n[... ${show(n - max)} characters left out ...]\n${substring(s, n - t, n)}"
+  }
+}
+
+-- Lines from `offset` (1-based), numbered. Says what is left, so the model can ask for it.
+export pure func numbered(text: string, offset: int, limit: int) -> string tests [
+  (("a\nb\nc", 1, 10), "1\ta\n2\tb\n3\tc"),
+  (("a\nb\nc", 2, 1), "2\tb\n[lines 2-2 of 3]"),
+  (("a", 5, 10), "[the file has 1 lines]")
+] {
+  let all = split(text, "\n")
+  let total = listLength(all)
+  let from = if offset < 1 then 1 else offset
+  if from > total then "[the file has ${show(total)} lines]" else {
+    let shown = take(limit, drop(from - 1, all))
+    let body = join("\n", map(\(i, l). "${show(from + i)}\t${l}", enumerate(shown)))
+    let last = from + listLength(shown) - 1
+    if from == 1 && last == total then body else "${body}\n[lines ${show(from)}-${show(last)} of ${show(total)}]"
+  }
+}
+
+-- Text from models, files and commands must not be able to drive the terminal.
+export pure func printable(s: string) -> string tests [
+  ("a\u{1B}[31mb", "a[31mb"), ("x\ry\u{7}", "xy"), ("tab\tline\n", "tab\tline\n")
+] {
+  replaceMany(s, [("\u{1B}", ""), ("\r", ""), ("\u{7}", ""), ("\u{8}", ""), ("\u{9B}", ""), ("\u{9D}", ""), ("\u{90}", "")])
+}

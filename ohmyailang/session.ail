@@ -1,0 +1,82 @@
+module ohmyailang/session
+
+-- A session is one JSONL file: a first line about the session, then one message per line.
+-- The model worker reads the same file, so the conversation has a single copy.
+import std/ai (Message, ToolCall)
+import std/fs (appendFileResult, readFileResult, listDir, isDir, mkdirAll)
+import std/json (Json, decode, encode, getString, getArray, jo, ja, kv, js, jint)
+import std/list (map, filter, filterMap, flatMap, any, maximumString)
+import std/option (Option, Some, None, getOrElse)
+import std/result (Result, Ok, Err)
+import std/string (split, trim, endsWith, replace)
+
+export type Session = { path: string, model: string, edit: string, messages: [Message] }
+
+export pure func message(role: string, content: string) -> Message = { role: role, content: content, tool_calls: [], tool_call_id: "", media: [] }
+
+export pure func toolResult(id: string, content: string) -> Message = { role: "tool", content: content, tool_calls: [], tool_call_id: id, media: [] }
+
+export pure func encodeCall(c: ToolCall) -> Json = jo([kv("id", js(c.id)), kv("name", js(c.name)), kv("arguments", js(c.arguments))])
+
+export pure func decodeCall(j: Json) -> ToolCall = { id: getOrElse(getString(j, "id"), ""), name: getOrElse(getString(j, "name"), ""), arguments: getOrElse(getString(j, "arguments"), "{}") }
+
+export pure func encodeMessage(m: Message) -> Json = jo([kv("role", js(m.role)), kv("content", js(m.content)), kv("tool_calls", ja(map(encodeCall, m.tool_calls))), kv("tool_call_id", js(m.tool_call_id))])
+
+pure func decodeMessage(j: Json) -> Option[Message] = match getString(j, "role") {
+  None => None,
+  Some(role) => Some({ role: role, content: getOrElse(getString(j, "content"), ""), tool_calls: map(decodeCall, getOrElse(getArray(j, "tool_calls"), [])), tool_call_id: getOrElse(getString(j, "tool_call_id"), ""), media: [] })
+}
+
+-- Every tool call needs an answer or providers refuse the conversation. A run stopped
+-- part-way leaves calls open, so close them where they stand.
+export pure func closeOpenCalls(ms: [Message]) -> [Message] =
+  flatMap(\m. m :: map(\c. toolResult(c.id, "error: the run stopped before this finished; it may have partly run"), filter(\c. not answered(ms, c.id), m.tool_calls)), ms)
+
+pure func answered(ms: [Message], id: string) -> bool = any(\m. m.role == "tool" && m.tool_call_id == id, ms)
+
+pure func parseLines(text: string) -> [Json] = filterMap(\l. match decode(l) { Ok(j) => Some(j), Err(_) => None }, filter(\l. trim(l) != "", split(text, "\n")))
+
+export pure func parseSession(path: string, text: string) -> Session {
+  let rows = parseLines(text)
+  let model = match filterMap(\j. getString(j, "model"), rows) { m :: _ => m, [] => "" }
+  let edit = match filterMap(\j. getString(j, "edit"), rows) { e :: _ => e, [] => "text" }
+  { path: path, model: model, edit: edit, messages: closeOpenCalls(filterMap(decodeMessage, rows)) }
+}
+
+-- One round trip through text, including an open call: [roles joined].
+export pure func roundTrip(open: bool) -> string tests [(false, "user assistant tool "), (true, "user assistant tool ")] {
+  let call = { id: "c1", name: "read", arguments: "{}" }
+  let base = [message("user", "hi"), { message("assistant", "") | tool_calls: [call] }]
+  let ms = if open then base else base ++ [toolResult("c1", "ok")]
+  let text = foldText(map(\m. encode(encodeMessage(m)), ms))
+  foldRoles(parseSession("x", text).messages)
+}
+pure func foldText(xs: [string]) -> string = match xs { [] => "", x :: r => "${x}\n${foldText(r)}" }
+pure func foldRoles(xs: [Message]) -> string = match xs { [] => "", x :: r => "${x.role} ${foldRoles(r)}" }
+
+export func load(path: string) -> Result[Session, string] ! {FS} = match readFileResult(path) {
+  Ok(t) => Ok(parseSession(path, t)),
+  Err(e) => Err(e)
+}
+
+export func append(path: string, m: Message) -> Result[(), string] ! {FS} = appendFileResult(path, "${encode(encodeMessage(m))}\n")
+
+export func create(dir: string, stamp: int, model: string, edit: string, cwd: string) -> Result[string, string] ! {FS} {
+  mkdirAll(dir)
+  let path = "${dir}/${show(stamp)}.jsonl"
+  match appendFileResult(path, "${encode(jo([kv("oma", jint(1)), kv("model", js(model)), kv("edit", js(edit)), kv("cwd", js(cwd))]))}\n") {
+    Ok(_) => Ok(path),
+    Err(e) => Err(e)
+  }
+}
+
+export pure func folder(home: string, cwd: string) -> string tests [(("/h", "/a/b"), "/h/.oma/sessions/-a-b")] {
+  "${home}/.oma/sessions/${replace(cwd, "/", "-")}"
+}
+
+export func latest(dir: string) -> Option[string] ! {FS} =
+  if not isDir(dir) then None
+  else match maximumString(filter(\f. endsWith(f, ".jsonl"), listDir(dir))) {
+    Some(f) => Some("${dir}/${f}"),
+    None => None
+  }

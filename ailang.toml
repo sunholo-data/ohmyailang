@@ -1,0 +1,17 @@
+[package]
+name = "sunholo/ohmyailang"
+version = "0.1.0"
+edition = "1"
+ailang = ">=1.3.0"
+module_prefix = "ohmyailang"
+description = "Oh My AILANG: a small terminal coding agent written only in AILANG"
+license = "Apache-2.0"
+
+[exports]
+modules = ["ohmyailang/text"]
+
+[effects]
+max = ["IO", "FS", "Env", "AI", "Process", "Clock", "Stream"]
+
+[stability]
+level = "experimental"
