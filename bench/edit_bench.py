@@ -33,7 +33,7 @@ PRICES = {"gpt-6-luna": dict(input=0.125, cached=0.01, output=0.50, long=2),
           "claude-haiku-5-5": dict(input=0.125, cached=0.01, output=0.50, long=5)}
 RESERVE = 0.08   # held for each run in progress, and charged if a run's usage can't be read
 STEPS = 25
-lock = threading.Lock()
+lock = threading.Condition()
 running = 0
 
 
@@ -55,12 +55,19 @@ def sandbox(work):
 (deny file-write*)(allow file-write* (subpath "{work}") (subpath "/dev"))'''
 
 
-def run(job, side, model, n, cap):
+def reserve(cap):
+    """Hold money for one run. False when the cap leaves no room."""
     global running
     with lock:
-        if sum(r["usd"] for r in rows()) + (running + 1) * RESERVE > cap:
-            return None
+        while sum(r["usd"] for r in rows()) + (running + 1) * RESERVE > cap:
+            if not running:
+                return False
+            lock.wait()   # a run in progress may cost less than it holds back
         running += 1
+        return True
+
+
+def run(job, side, model, n):
     work = os.path.realpath(tempfile.mkdtemp(prefix="oma-bench-"))
     try:
         repo, home, tmp = (pathlib.Path(work, d) for d in ("repo", "home", "tmp"))
@@ -101,8 +108,6 @@ def run(job, side, model, n, cap):
                 "error": "" if sound else err[-300:]}
     finally:
         shutil.rmtree(work, ignore_errors=True)
-        with lock:
-            running -= 1
 
 
 def report():
@@ -144,13 +149,22 @@ def main():
     skipped = 0
     with concurrent.futures.ThreadPoolExecutor(a.parallel) as pool:
         def one(t):
-            r = run(t[0], t[1], a.model, t[2], a.cap)
-            if r:
-                with lock, out.open("a") as f:
-                    f.write(json.dumps(r) + "\n")
-            return r
+            global running
+            started = reserve(a.cap)
+            r = None
+            try:
+                r = started and run(t[0], t[1], a.model, t[2])
+                return r
+            finally:   # record the cost before giving back what was held for it
+                with lock:
+                    if r:
+                        with out.open("a") as f:
+                            f.write(json.dumps(r) + "\n")
+                    if started:
+                        running -= 1
+                    lock.notify_all()
         for r in pool.map(one, todo):
-            skipped += r is None
+            skipped += not r
     if skipped:
         print(f"stopped at the cap: {skipped} runs not started")
     report()

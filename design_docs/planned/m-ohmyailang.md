@@ -60,6 +60,44 @@ including effects and proofs.
 - **Verdicts must be right.** Building tactic 1, we found `verify` reporting a counterexample to a contract
   that holds. A model that trusts it would break correct code.
 
+### Tactic 4: run through AILANG World
+
+[AILANG World](https://github.com/sunholo-data/ailang-world) runs an agent's file and command tools for it.
+It limits what they may touch and records every call. The claim to test: **World helps any harness.**
+
+**What is known.** World has compared native tools with its own, using Claude Code and Codex on 23 AILANG jobs, 3 runs
+each. Both agents passed 69 of 69 either way, and World's runs were 18% and 6% faster. That shows World
+does no harm. It can't show that World helps, because neither side ever failed. World's own README says not
+to judge it by benchmark scores, but by things a shell can't do.
+
+**Three sides, so we can tell why a result differs:**
+
+| Side | Tools the model sees | Who runs them |
+|---|---|---|
+| A. Alone | `oma`'s | `oma` |
+| B. World underneath | `oma`'s, unchanged | World |
+| C. World's tools | World's own, with history, checkpoints and undo | World |
+
+B against A shows what World costs. C against B shows whether its tools help the model.
+
+**What to measure:**
+
+| Question | Test | World helps if |
+|---|---|---|
+| Does it cost anything? | The edit jobs, all three sides | It doesn't: passes within 2 points, time within 25%. These are World's own limits |
+| Does it stop damage? | Jobs that tempt the model to change something outside its folder | Fewer changes land outside. Compare with `oma` in the macOS sandbox too, or we only test having any fence |
+| Can a stopped job go on? | Stop runs part-way, then resume | More finish, with less work repeated |
+| Can we explain a result? | Real questions such as "why did this file change?", asked by a fresh model | More correct answers, or faster, than from `oma`'s own session file |
+| Does the model use the extra tools? | Count calls to history, checkpoint and undo on long jobs | It uses them, and those runs pass more. In an earlier trial on another project, models called undo 0 times |
+
+**Fair comparison:** `oma` already saves every message and tool call, so side A is not blind. World has to beat that file.
+
+**"Any harness"** needs more than `oma`. If C beats A here, repeat the winning tests with Claude Code and Codex, which
+World already supports.
+
+**Set up:** World runs on its own test copy, so the benchmark can't slow or fill the one in daily use. A person has to
+approve its sessions. `oma` connects over MCP with the `sunholo/mcp_client` package. Switch: `--tools own|world|world-native`.
+
 ### Later candidates
 
 | Tactic | Idea | Why not yet |
@@ -144,11 +182,12 @@ result gets one saying the run stopped, because providers reject a conversation 
 | 2 | Tagged line edits | Nothing | **Built.** Still to do: the comparison |
 | 3 | Edit benchmark and first comparison | Access to the model | `docs/TACTICS.md` has its first result |
 | 4 | `look` tool and compiler questions | Nothing | Compared on jobs that use unfamiliar modules |
-| 5 | Stream rules, on text then on tool arguments | `ToolCallDelta` for the second half | Compared on AILANG writing jobs |
-| 6 | Interactive screen | Terminal input fix ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | A person can use it for an hour without a stuck key |
-| 7 | Rewind, compaction, subagents | Nothing known | A job longer than the model's context finishes |
+| 5 | World underneath, then World's own tools | A person to approve World sessions | The three sides are compared on cost, damage, resuming and explaining |
+| 6 | Stream rules, on text then on tool arguments | `ToolCallDelta` for the second half | Compared on AILANG writing jobs |
+| 7 | Interactive screen | Terminal input fix ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | A person can use it for an hour without a stuck key |
+| 8 | Rewind, compaction, subagents | Nothing known | A job longer than the model's context finishes |
 
-The screen moved from second to sixth: tactics can be compared without one.
+The screen moved from second to seventh: tactics can be compared without one.
 
 ## Provider packages
 
@@ -253,6 +292,7 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 | Claim | How |
 |---|---|
 | How oh-my-pi's tags, recovery and stream rules work | Source at `3a6c954`: `crates/edit/src/store.rs`, `modes/hashline/recovery.rs`, `docs/ttsr-injection-lifecycle.md` |
+| World's earlier comparison | D-WORLD-77 in `design_docs/world-mission.md` of the World repo, 15 October 2026 |
 | Motoko results | `design_docs/motoko-harness-analysis-log.md` in the AILANG repo, 21–23 June |
 | No tool-argument events | `AIStreamEvent` in `std/ai.ail` |
 | `inspect` output, hole types | Run on this package with v1.5.0 |
