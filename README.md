@@ -51,19 +51,39 @@ There is nothing to register. The comment is the tool's description, the type gi
 is all it may touch: if the code used the network, it would not compile. Ask `oma` for a tool and it can write
 one itself. Files are loaded again when they change, and a tool named like a built-in one replaces it.
 
-Two names are hooks:
+Three names are hooks:
 
 | Hook | Runs | Returns |
 |---|---|---|
+| `on_stream(a: { tool: string, text: string })` | at each new line of a reply, or of a tool's arguments | `""` to go on, or why to stop and start again |
 | `on_call(a: { tool: string, arguments: string })` | before each tool call | `""` to allow it, or why not |
 | `on_result(a: { tool: string, arguments: string, result: string })` | after each tool call | what the model sees |
 
-[`extensions/`](extensions) has two to try: `look.ail` lists the functions in AILANG code without reading it all, and
-`careful.ail` refuses commands that throw work away. Load one with `-e extensions/look.ail`, or copy it into the folder.
+With OpenAI models, `on_stream` sees tool arguments as they are written. With others it sees them when they are
+finished, still before anything runs. A reply can be stopped twice in a row; the third goes through. Stopped
+replies are billed, but the provider doesn't say for how much, so `oma` counts them separately.
+
+A function named `cmd_review(a: { text: string })` is your command `/review`: what it returns is sent to the model.
+`/help` lists commands.
+
+[`extensions/`](extensions) has three to try: `look.ail` lists the functions in AILANG code without reading it all, and
+`careful.ail` refuses commands that throw work away, and
+`no_gaps.ail` stops a file being written with "rest of the code" where the code should be. Load one with `-e extensions/look.ail`, or copy it into the folder.
 `--no-extensions` starts without the folder.
 
-Extensions don't get your model API keys. They are not a sandbox: the model can still run any shell command, and
-can change or remove an extension.
+## What limits it
+
+AILANG checks what each part may do, and refuses the rest:
+
+| Part | May use | May not |
+|---|---|---|
+| The main program | files, `sh`, `grep`, `find` and `ailang` | reach the network or a model |
+| The model worker | the network, for model calls only | run commands |
+| An extension | the effects in its type | use anything else, or see your model API keys |
+
+**`bash` is not limited.** A shell command from the model can do anything you can, including change files elsewhere,
+use the network, or edit an extension. An extension with the `Process` effect can do the same. Fencing commands in,
+with [AILANG World](https://github.com/sunholo-data/ailang-world) or the system's own sandbox, is still to do.
 
 ## What it does
 

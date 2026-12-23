@@ -1,43 +1,96 @@
 module ohmyailang/model
 
 -- Starts the worker, shows the reply as it arrives, and reads back the finished reply.
+-- Stream rules can stop a reply part-way.
 import std/ai (ToolCall, ToolSchema)
-import std/fs (readFileResult, writeFileResult, removeFileResult)
+import std/fs (readFileResult, writeFileResult, appendFileResult, removeFileResult, mkdirAllResult, removeDirResult, listDir)
 import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, getBool, getArray, jo, kv, js)
-import std/list (map)
+import std/list (map, forEachE)
 import std/option (Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamEvent, SourceText, ProcessExited)
-import std/string (startsWith)
+import std/string (startsWith, contains, split, join)
+import ohmyailang/extensions (Extension, Host, objection, watches)
 import ohmyailang/session (decodeCall)
-import ohmyailang/text (printable)
+import ohmyailang/text (printable, unescaped)
 import ohmyailang/tools (encodeSchemas)
 
-export type Reply = { content: string, calls: [ToolCall], finish: string, native: [Json], tokensIn: int, cached: int, thinking: int, tokensOut: int }
+-- `objection` says why a stream rule stopped the reply; then nothing else in it counts.
+export type Reply = { objection: string, content: string, calls: [ToolCall], finish: string, native: [Json], tokensIn: int, cached: int, thinking: int, tokensOut: int }
 
 export type Failure = { why: string, retryable: bool }
 
 export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, openai: string, extFiles: [string], extDir: string }
 
-func show1(e: StreamEvent) -> bool ! {IO} = match e {
-  SourceText(_, line) => {
-    match decode(line) {
-      Ok(j) => print(printable(getOrElse(getString(j, "text"), ""))),
-      Err(_) => ()
+func removeFolder(dir: string) -> Result[(), string] ! {FS} {
+  forEachE(\f. ignore(removeFileResult("${dir}/${f}")), listDir(dir))
+  removeDirResult(dir)
+}
+
+pure func ignore(r: Result[(), string]) -> () = ()
+
+type Watch = { host: Host, exts: [Extension], dir: string, on: bool }
+
+pure func splitName(t: string) -> (string, string) = match split(t, "\n") { name :: rest => (name, join("\n", rest)), [] => ("", "") }
+
+-- A handler can't keep state, so the reply so far waits in files: one for the text, and one for
+-- each tool call that starts with the tool's name. Rules run when a line is complete.
+func seen(w: Watch, part: string, piece: string, lineEnd: string) -> bool ! {IO, FS, Process} {
+  let file = "${w.dir}/${part}"
+  let _ = appendFileResult(file, piece)
+  if not contains(piece, lineEnd) then true else match readFileResult(file) {
+    Err(_) => true,
+    Ok(t) => {
+      let (tool, text) = if part == "text" then ("", t) else splitName(t)
+      let why = objection(w.host, w.exts, tool, if part == "text" then text else unescaped(text))
+      let _ = if why == "" then Ok(()) else writeFileResult("${w.dir}/stop", why)
+      why == ""
     }
-    flush()
-    true
+  }
+}
+
+func show1(w: Watch, e: StreamEvent) -> bool ! {IO, FS, Process} = match e {
+  SourceText(_, line) => match decode(line) {
+    Err(_) => true,
+    Ok(j) => match (getString(j, "text"), getString(j, "tool"), getString(j, "arguments")) {
+      (Some(t), _, _) => {
+        print(printable(t))
+        flush()
+        if w.on then seen(w, "text", t, "\n") else true
+      },
+      (_, Some(name), _) => {
+        let _ = if w.on then writeFileResult("${w.dir}/${show(getOrElse(getInt(j, "at"), 0))}", "${name}\n") else Ok(())
+        true
+      },
+      (_, _, Some(a)) => if w.on then seen(w, show(getOrElse(getInt(j, "at"), 0)), a, "\\n") else true,
+      _ => true
+    }
   },
   ProcessExited(_, _) => false,
   _ => true
+}
+
+-- The finished reply is checked once more: the last line has no line end, and only OpenAI's
+-- worker shows tool arguments as they arrive.
+func finalCheck(w: Watch, r: Reply) -> Reply ! {IO, FS, Process} {
+  let why = if r.content == "" then "" else objection(w.host, w.exts, "", r.content)
+  { r | objection: if why != "" then why else checkCalls(w, r.calls) }
+}
+
+func checkCalls(w: Watch, calls: [ToolCall]) -> string ! {IO, FS, Process} = match calls {
+  [] => "",
+  c :: rest => {
+    let why = objection(w.host, w.exts, c.name, unescaped(c.arguments))
+    if why != "" then why else checkCalls(w, rest)
+  }
 }
 
 pure func parseReply(text: string) -> Result[Reply, Failure] = match decode(text) {
   Err(e) => Err({ why: "the model worker left an unreadable reply: ${e}", retryable: true }),
   Ok(j) => match getString(j, "error") {
     Some(why) => Err({ why: why, retryable: getOrElse(getBool(j, "retryable"), false) }),
-    None => Ok({ content: getOrElse(getString(j, "content"), ""), calls: map(decodeCall, getOrElse(getArray(j, "tool_calls"), [])), finish: getOrElse(getString(j, "finish"), ""), native: getOrElse(getArray(j, "native"), []), tokensIn: getOrElse(getInt(j, "in"), 0), cached: getOrElse(getInt(j, "cached"), 0), thinking: getOrElse(getInt(j, "thinking"), 0), tokensOut: getOrElse(getInt(j, "out"), 0) })
+    None => Ok({ objection: "", content: getOrElse(getString(j, "content"), ""), calls: map(decodeCall, getOrElse(getArray(j, "tool_calls"), [])), finish: getOrElse(getString(j, "finish"), ""), native: getOrElse(getArray(j, "native"), []), tokensIn: getOrElse(getInt(j, "in"), 0), cached: getOrElse(getInt(j, "cached"), 0), thinking: getOrElse(getInt(j, "thinking"), 0), tokensOut: getOrElse(getInt(j, "out"), 0) })
   }
 }
 
@@ -51,20 +104,28 @@ else ["--caps", "IO,FS,Env,Stream", "--stream-idle-timeout", "10m", "--stream-ma
 
 pure func workerFile(s: Setup) -> string = if startsWith(s.model, "gpt-") then "worker_openai" else "worker"
 
-export func ask(s: Setup, tools: [ToolSchema]) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
+export func ask(s: Setup, host: Host, exts: [Extension], mayStop: bool, tools: [ToolSchema]) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
   let reply = "${s.session}.reply"
   let _ = removeFileResult(reply)
+  let w = { host: host, exts: exts, dir: "${reply}.live", on: mayStop && watches(exts) }
+  let _ = if w.on then mkdirAllResult(w.dir) else Ok(())
   let toolFile = "${s.session}.tools"
   let _ = writeFileResult(toolFile, encodeSchemas(tools))
   let args = encode(jo([kv("session", js(s.session)), kv("reply", js(reply)), kv("model", js(s.model)), kv("effort", js(s.effort)), kv("tools", js(toolFile)), kv("url", js(s.openai))]))
   let worker = asyncExecProcessLines(s.ailang, ["run", "--package-dir", s.home] ++ workerArgs(s) ++ ["--no-print", "--entry", "main", "--args-json", args, "${s.home}/ohmyailang/${workerFile(s)}.ail"], "model", 1)
-  let _ = selectEventsWith([worker], { idleTimeoutMs: 900000, maxDurationMs: 3600000 }, show1)
+  let _ = selectEventsWith([worker], { idleTimeoutMs: 900000, maxDurationMs: 3600000 }, \e. show1(w, e))
   let _ = cancelProcessSource(worker)
   let got = readFileResult(reply)
   let _ = removeFileResult(toolFile)
   let _ = removeFileResult(reply)
-  match got {
-    Ok(t) => parseReply(t),
-    Err(_) => Err({ why: "the model worker stopped without a reply", retryable: true })
+  let stop = if w.on then readFileResult("${w.dir}/stop") else Err("")
+  let _ = if w.on then removeFolder(w.dir) else Ok(())
+  match (stop, got) {
+    (Ok(why), _) => Ok({ objection: why, content: "", calls: [], finish: "", native: [], tokensIn: 0, cached: 0, thinking: 0, tokensOut: 0 }),
+    (_, Ok(t)) => match parseReply(t) {
+      Ok(r) => Ok(if w.on then finalCheck(w, r) else r),
+      Err(f) => Err(f)
+    },
+    _ => Err({ why: "the model worker stopped without a reply", retryable: true })
   }
 }

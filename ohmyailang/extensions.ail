@@ -1,11 +1,13 @@
 module ohmyailang/extensions
 
 -- An extension is one .ail file. Each function it exports becomes a tool: the comment above it is
--- the description, its record type is the arguments, and its effects are all it may use. Two names
--- are hooks: on_call runs before every tool call and on_result after it.
+-- the description, its record type is the arguments, and its effects are all it may use. Three
+-- names are hooks: on_stream runs while a reply arrives, on_call before every tool call and
+-- on_result after it. A name starting with cmd_ is a command for the person.
 -- Files are read again after every tool call, so the model can write a tool and then use it.
 import std/ai (ToolSchema)
 import std/bytes (toString)
+import std/io (eprintln)
 import std/fs (readFileResult, writeFileResult, removeFileResult, isDir, listDir)
 import std/json (Json, decode, encode, getString, getInt, getArray, jo, ja, kv, js, jb)
 import std/list (map, filter, filterMap, flatMap, any, find, reverse, take, sortBy)
@@ -13,7 +15,7 @@ import std/option (Option, Some, None, getOrElse)
 import std/process (execWith, ProcessEnvVar, ProcessOutput, ProcessError, Timeout)
 import std/result (Result, Ok, Err)
 import std/string (split, join, trim, startsWith, endsWith, contains, substring, length, compare)
-import ohmyailang/text (clip)
+import ohmyailang/text (clip, printable)
 
 export type Tool = { file: string, schema: ToolSchema, takesNothing: bool, effects: [string] }
 
@@ -92,7 +94,8 @@ pure func plainEffect(e: string) -> string tests [("Net[scope=public]", "Net"), 
 pure func hookType(name: string) -> string = match name {
   "on_call" => "({ arguments: string, tool: string }) -> string",
   "on_result" => "({ arguments: string, result: string, tool: string }) -> string",
-  _ => ""
+  "on_stream" => "({ text: string, tool: string }) -> string",
+  _ => if startsWith(name, "cmd_") then "({ text: string }) -> string" else ""
 }
 
 pure func isHook(name: string) -> bool = hookType(name) != ""
@@ -107,7 +110,7 @@ pure func toTool(file: string, text: string, s: Json) -> Result[Tool, string] {
     [] => match parameters(signature) {
       None => Err("${name} must take one record of string, int, float, bool or lists of those, or (), and return string; don't export helpers"),
       Some(p) => if isHook(name) && signature != hookType(name) && not startsWith(signature, "${hookType(name)} ! ") then Err("${name} must have the type ${hookType(name)}")
-        else if about == "" && not isHook(name) then Err("${name} needs a comment on the line above; it tells the model what the tool does")
+        else if about == "" && (not isHook(name) || startsWith(name, "cmd_")) then Err("${name} needs a comment on the line above; it says what the tool or command does")
         else Ok({ file: file, schema: { name: name, description: about, parameters: p }, takesNothing: startsWith(signature, "(())"), effects: effects })
     }
   }
@@ -205,6 +208,37 @@ export func call(h: Host, t: Tool, arguments: string, ms: int) -> Result[string,
   }
 }
 
+export pure func watches(es: [Extension]) -> bool = any(\t. t.schema.name == "on_stream", allTools(es))
+
+-- Why the reply so far should stop, or "". `tool` is "" for text, or the tool being called.
+-- A rule that crashes stops nothing, but says so.
+export func objection(h: Host, es: [Extension], tool: string, text: string) -> string ! {IO, FS, Process} = object(h, hooks(es, "on_stream"), encode(jo([kv("tool", js(tool)), kv("text", js(text))])))
+
+func object(h: Host, rules: [Tool], args: string) -> string ! {IO, FS, Process} = match rules {
+  [] => "",
+  r :: rest => match call(h, r, args, 10000) {
+    Err(e) => {
+      eprintln(printable("\noma: extension ${nameOf(r.file)} failed: ${clip(e, 2000)}"))
+      object(h, rest, args)
+    },
+    Ok(why) => if trim(why) == "" then object(h, rest, args) else "extension ${nameOf(r.file)}: ${trim(why)}"
+  }
+}
+
+export pure func findCommand(es: [Extension], name: string) -> Option[Tool] = find(\t. t.schema.name == "cmd_${name}", allTools(es))
+
+export pure func commandList(es: [Extension]) -> [string] = map(\t. "/${substring(t.schema.name, 4, length(t.schema.name))}  ${t.schema.description}", filter(\t. startsWith(t.schema.name, "cmd_"), allTools(es)))
+
+-- "/review the parser" is the command review with the text "the parser". A path is not a command.
+export pure func commandOf(line: string) -> Option[(string, string)] tests [
+  ("/review the parser", Some(("review", "the parser"))), ("/help", Some(("help", ""))), ("/usr/bin/x fails", None), ("a /b", None), ("/ x", None)
+] {
+  if not startsWith(line, "/") then None else match split(substring(line, 1, length(line)), " ") {
+    name :: rest => if name == "" || contains(name, "/") then None else Some((name, trim(join(" ", rest)))),
+    [] => None
+  }
+}
+
 pure func hooks(es: [Extension], name: string) -> [Tool] = filter(\t. t.schema.name == name, allTools(es))
 
 -- "" lets the call through. A guard that crashes refuses, because it did not say yes.
@@ -233,4 +267,4 @@ func pass(h: Host, hs: [Tool], tool: string, arguments: string, result: string) 
 }
 
 -- For the system prompt.
-export pure func guide(dir: string) -> string = "\n\n# Extensions\nYou can change this harness while it runs. Save an AILANG file as ${dir}/NAME.ail (starting `module NAME`) and it loads at once; the tool result says if it did not. Every exported function is a new tool. The `--` comment directly above it is the tool's description. It takes one record (string, int, float, bool or lists of those), returns string, and may use only the effects in its type. A tool with a built-in's name replaces it.\n```\nmodule count\n\nimport std/fs (readFile)\nimport std/list (length)\nimport std/string (split)\n\n-- Count the lines in a file.\nexport func count_lines(a: { path: string }) -> string ! {FS} = show(length(split(readFile(a.path), \"\\n\")))\n```\nTwo names are hooks. `on_call(a: { tool: string, arguments: string }) -> string` runs before each tool call; return \"\" to allow it, or the reason to refuse. `on_result(a: { tool: string, arguments: string, result: string }) -> string` returns the result the model sees. Run `ailang prompt` to learn the syntax. Extensions stay for later sessions, so write one only when the user asks or agrees."
+export pure func guide(dir: string) -> string = "\n\n# Extensions\nYou can change this harness while it runs. Save an AILANG file as ${dir}/NAME.ail (starting `module NAME`) and it loads at once; the tool result says if it did not. Every exported function is a new tool. The `--` comment directly above it is the tool's description. It takes one record (string, int, float, bool or lists of those), returns string, and may use only the effects in its type. A tool with a built-in's name replaces it.\n```\nmodule count\n\nimport std/fs (readFile)\nimport std/list (length)\nimport std/string (split)\n\n-- Count the lines in a file.\nexport func count_lines(a: { path: string }) -> string ! {FS} = show(length(split(readFile(a.path), \"\\n\")))\n```\nThree names are hooks. `on_call(a: { tool: string, arguments: string }) -> string` runs before each tool call; return \"\" to allow it, or the reason to refuse. `on_result(a: { tool: string, arguments: string, result: string }) -> string` returns the result the model sees. `on_stream(a: { tool: string, text: string }) -> string` runs at each new line of a reply (tool is \"\") or of a tool's arguments; return \"\" to let it go on, or a reason to stop it and start again. `cmd_NAME(a: { text: string }) -> string` is the command /NAME for the person; what it returns is sent to you. Run `ailang prompt` to learn the syntax. Extensions stay for later sessions, so write one only when the user asks or agrees."

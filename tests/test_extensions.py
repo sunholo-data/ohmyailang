@@ -171,3 +171,94 @@ def test_an_effect_with_details_is_granted(oma):
     (folder(oma) / "n.ail").write_text('module n\nimport std/fs (fileExists)\n-- Exists.\nexport func there(a: { path: string }) -> string ! {FS @limit=1} = show(fileExists(a.path))\n')
     assert oma([{"tools": [["there", {"path": "."}]]}, {"say": "ok"}], "hi") == 0
     assert oma.results() == ["true"], oma.err
+
+
+RULE = """module rule
+import std/string (contains)
+export pure func on_stream(a: { text: string, tool: string }) -> string =
+  if contains(a.text, "a = 1\\nBAD") then "[${a.tool}] no BAD" else ""
+"""
+
+
+def told(oma, request=-1):
+    return [m["content"] for m in oma.stub.seen[request]["messages"] if "<harness>" in str(m["content"])]
+
+
+def test_a_stream_rule_stops_text_and_the_model_tries_again(oma):
+    (folder(oma) / "rule.ail").write_text(RULE)
+    assert oma([{"say": "a = 1\nBAD"}, {"say": "good"}], "hi") == 0
+    assert oma.out.strip().endswith("good") and "reply stopped by extension rule: [] no BAD" in oma.err
+    assert len(told(oma)) == 1 and "no BAD" in told(oma)[0]
+    assert not any(m["role"] == "assistant" for m in oma.stub.seen[1]["messages"])
+
+
+def test_a_stream_rule_stops_a_bad_tool_call_before_it_runs(oma):
+    (folder(oma) / "rule.ail").write_text(RULE)
+    assert oma([{"tools": [["write", {"path": "x", "content": "a = 1\nBAD\n"}]]}, {"say": "ok"}], "hi") == 0
+    assert not (oma.dir / "x").exists() and "[write] no BAD" in told(oma)[0]
+    assert not list(oma.sessions()[0].parent.glob("*.live"))
+
+
+def test_openai_replies_stop_part_way(oma):
+    (folder(oma) / "rule.ail").write_text(RULE)
+    slow = {"tools": [["read", {"path": "y"}], ["write", {"path": "x", "content": "a = 1\nBAD\n" + "more\n" * 30}]], "pace": 0.2}
+    assert oma([slow, {"say": "ok"}], "-m", "gpt-stub", "hi", OPENAI_API_KEY="k") == 0, oma.err
+    assert oma.stub.sent < 25 and not (oma.dir / "x").exists()
+    assert "[write] no BAD" in str(oma.stub.seen[1]["input"])
+
+
+def test_a_rule_the_model_cannot_satisfy_lets_the_third_try_through(oma):
+    (folder(oma) / "rule.ail").write_text(RULE)
+    assert oma([{"say": "a = 1\nBAD"}] * 3 + [{"say": "extra"}], "hi") == 0
+    assert len(oma.stub.seen) == 3 and oma.out.strip().endswith("BAD")
+
+
+def test_a_stopped_reply_counts_as_a_step(oma):
+    (folder(oma) / "rule.ail").write_text(RULE)
+    assert oma([{"say": "a = 1\nBAD"}] * 3, "--max-steps", "1", "hi") == 2
+    assert len(oma.stub.seen) == 1 and "0 tokens in" in oma.err and "plus 1 stopped part-way" in oma.err
+    assert '"stopped":' in oma.sessions()[0].read_text()
+
+
+def test_a_broken_stream_rule_stops_nothing(oma):
+    (folder(oma) / "rule.ail").write_text('module rule\nexport pure func on_stream(a: { text: string, tool: string }) -> string = show(1 / 0)\n')
+    assert oma([{"say": "fine"}], "hi") == 0
+    assert oma.out.strip() == "fine" and "extension rule failed" in oma.err
+
+
+def test_commands(oma):
+    (folder(oma) / "c.ail").write_text('module c\n-- Review some code.\nexport pure func cmd_review(a: { text: string }) -> string = if a.text == "" then "" else "Review ${a.text} closely"\n')
+    p = oma.start([{"say": "a"}, {"say": "b"}])
+    _, err = p.communicate("/review the parser\n/review\n/nope\n/help\n/usr/bin/x fails\n", timeout=60)
+    assert [m["content"] for m in oma.stub.seen[-1]["messages"] if m["role"] == "user"] == ["Review the parser closely", "/usr/bin/x fails"]
+    assert "there is no command /nope" in err and "/review  Review some code." in err
+    assert "cmd_review" not in tools(oma)
+
+
+def test_chat_sees_an_extension_added_from_outside(oma):
+    import time
+    p = oma.start([{"say": "a"}, {"say": "b"}])
+    p.stdin.write("one\n"), p.stdin.flush()
+    for _ in range(100):
+        if oma.stub.seen:
+            break
+        time.sleep(0.05)
+    time.sleep(1)
+    (folder(oma) / "count.ail").write_text(COUNT)
+    p.communicate("two\n", timeout=60)
+    assert "count_lines" not in tools(oma, 0) and "count_lines" in tools(oma, 1)
+
+
+def test_no_gaps_stops_a_write_that_leaves_code_out(oma):
+    bad = "def f():\n    pass\n# ... rest of the code ...\n"
+    assert oma([{"tools": [["write", {"path": "x", "content": bad}]]}, {"tools": [["bash", {"command": "echo rest of the code"}]]}, {"say": "ok"}],
+               "-e", str(SHIPPED / "no_gaps.ail"), "hi") == 0
+    assert not (oma.dir / "x").exists() and "Write the file in full" in told(oma)[0]
+    assert "rest of the code" in oma.results()[0]
+
+
+def test_every_rule_sees_every_call(oma):
+    (folder(oma) / "a.ail").write_text('module a\nexport pure func on_stream(a: { text: string, tool: string }) -> string = ""\n')
+    (folder(oma) / "rule.ail").write_text(RULE)
+    assert oma([{"tools": [["write", {"path": "ok", "content": "fine"}], ["write", {"path": "x", "content": "a = 1\nBAD\n"}]]}, {"say": "ok"}], "hi") == 0
+    assert "[write] no BAD" in told(oma)[0] and not (oma.dir / "x").exists() and not (oma.dir / "ok").exists()

@@ -2,6 +2,7 @@
 
 The script is a list with one entry per model turn:
   {"tools": [["read", {"path": "a"}], ...]}   tool calls; {"say": "text"} an answer without any
+  "pace": 1 sends the reply in pieces, that many seconds apart, and counts them in stub.sent
   "status": 503 fails that request; "delay": 5 waits first; "finish": "length" cuts the reply off
 """
 import json
@@ -17,14 +18,17 @@ def responses(turn, i):
         out.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": turn["say"]}]})
     out += [{"type": "function_call", "call_id": f"call_{i}_{k}", "name": n, "arguments": json.dumps(a)} for k, (n, a) in enumerate(turn.get("tools", []))]
     usage = {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 60}, "output_tokens": 10, "output_tokens_details": {"reasoning_tokens": 4}}
+    calls = [e for k, (n, a) in enumerate(turn.get("tools", [])) for e in
+             [{"type": "response.output_item.added", "output_index": k + 1, "item": {"type": "function_call", "name": n}}]
+             + [{"type": "response.function_call_arguments.delta", "output_index": k + 1, "delta": p} for p in json.dumps(a).replace("\\n", "\\n\0").split("\0")]]
     last = {"type": "response." + turn.get("end", "completed"), "response": {"output": out, "usage": usage, "error": turn.get("error")}}
-    events = [{"type": "response.created"}, {"type": "response.output_text.delta", "delta": turn.get("say", "")}] + ([] if turn.get("end") == "nothing" else [last])
-    return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()
+    events = [{"type": "response.created"}] + [{"type": "response.output_text.delta", "delta": p} for p in turn.get("say", "").splitlines(True)] + calls + ([] if turn.get("end") == "nothing" else [last])
+    return [f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events]
 
 
 class Stub:
     def __init__(self, script):
-        self.script, self.seen, lock = script, [], threading.Lock()
+        self.script, self.seen, self.sent, lock = script, [], 0, threading.Lock()
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -45,7 +49,7 @@ class Stub:
                 if status != 200:
                     return self.answer(status, "application/json", b'{"error":{"message":"synthetic outage"}}')
                 if self.path.endswith("/responses"):
-                    return self.answer(200, "text/event-stream", responses(turn, i))
+                    return self.answer(200, "text/event-stream", responses(turn, i), turn.get("pace", 0))
                 calls = [{"index": k, "id": f"call_{i}_{k}", "type": "function",
                           "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a)}}
                          for k, (n, a) in enumerate(turn.get("tools", []))]
@@ -59,13 +63,18 @@ class Stub:
                 out = json.dumps(reply).encode()
                 self.answer(200, kind, b"data: " + out + b"\n\ndata: [DONE]\n\n" if body.get("stream") else out)
 
-            def answer(self, status, kind, out):
+            def answer(self, status, kind, out, pace=0):
+                out = out if isinstance(out, list) else [out]
                 try:
                     self.send_response(status)
                     self.send_header("Content-Type", kind)
-                    self.send_header("Content-Length", str(len(out)))
+                    self.send_header("Content-Length", str(sum(map(len, out))))
                     self.end_headers()
-                    self.wfile.write(out)
+                    for part in out:
+                        self.wfile.write(part)
+                        self.wfile.flush()
+                        stub.sent += 1
+                        time.sleep(pace)
                 except OSError:
                     pass
 

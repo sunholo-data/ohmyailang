@@ -66,6 +66,13 @@ export pure func numbered(text: string, offset: int, limit: int) -> string tests
   }
 }
 
+-- Tool arguments as they arrive are unfinished JSON. This is near enough to the real text to match against.
+export pure func unescaped(s: string) -> string tests [
+  ("{\"text\":\"a\\n\\\"b\\\"", "{\"text\":\"a\n\"b\""), ("a\\\\n", "a\\n")
+] {
+  replaceMany(s, [("\\\\", "\\"), ("\\n", "\n"), ("\\t", "\t"), ("\\\"", "\"")])
+}
+
 -- Text from models, files and commands must not be able to drive the terminal.
 export pure func printable(s: string) -> string tests [
   ("a\u{1B}[31mb", "a[31mb"), ("x\ry\u{7}", "xy"), ("tab\tline\n", "tab\tline\n")

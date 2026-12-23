@@ -24,6 +24,15 @@ ensures { result == 0 - 1 || (retryable && attempt < 3 && result >= 1000 && resu
   else 9000
 }
 
+-- A stream rule may stop a reply twice in a row. Then the reply goes through, so a rule the
+-- model can't satisfy doesn't trap it.
+export pure func mayStop(stops: int) -> bool ! {}
+requires { stops >= 0 }
+ensures { result == (stops < 2) }
+{
+  stops < 2
+}
+
 -- A command's time limit in milliseconds: 2 minutes unless asked, never above 10.
 export pure func commandLimitMs(seconds: int) -> int ! {}
 ensures { result >= 1000, result <= 600000 }

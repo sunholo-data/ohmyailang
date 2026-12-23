@@ -1,0 +1,14 @@
+module no_gaps
+
+import std/list (find)
+import std/option (Some, None)
+import std/string (contains, toLower)
+
+pure func gaps() -> [string] = ["rest of the code", "rest of code", "existing code here", "code remains the same", "unchanged code"]
+
+-- Stop a file from being written with "... rest of the code ..." where the code should be.
+export pure func on_stream(a: { text: string, tool: string }) -> string =
+  if a.tool != "write" then "" else match find(\g. contains(toLower(a.text), g), gaps()) {
+    Some(g) => "write replaces the whole file, so \"${g}\" would delete code. Write the file in full, or use edit."
+    , None => ""
+  }

@@ -6,7 +6,7 @@ import std/crypto (sha256Hex)
 import std/env (getEnvOr)
 import std/fs (readFileResult, writeFileResult, appendFileResult, removeFileResult)
 import std/io (println, flush)
-import std/json (decode, encode, getString, jo, ja, kv, js, jb, jint)
+import std/json (Json, decode, encode, getString, getInt, getObject, jo, ja, kv, js, jb, jint)
 import std/list (map)
 import std/option (Some, None, getOrElse)
 import std/result (Ok, Err)
@@ -17,6 +17,9 @@ import ohmyailang/session (load, encodeCall)
 import ohmyailang/tools (loadSchemas)
 import ohmyailang/worker (leave, failed)
 
+-- Which part of the reply an event belongs to, so stream rules see each tool call by itself.
+pure func at(j: Json) -> { key: string, value: Json } = kv("at", jint(getOrElse(getInt(j, "output_index"), 0)))
+
 -- A handler can't keep what it has seen, so the last event waits in a file.
 func onEvent(last: string, e: StreamEvent) -> bool ! {IO, FS} = match e {
   SSEData(_, data) => match decode(data) {
@@ -25,6 +28,13 @@ func onEvent(last: string, e: StreamEvent) -> bool ! {IO, FS} = match e {
       let kind = getOrElse(getString(j, "type"), "")
       if kind == "response.output_text.delta" then {
         println(encode(jo([kv("text", js(getOrElse(getString(j, "delta"), "")))])))
+        flush()
+        true
+      } else if kind == "response.output_item.added" then {
+        println(encode(jo([at(j), kv("tool", js(getOrElse(getString(getOrElse(getObject(j, "item"), jo([])), "name"), "")))])))
+        true
+      } else if kind == "response.function_call_arguments.delta" then {
+        println(encode(jo([at(j), kv("arguments", js(getOrElse(getString(j, "delta"), "")))])))
         flush()
         true
       } else if isLast(kind) then {

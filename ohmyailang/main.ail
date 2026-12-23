@@ -9,7 +9,9 @@ import std/list (reverse, drop)
 import std/option (Some, None)
 import std/result (Result, Ok, Err)
 import std/string (split, join, stringToInt, trim, endsWith)
-import ohmyailang/extensions (Extension, reload, changes, guide)
+import std/json (encode, jo, kv, js)
+import ohmyailang/text (printable)
+import ohmyailang/extensions (Extension, reload, changes, guide, commandOf, findCommand, commandList, call)
 import ohmyailang/loop (Totals, turns, host, tell)
 import ohmyailang/model (Setup)
 import ohmyailang/session (append, create, folder, latest, load, message)
@@ -72,15 +74,40 @@ func begin(o: Options, home: string, cwd: string) -> Result[(string, string, str
   }
 }
 
--- One message from the person, answered.
-func reply(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} = match append(s.session, message("user", prompt)) {
+-- One line from the person: a command, or a message for the model.
+func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} {
+  let exts = reload(host(s), old)
+  tell(changes(old, exts))
+  match commandOf(line) {
+    None => answer(s, exts, line),
+    Some(("help", _)) => {
+      eprintln(printable(join("\n", "/help  List the commands." :: commandList(exts))))
+      (0, exts)
+    },
+    Some((name, text)) => match findCommand(exts, name) {
+      None => {
+        eprintln("oma: there is no command /${printable(name)}; /help lists them")
+        (1, exts)
+      },
+      Some(t) => match call(host(s), t, encode(jo([kv("text", js(text))])), 120000) {
+        Err(e) => {
+          eprintln("oma: /${name} failed: ${printable(e)}")
+          (1, exts)
+        },
+        Ok(prompt) => if trim(prompt) == "" then (0, exts) else answer(s, exts, prompt)
+      }
+    }
+  }
+}
+
+func answer(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} = match append(s.session, message("user", prompt)) {
   Err(e) => {
     eprintln("oma: ${e}")
     (1, exts)
   },
   Ok(_) => {
-    let (code, t, exts2) = turns(s, exts, { steps: 0, tokensIn: 0, cached: 0, thinking: 0, tokensOut: 0 })
-    eprintln("oma: ${show(t.steps)} steps, ${show(t.tokensIn)} tokens in (${show(t.cached)} cached), ${show(t.tokensOut)} out, ${show(t.thinking)} thinking")
+    let (code, t, exts2) = turns(s, exts, { steps: 0, tokensIn: 0, cached: 0, thinking: 0, tokensOut: 0, stops: 0, uncounted: 0 })
+    eprintln("oma: ${show(t.steps)} steps, ${show(t.tokensIn)} tokens in (${show(t.cached)} cached), ${show(t.tokensOut)} out, ${show(t.thinking)} thinking${if t.uncounted == 0 then "" else "; plus ${show(t.uncounted)} stopped part-way, which are billed but not counted here"}")
     (code, exts2)
   }
 }
@@ -105,13 +132,13 @@ func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
     },
     Ok((path, model, edit)) => {
       let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, openai: getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home) }
-      let exts = reload(host(s), [])
-      tell(changes([], exts))
       if trim(o.prompt) != "" then {
-        let (code, _) = reply(s, exts, o.prompt)
+        let (code, _) = reply(s, [], o.prompt)
         code
       } else {
-        eprintln("oma: chatting with ${model}. Ctrl-D ends; --resume goes on later.")
+        eprintln("oma: chatting with ${model}. /help lists commands, Ctrl-D ends, --resume goes on later.")
+        let exts = reload(host(s), [])
+        tell(changes([], exts))
         chat(s, exts)
       }
     }

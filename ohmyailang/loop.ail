@@ -2,7 +2,7 @@ module ohmyailang/loop
 
 -- Ask the model, run the tools it calls, repeat. Everything is saved before the next step,
 -- so a stopped run can go on with --resume.
-import std/ai (ToolCall, ToolSchema)
+import std/ai (ToolCall)
 import std/clock (sleep)
 import std/io (println, eprintln)
 import std/list (length as listLength, forEachE)
@@ -11,21 +11,21 @@ import std/result (Result, Ok, Err)
 import std/string (join, trim)
 import ohmyailang/extensions (Extension, Host, reload, changes, findTool, withBuiltIns, call, refusal, rewrite)
 import ohmyailang/model (Setup, Reply, Failure, ask)
-import ohmyailang/policy (Next, RunTools, Finished, CutOff, StepLimit, next, retryWaitMs)
-import ohmyailang/session (append, message, toolResult, noteUsage, noteNative)
+import ohmyailang/policy (Next, RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
+import ohmyailang/session (append, message, toolResult, noteUsage, noteStopped, noteNative)
 import ohmyailang/text (printable, clip)
 import ohmyailang/tools (decodeAction, describe, run, schemas)
 
-export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int }
+export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
 
-func askAgain(s: Setup, tools: [ToolSchema], attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} = match ask(s, tools) {
+func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} = match ask(s, host(s), exts, mayStop(stops), withBuiltIns(schemas(s.edit), exts)) {
   Ok(r) => Ok(r),
   Err(f) => {
     let wait = retryWaitMs(attempt, f.retryable)
     if wait < 0 then Err(f) else {
       eprintln("oma: ${printable(f.why)}; trying again in ${show(wait / 1000)} s")
       sleep(wait)
-      askAgain(s, tools, attempt + 1)
+      askAgain(s, exts, stops, attempt + 1)
     }
   }
 }
@@ -63,15 +63,33 @@ func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extensi
   }
 }
 
+-- A stream rule stopped the reply. It is dropped, and the model hears why before it tries again.
+func again(s: Setup, exts: [Extension], t: Totals, r: Reply) -> (int, Totals, [Extension]) ! {IO, FS, Process, Stream, Clock} {
+  println("")
+  tell(["reply stopped by ${r.objection}"])
+  let _ = if r.tokensIn == 0 then noteStopped(s.session, r.objection) else noteUsage(s.session, r.tokensIn, r.cached, r.thinking, r.tokensOut)
+  let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut, stops: t.stops + 1, uncounted: t.uncounted + (if r.tokensIn == 0 then 1 else 0) }
+  match append(s.session, message("user", "<harness>Your last reply was stopped and thrown away by ${r.objection}\nNothing in it was run. Write it again without that.</harness>")) {
+    Err(e) => {
+      eprintln("oma: could not save the session: ${e}")
+      (1, t2, exts)
+    },
+    Ok(_) => if t2.steps < s.maxSteps then turns(s, exts, t2) else {
+      eprintln("oma: stopped after ${show(t2.steps)} steps; use --resume to go on")
+      (2, t2, exts)
+    }
+  }
+}
+
 -- Exit codes: 0 done, 1 failed, 2 stopped early.
-export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) ! {IO, FS, Process, Stream, Clock} = match askAgain(s, withBuiltIns(schemas(s.edit), exts), 0) {
+export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) ! {IO, FS, Process, Stream, Clock} = match askAgain(s, exts, t.stops, 0) {
   Err(f) => {
     eprintln("oma: ${printable(f.why)}")
     (1, t, exts)
   },
-  Ok(r) => {
+  Ok(r) => if r.objection != "" then again(s, exts, t, r) else {
     if r.content != "" then println("") else ()
-    let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut }
+    let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut, stops: 0, uncounted: t.uncounted }
     let _ = match (r.calls, r.native) { (c :: _, _ :: _) => noteNative(s.session, c.id, r.native), _ => Ok(()) }
     let _ = noteUsage(s.session, r.tokensIn, r.cached, r.thinking, r.tokensOut)
     match append(s.session, { message("assistant", r.content) | tool_calls: r.calls }) {

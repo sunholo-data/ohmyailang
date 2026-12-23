@@ -43,8 +43,7 @@ Like pi, the harness can be changed by the model that runs in it. An extension i
 functions become tools. pi's extensions are TypeScript with full access, registered through an API. Ours need no API,
 because an AILANG function's type already gives its arguments and its effects, and the compiler holds it to them.
 
-- **Built:** tools, `on_call` and `on_result` hooks, replacing built-in tools, and loading again on change. Starting one takes about 25 ms.
-- **Next:** commands for the person (`/name`), and stream rules as extensions.
+- **Built:** tools, `on_call`, `on_result` and `on_stream` hooks, `/name` commands, replacing built-in tools, and loading again on change. Starting one takes about 25 ms.
 - **New tactics start as extensions** when they can. `look` already is one.
 - **Folder:** only `~/.oma/extensions`. A project's own folder would run a stranger's code on opening their repository, so it needs a way to ask first.
 
@@ -53,8 +52,9 @@ because an AILANG function's type already gives its arguments and its effects, a
 A rule is a pattern and a reminder. If the reply matches while it is being written, stop it, discard it,
 add the reminder and ask again. The rule costs no context until it fires.
 
-- **Can build now:** rules on the reply's text. The worker process already lets us stop a reply at any point.
-- **Needs AILANG:** rules on tool arguments, where most code appears. `std/ai` lists `ToolCallDelta` as
+- **Built, as an extension hook:** `on_stream` is a function, not a pattern. It runs at each new line, and can stop a reply twice in a row.
+- **On tool arguments:** OpenAI models are stopped part-way, because that provider is ours.
+- **Needs AILANG:** the same for other models. `std/ai` lists `ToolCallDelta` as
   future work. Until then, check a finished tool call before running it, which saves the damage but not the tokens.
 - **AILANG angle:** the decision to stop, retry or let through is a pure function with a proved limit on
   retries. First rules: AILANG syntax that models get wrong, taken from real failures.
@@ -192,10 +192,11 @@ result gets one saying the run stopped, because providers reject a conversation 
 | 1 | Base agent: one prompt, tools, sessions, resume | Nothing | **Built.** Still to do: one real job with a real model |
 | 2 | Tagged line edits | Nothing | **Built and compared.** Not the default |
 | 3 | Edit benchmark and first comparison | Access to the model | **Done:** [`docs/TACTICS.md`](../../docs/TACTICS.md) |
-| 3a | Extensions the model can write, and line-by-line chat | Nothing | **Built.** Commands and stream rules to come |
+| 3a | Extensions the model can write, stream rules, commands, and line-by-line chat | Nothing | **Built** |
+| 3b | A fence around shell commands | Nothing: the system's sandbox first, World later | A command can't change files outside the project |
 | 4 | `look` tool and compiler questions | Nothing (`look` is built) | Compared on jobs that use unfamiliar modules |
 | 5 | World underneath, then World's own tools | A person to approve World sessions | The three sides are compared on cost, damage, resuming and explaining |
-| 6 | Stream rules, on text then on tool arguments | `ToolCallDelta` for the second half | Compared on AILANG writing jobs |
+| 6 | Compare stream rules | `ToolCallDelta` for models other than OpenAI's | Compared on AILANG writing jobs |
 | 7 | Interactive screen | Terminal input fix ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | A person can use it for an hour without a stuck key |
 | 8 | Rewind, compaction, subagents | Nothing known | A job longer than the model's context finishes |
 
