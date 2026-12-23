@@ -248,3 +248,8 @@ def test_openai_does_not_repeat_a_hopeless_request(oma, bad):
 
 def test_openai_cut_off_reply_is_not_success(oma):
     assert oma([{"say": "half", "end": "incomplete"}], "go", **GPT) == 2
+
+
+def test_the_openai_key_can_only_go_to_openai(oma):
+    assert oma([], "go", **{**GPT, "OMA_OPENAI_URL": "https://example.com/v1"}) == 1
+    assert "not in allowlist" in oma.err or "not allowed" in oma.err, oma.err

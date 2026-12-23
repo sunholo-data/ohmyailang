@@ -6,8 +6,8 @@ harness tactics. Each tactic has a switch, so it can be compared with and withou
 > [!WARNING]
 > `oma` runs the model's commands and edits files without asking first. Use it where you accept that.
 
-**Status:** the base agent works. It takes one prompt, does the job and prints the answer. It has only
-been run against a scripted model so far. There is no interactive screen yet; see the
+**Status:** the base agent works, and has done small editing jobs with GPT-6 Luna. It takes one prompt,
+does the job and prints the answer. There is no interactive screen yet; see the
 [design](design_docs/planned/m-ohmyailang.md).
 
 ```sh

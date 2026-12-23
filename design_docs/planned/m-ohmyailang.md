@@ -1,6 +1,6 @@
 # M-OHMYAILANG: a lab for harness tactics, written in AILANG
 
-**Status**: In progress. The base agent and the first tactic work against a scripted model. No real model has run it.
+**Status**: In progress. The base agent and the first tactic work, and have run with GPT-6 Luna.
 **Date**: 23 December 2026. Replaces the first version, which described a plain minimal agent.
 
 ## Problem
@@ -150,6 +150,28 @@ result gets one saying the run stopped, because providers reject a conversation 
 
 The screen moved from second to sixth: tactics can be compared without one.
 
+## Provider packages
+
+Model companies change their APIs every few months. AILANG's `std/ai` still used OpenAI's older API, which
+refuses tools on GPT-5.6 Luna and GPT-6 Luna, so no AILANG agent could use them with tools. Waiting for a
+release is slow, so `oma` has its own OpenAI provider, written in AILANG:
+
+- `openai.ail` builds the request and reads the reply. It is pure, so it can be tested without a network.
+- `worker_openai.ail` does the network. It holds the key and may reach only `api.openai.com`.
+
+It took 179 lines and no change to AILANG. It also does two things `std/ai` can't: it sends the model's encrypted
+reasoning back between steps, and it can see tool arguments as they stream, which stream rules need.
+
+**Plan:** move it to a package once a second program wants it, then add a provider at a time as needed. Models
+that `std/ai` handles well stay on `std/ai`.
+
+**The cost:** the AILANG runtime sees a provider package as ordinary network use, not AI use. So it can't apply
+AI budgets, cost counts, stubs or replay. That needs a way for a package to register as a `std/ai` provider,
+which has been requested.
+
+**Signing in.** API keys work for every company. Subscription plans don't: Anthropic and Google forbid using
+theirs in other apps. OpenAI allows it for open-source apps, through a preview. Checked on 23 December 2026.
+
 ## Package or language change?
 
 Mostly a package. The rule: build it here if AILANG can express it, even awkwardly. Ask for a language
@@ -212,7 +234,9 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 | Streaming processes drop stderr and take no folder | Reported | `exec 2>&1` in the shell |
 | Event loops can't run on the strict VM | Design proposed: [#2946](https://github.com/sunholo-data/ailang/pull/2946) | Run without the flag |
 | `verify` can report a false counterexample (Z3 4.16.0 returns an invalid model) | Reported 23 December | State the promise another way |
-| No event for tool arguments as they stream | Marked as future work in `std/ai`; reported | Check the finished call before running it |
+| No event for tool arguments as they stream | Marked as future work in `std/ai`; reported | Our OpenAI provider sees them; for other models, check the finished call |
+| Tools don't work with OpenAI's light models | Reported 23 December | Our own OpenAI provider |
+| Finished replies leave out hidden reasoning tokens, which are billed | Reported 23 December | Take them from the streaming callback |
 | Launch time | [#2935](https://github.com/sunholo-data/ailang/issues/2935) | None |
 | No single-file programs | Reported | Install AILANG |
 

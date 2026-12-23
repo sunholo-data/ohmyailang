@@ -11,7 +11,7 @@ import std/list (map)
 import std/option (Some, None, getOrElse)
 import std/result (Ok, Err)
 import std/stream (httpStreamPost, sseResponse, sourceOfConn, selectEventsWith, StreamEvent, SSEData, Closed, StreamError)
-import std/string (startsWith)
+import std/string (contains)
 import ohmyailang/openai (request, finished, refused, isLast)
 import ohmyailang/session (load, encodeCall)
 import ohmyailang/tools (schemas)
@@ -56,7 +56,7 @@ export func main(a: { session: string, reply: string, model: string, effort: str
     let _ = removeFileResult(last)
     let body = request(a.model, a.effort, sha256Hex(a.session), s.messages, s.native, schemas(a.edit))
     match httpStreamPost("${a.url}/responses", body, { headers: [{ name: "Authorization", value: "Bearer ${getEnvOr("OPENAI_API_KEY", "")}" }] }) {
-      Err(e) => leave(a.reply, failed("OpenAI", show(e), true)),
+      Err(e) => leave(a.reply, failed("OpenAI", show(e), not contains(show(e), "allowlist"))),
       Ok(conn) => {
         let status = match sseResponse(conn) { Ok(r) => r.status, Err(_) => 0 }
         let why = selectEventsWith([sourceOfConn(conn, "model", 1)], { idleTimeoutMs: 600000, maxDurationMs: 1800000 }, \e. if status == 200 then onEvent(last, e) else onRefusal(last, e))
