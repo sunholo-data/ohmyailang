@@ -193,14 +193,16 @@ result gets one saying the run stopped, because providers reject a conversation 
 | 2 | Tagged line edits | Nothing | **Built and compared.** Not the default |
 | 3 | Edit benchmark and first comparison | Access to the model | **Done:** [`docs/TACTICS.md`](../../docs/TACTICS.md) |
 | 3a | Extensions the model can write, stream rules, commands, and line-by-line chat | Nothing | **Built** |
-| 3b | A fence around shell commands | Nothing: the system's sandbox first, World later | A command can't change files outside the project |
 | 4 | `look` tool and compiler questions | Nothing (`look` is built) | Compared on jobs that use unfamiliar modules |
 | 5 | World underneath, then World's own tools | A person to approve World sessions | The three sides are compared on cost, damage, resuming and explaining |
 | 6 | Compare stream rules | `ToolCallDelta` for models other than OpenAI's | Compared on AILANG writing jobs |
-| 7 | Interactive screen | Terminal input fix ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | A person can use it for an hour without a stuck key |
+| 7 | Interactive screen | Nothing now: reopening the terminal gets past the input fault ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | **Built.** Still to do: a person uses it for an hour |
 | 8 | Rewind, compaction, subagents | Nothing known | A job longer than the model's context finishes |
 
-The screen moved from second to seventh: tactics can be compared without one.
+The screen came late: tactics can be compared without one. It draws like pi, in the normal terminal and not on a
+separate full-window page, so the terminal's own scrolling and copying work. Each message is answered by a separate
+`oma --json` process: keys keep working while the model is busy, and stopping a run is stopping a process. World
+will do the fencing of commands, so `oma` has no sandbox of its own.
 
 ## Provider packages
 
@@ -232,7 +234,7 @@ change only when it can't, or when every harness would need the same workaround.
 | Piece | Where | Why |
 |---|---|---|
 | Loop, tools, sessions, prompts, screen layout | This package | Ordinary AILANG |
-| Transcript, input box and other widgets | `sunholo/terminal_ui` package | Already exists; other programs use it |
+| Transcript and input box | This package (`view.ail`) | `sunholo/terminal_ui` draws whole pages, and its wrapping drops indentation. Offer these parts to it once they settle |
 | Parts shared with Motoko and other harnesses | A later `harness-kit` package | Extract after two harnesses need the same thing |
 | Keys, paste | AILANG `std/terminal` | Only the runtime reads the terminal |
 | Cancelling a model call | AILANG `std/ai`, `std/stream` | Only the runtime holds the connection |
@@ -241,10 +243,9 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- 783 lines of AILANG in 9 modules, plus a 20-line start script. Tagged line edits took 181 of those lines,
-  and needed no change to AILANG.
-- 16 end-to-end tests that run the real command, inline tests, and 6 functions with proved contracts.
-- Test strength: 29 deliberate breakages. 25 were caught at first; the other 4 showed missing tests, and are caught now.
+- About 1,950 lines of AILANG in 15 modules, plus a short start script. The screen is 436 of them. None of it
+  needed a change to AILANG.
+- 67 end-to-end tests that run the real command, 14 of them in a real terminal, plus inline tests and proofs.
 
 Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
 
@@ -279,7 +280,8 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 
 | Gap | State | Workaround here |
 |---|---|---|
-| One unsupported key breaks all later input | Design proposed: [#2947](https://github.com/sunholo-data/ailang/pull/2947) | None |
+| One unsupported key breaks all later input | Design proposed: [#2947](https://github.com/sunholo-data/ailang/pull/2947) | Open a new terminal session; only what was read with that key is lost |
+| A function kept in a program's state can make the type checker give up ("information-flow analysis limit exceeded") | Seen 23 December | Keep plain data instead |
 | Model calls can't be cancelled | Planned: M-AI-CALL-CONTEXT (#231, #578); `ssePost` reported | Worker process |
 | The terminal can't join `selectEvents` | Reported | Poll every 30–50 ms |
 | A `selectEvents` handler can't carry state between events | Reported | Worker leaves its result in a file |

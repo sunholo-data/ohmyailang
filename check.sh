@@ -15,5 +15,5 @@ done
 for m in policy lines text; do
   out=$(ailang verify --strict "ohmyailang/$m.ail" 2>&1) || { echo "$out"; fail=1; }
 done
-uvx --with pytest --with pytest-xdist pytest -q -n 6 tests || fail=1
+uvx --with pytest --with pytest-xdist --with pyte --with pytest-timeout pytest -q --timeout 60 -n 6 tests || fail=1
 exit $fail

@@ -7,12 +7,12 @@ place to compare harness tactics, each with a switch. The command is `oma`.
 > [!WARNING]
 > `oma` runs the model's commands and edits files without asking first. Use it where you accept that.
 
-**Status:** early. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. Chat is
-plain lines of text; a full screen is [planned](design_docs/planned/m-ohmyailang.md).
+**Status:** early. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. See the
+[design](design_docs/planned/m-ohmyailang.md) for what is next.
 
 ```sh
 export OMA_MODEL=...            # any model name AILANG knows; there is no default
-bin/oma                         # chat; Ctrl-D ends
+bin/oma                         # opens the screen
 bin/oma "fix the failing test"  # one job
 bin/oma --resume "now add one for the empty case"
 ```
@@ -31,6 +31,29 @@ codes: 0 done, 1 failed, 2 stopped early.
 
 `--edit lines` edits by line number instead of exact text. It writes 16 to 19% less output, but didn't earn the
 default; see [what each tactic did](docs/TACTICS.md).
+
+## The screen
+
+Finished text goes into your terminal's own history, so scrolling, searching and copying work as usual. The input
+box stays below it.
+
+| Key | Does |
+|---|---|
+| Enter | Sends. While `oma` is working, the message waits its turn |
+| `\` then Enter | Starts a new line. Pasted lines stay together |
+| Esc or Ctrl-C | Stops the run and its model call. What had finished is kept |
+| Up, Down | Earlier messages |
+| Ctrl-D | Leaves; `oma --resume` goes on later |
+
+Commands: `/help`, `/model NAME`, `/new`, `/quit`, and any from extensions.
+
+`--plain` chats line by line instead, as does a pipe. `--json` prints one JSON event per line, which is what the
+screen itself reads, so another program can show a run its own way.
+
+Making the window narrower can leave a piece of the old input box in the history above.
+
+A key AILANG doesn't know, such as Ctrl-A, is ignored, and anything typed in the same instant can be lost with it
+([sunholo-data/ailang#2947](https://github.com/sunholo-data/ailang/pull/2947)).
 
 ## Extensions
 
@@ -82,8 +105,8 @@ AILANG checks what each part may do, and refuses the rest:
 | An extension | the effects in its type | use anything else, or see your model API keys |
 
 **`bash` is not limited.** A shell command from the model can do anything you can, including change files elsewhere,
-use the network, or edit an extension. An extension with the `Process` effect can do the same. Fencing commands in,
-with [AILANG World](https://github.com/sunholo-data/ailang-world) or the system's own sandbox, is still to do.
+use the network, or edit an extension. An extension with the `Process` effect can do the same. Limiting commands is
+[AILANG World](https://github.com/sunholo-data/ailang-world)'s job; running `oma` through it is planned, not built.
 
 ## What it does
 

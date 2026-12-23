@@ -1,0 +1,32 @@
+module ohmyailang/report
+
+-- What a run says while it works. For a person it prints text. With --json it prints one JSON
+-- event per line, which is how the screen (ui.ail) follows a run.
+import std/io (print, println, eprintln, flush)
+import std/json (Json, encode, jo, kv, js, jint)
+import std/list (forEachE, length as listLength)
+import std/string (split)
+import ohmyailang/text (clip, printable)
+
+func event(j: Json) -> () ! {IO} {
+  println(encode(j))
+  flush()
+}
+
+export func piece(json: bool, text: string) -> () ! {IO} = if json then event(jo([kv("text", js(text))])) else {
+  print(printable(text))
+  flush()
+}
+
+export func endOfText(json: bool) -> () ! {IO} = if json then event(jo([kv("text", js("\n"))])) else println("")
+
+export func note(json: bool, line: string) -> () ! {IO} = if json then event(jo([kv("note", js(line))])) else eprintln("oma: ${printable(line)}")
+
+export func notes(json: bool, lines: [string]) -> () ! {IO} = forEachE(\l. note(json, l), lines)
+
+-- `change` is what an edit takes out and puts in, for the screen to show.
+export func started(json: bool, what: string, change: string) -> () ! {IO} = if json then event(jo([kv("tool", js(what)), kv("change", js(clip(change, 4000)))])) else eprintln("> ${printable(what)}")
+
+export func finished(json: bool, result: string) -> () ! {IO} = if json then event(jo([kv("result", js(clip(result, 2000))), kv("lines", jint(listLength(split(result, "\n"))))])) else ()
+
+export func used(json: bool, tokensIn: int, cached: int, thinking: int, tokensOut: int) -> () ! {IO} = if json then event(jo([kv("in", jint(tokensIn)), kv("cached", jint(cached)), kv("thinking", jint(thinking)), kv("out", jint(tokensOut))])) else ()

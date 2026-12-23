@@ -1,0 +1,273 @@
+module ohmyailang/ui
+
+-- The interactive screen. Finished text goes into the terminal's own history, so scrolling and
+-- copying work as usual; a small area below it holds the reply in progress and the input box.
+-- Each message is answered by a separate `oma --json` process. That keeps the keys working while
+-- the model is busy, and stopping a reply is stopping that process.
+import std/ai (Message)
+import std/clock (now)
+import std/fs (readFileResult, appendFileResult, removeFileResult)
+import std/io (print, flush)
+import std/json (Json, decode, encode, getString, getInt, jo, kv, js, jint)
+import std/list (map, filter, foldl, length as listLength, reverse, take, drop, nth, last)
+import std/option (Option, Some, None, getOrElse)
+import std/result (Result, Ok, Err)
+import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamSource, StreamEvent, SourceText, ProcessExited)
+import std/string (split, join, length, substring, trim, repeat, startsWith, endsWith)
+import std/terminal (withTerminal, readEvent, info, TerminalSession, TerminalEvent, TerminalKey, Key, Resize, EndOfInput, Interrupted, Idle, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Home, End, Delete)
+import ohmyailang/extensions (Extension, Host, reload, changes, commandList)
+import ohmyailang/session (load, create, append, message)
+import ohmyailang/text (printable)
+import ohmyailang/view (Input, insert, erase, delete, move, box, wrap, hardWrap, plain, paint, dim, replyLine, some, changeRows, short)
+
+-- How to start a run. `flags` are the person's own flags, passed on to it.
+export type Launch = { oma: string, session: string, model: string, flags: [string], cwd: string, host: Host }
+
+type Run = { source: StreamSource, began: int }
+
+type Ui = { launch: Launch, session: string, model: string, columns: int, rows: int, above: int, input: Input, partial: string, code: bool, run: Option[Run], waiting: [string], past: [string], back: int, tokensIn: int, tokensOut: int, quit: bool }
+
+type Step = Again(Ui) | Leave(Ui)
+
+pure func busy(u: Ui) -> bool = match u.run { Some(_) => true, None => false }
+
+pure func edge(u: Ui) -> int = u.columns - 1
+
+-- ---- Drawing ----
+
+pure func lastRows(n: int, xs: [string]) -> [string] = if listLength(xs) <= n then xs else drop(listLength(xs) - n, xs)
+
+func statusRows(u: Ui) -> [string] ! {Clock} = match u.run {
+  None => [],
+  Some(r) => [paint("33", "* working ${show((now() - r.began) / 1000)} s, Esc stops")] ++ map(\m. dim("  next: ${firstRow(m, edge(u) - 8)}"), u.waiting)
+}
+
+pure func firstRow(s: string, columns: int) -> string = match hardWrap(plain(join(" ", split(s, "\n"))), columns) { r :: _ => r, [] => "" }
+
+-- Replaces the area below the history: go to its top, clear it, add `finished` to the history, draw it again.
+func draw(u: Ui, finished: [string]) -> Ui ! {IO, Clock} {
+  let partial = if u.partial == "" then [] else lastRows(if u.rows > 14 then u.rows - 12 else 2, replyLine(u.partial, u.code, edge(u)).rows)
+  let b = box(u.input, edge(u), if u.rows > 14 then 6 else 2)
+  let head = partial ++ statusRows(u) ++ [dim(repeat("─", edge(u)))]
+  let foot = [dim(repeat("─", edge(u))), dim(firstRow("${u.model}  ${short(u.tokensIn)} in, ${short(u.tokensOut)} out  ${u.launch.cwd}", edge(u)))]
+  let all = head ++ b.rows ++ foot
+  let row = listLength(head) + b.row
+  let up = listLength(all) - 1 - row
+  print("\u{1B}[?2026h${if u.above > 0 then "\u{1B}[${show(u.above)}A" else ""}\r\u{1B}[J${join("", map(\l. "${l}\r\n", finished))}${join("\r\n", all)}${if up > 0 then "\u{1B}[${show(up)}A" else ""}\r\u{1B}[${show(b.column)}C\u{1B}[?2026l")
+  flush()
+  { u | above: row }
+}
+
+-- ---- What a run says ----
+
+pure func addText(state: (Ui, [string]), t: string) -> (Ui, [string]) = match state {
+  (u, out) => match split("${u.partial}${t}", "\n") {
+    only :: [] => ({ u | partial: only }, out),
+    parts => {
+      let whole = take(listLength(parts) - 1, parts)
+      let (code, rows) = foldl(\acc l. match acc { (c, rs) => { let s = replyLine(l, c, edge(u)); (s.code, rs ++ s.rows) } }, (u.code, []), whole)
+      ({ u | code: code, partial: getOrElse(last(parts), "") }, out ++ rows)
+    }
+  }
+}
+
+-- Text that has not ended its line goes into the history before anything else does.
+pure func settle(state: (Ui, [string])) -> (Ui, [string]) = match state { (u, _) => if u.partial == "" then ({ u | code: false }, match state { (_, out) => out }) else match addText(state, "\n") { (u2, out) => ({ u2 | code: false }, out) } }
+
+pure func also(state: (Ui, [string]), rows: [string]) -> (Ui, [string]) = match settle(state) { (u, out) => (u, out ++ rows) }
+
+pure func hear(state: (Ui, [string]), j: Json) -> (Ui, [string]) = match state {
+  (u, out) => match (getString(j, "text"), getString(j, "tool"), getString(j, "result"), getString(j, "note")) {
+    (Some(t), _, _, _) => addText(state, t),
+    (_, Some(what), _, _) => also(state, paint("35", "- ${firstRow(what, edge(u) - 2)}") :: changeRows(getOrElse(getString(j, "change"), ""), edge(u))),
+    (_, _, Some(r), _) => also(state, map(\l. dim("    ${l}"), some(trim(r), getOrElse(getInt(j, "lines"), 0), 4, edge(u) - 4))),
+    (_, _, _, Some(n)) => also(state, map(\l. paint("33", l), wrapAll(n, edge(u)))),
+    _ => match getInt(j, "in") {
+      Some(n) => ({ u | tokensIn: u.tokensIn + n, tokensOut: u.tokensOut + getOrElse(getInt(j, "out"), 0) + getOrElse(getInt(j, "thinking"), 0) }, out),
+      None => match getInt(j, "exit") {
+        Some(code) => match also(state, if code == 1 then [paint("31", "This run failed.")] else []) { (v, rows) => ({ v | run: None }, rows ++ [""]) },
+        None => state
+      }
+    }
+  }
+}
+
+pure func wrapAll(s: string, columns: int) -> [string] = take(20, foldl(\acc l. acc ++ wrap(l, columns), [], split(plain(s), "\n")))
+
+-- A stream handler can't keep state, so what arrives waits in a file until the handler returns.
+func keep(inbox: string, e: StreamEvent) -> bool ! {FS} = match e {
+  SourceText(_, line) => {
+    let _ = appendFileResult(inbox, "${line}\n")
+    true
+  },
+  ProcessExited(_, code) => {
+    let _ = appendFileResult(inbox, "${encode(jo([kv("exit", jint(code))]))}\n")
+    false
+  },
+  _ => true
+}
+
+func listen(u: Ui, r: Run) -> (Ui, [string]) ! {FS, Stream} {
+  let inbox = "${u.session}.inbox"
+  let _ = selectEventsWith([r.source], { idleTimeoutMs: 30, maxDurationMs: 50 }, \e. keep(inbox, e))
+  match readFileResult(inbox) {
+    Err(_) => (u, []),
+    Ok(t) => {
+      let _ = removeFileResult(inbox)
+      foldl(\s l. match decode(l) { Ok(j) => hear(s, j), Err(_) => if trim(l) == "" then s else also(s, [dim(firstRow(l, edge(u)))]) }, (u, []), split(t, "\n"))
+    }
+  }
+}
+
+-- ---- Messages and commands ----
+
+pure func said(message: string, columns: int) -> [string] = map(\l. paint("1", l), box({ text: plain(message), at: 0 }, columns, 40).rows) ++ [""]
+
+func ask(u: Ui, message: string) -> Ui ! {IO, Process, Stream, Clock} {
+  let args = ["--json", "--session", u.session, "-m", u.model] ++ u.launch.flags ++ ["--", message]
+  let u2 = draw(u, said(message, edge(u)))
+  draw({ u2 | run: Some({ source: asyncExecProcessLines(u.launch.oma, args, "run", 1), began: now() }) }, [])
+}
+
+-- A new session beside this one, with the same settings and system prompt.
+func another(u: Ui) -> Result[string, string] ! {FS, Clock} = match load(u.session) {
+  Err(e) => Err(e),
+  Ok(old) => match create(join("/", reverse(drop(1, reverse(split(u.session, "/"))))), now(), u.model, old.edit, u.launch.cwd) {
+    Err(e) => Err(e),
+    Ok(path) => match append(path, message("system", join("\n\n", map(\m. m.content, filter(\m. m.role == "system", old.messages))))) { Ok(_) => Ok(path), Err(e) => Err(e) }
+  }
+}
+
+func submit(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} {
+  let words = trim(u.input.text)
+  let clear = { u | input: { text: "", at: 0 }, past: words :: u.past, back: 0 }
+  match split(words, " ") {
+    "" :: _ => u,
+    "/quit" :: _ => { clear | quit: true },
+    "/help" :: _ => draw(clear, ["/help         List the commands.", "/model NAME   Use another model.", "/new          Start a new session.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""]),
+    "/model" :: name :: [] => draw({ clear | model: name }, [dim("The next message goes to ${plain(name)}."), ""]),
+    "/new" :: _ => if busy(u) then draw(u, [dim("Stop this run first, with Esc.")]) else {
+      match another(u) {
+        Ok(path) => draw({ clear | session: path, tokensIn: 0, tokensOut: 0 }, [dim("A new session."), ""]),
+        Err(e) => draw(clear, [plain(e)])
+      }
+    },
+    _ => match u.run { None => ask(clear, words), Some(_) => { clear | waiting: u.waiting ++ [words] } }
+  }
+}
+
+-- The run saves each message before it goes on, so what is finished stays in the session.
+func stopRun(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match u.run {
+  None => u,
+  Some(r) => {
+    let (u2, out) = listen(u, r)
+    let _ = cancelProcessSource(r.source)
+    let _ = removeFileResult("${u.session}.inbox")
+    let waiting = join("\n", u.waiting)
+    match also((u2, out), [paint("33", "Stopped."), ""]) {
+      (u3, rows) => draw({ u3 | run: None, waiting: [], input: if waiting == "" then u3.input else { text: waiting, at: length(waiting) } }, rows)
+    }
+  }
+}
+
+-- ---- Keys ----
+
+pure func recall(u: Ui, by: int) -> Ui {
+  let to = u.back + by
+  if to < 0 || to > listLength(u.past) then u
+  else {
+    let t = if to == 0 then "" else getOrElse(nth(u.past, to - 1), "")
+    { u | back: to, input: { text: t, at: length(t) } }
+  }
+}
+
+func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Process, Stream, Clock} =
+  if u.input.at > 0 && substring(u.input.text, u.input.at - 1, u.input.at) == "\\" then keys(s, { u | input: insert(erase(u.input), "\n") })
+  else match readEvent(s, 5) {
+    -- Text straight after Enter was pasted, not typed, so the message goes on.
+    Ok(Key(Text(t))) => keys(s, { u | input: insert(insert(u.input, "\n"), t) }),
+    Ok(Key(Enter)) => keys(s, { u | input: insert(u.input, "\n\n") }),
+    Err(_) => Leave(submit(u)),
+    _ => Again(submit(u))
+  }
+
+func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Process, Stream, Clock} = match e {
+  Key(Text(t)) => keys(s, { u | input: insert(u.input, t) }),
+  Key(Enter) => enter(s, u),
+  Key(Backspace) => keys(s, { u | input: erase(u.input) }),
+  Key(Delete) => keys(s, { u | input: delete(u.input) }),
+  Key(Left) => keys(s, { u | input: move(u.input, 0 - 1) }),
+  Key(Right) => keys(s, { u | input: move(u.input, 1) }),
+  Key(Home) => keys(s, { u | input: { u.input | at: 0 } }),
+  Key(End) => keys(s, { u | input: { u.input | at: length(u.input.text) } }),
+  Key(Up) => keys(s, recall(u, 1)),
+  Key(Down) => keys(s, recall(u, 0 - 1)),
+  Key(Escape) => if busy(u) then Again(stopRun(u)) else keys(s, { u | input: { text: "", at: 0 } }),
+  Interrupted => if busy(u) then Again(stopRun(u)) else if u.input.text != "" then keys(s, { u | input: { text: "", at: 0 } }) else Again({ u | quit: true }),
+  EndOfInput => if u.input.text == "" then Again({ u | quit: true }) else keys(s, u),
+  Resize(size) => keys(s, { u | columns: size.columns, rows: size.rows }),
+  _ => Again(u)
+}
+
+-- Take every key that is waiting before drawing once.
+func keys(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Process, Stream, Clock} = match readEvent(s, 0) {
+  Ok(Idle) => Again(u),
+  Ok(e) => press(s, u, e),
+  Err(_) => Leave(u)
+}
+
+func loop(s: TerminalSession, u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = if u.quit then u else match u.run {
+  Some(r) => {
+    let (heard, out) = listen(u, r)
+    next(s, u, keys(s, heard), out)
+  },
+  None => match u.waiting {
+    m :: rest => loop(s, ask({ u | waiting: rest }, m)),
+    [] => match readEvent(s, 0 - 1) {
+      Ok(e) => next(s, u, press(s, u, e), []),
+      Err(_) => u
+    }
+  }
+}
+
+func next(s: TerminalSession, before: Ui, step: Step, out: [string]) -> Ui ! {IO, FS, Process, Stream, Clock} = match step {
+  Leave(u) => draw(u, out),
+  Again(u) => loop(s, draw(u, out))
+}
+
+-- AILANG can't get past a key it doesn't know, such as Ctrl-A, within one terminal session
+-- (sunholo-data/ailang#2947). Opening another one drops that key and goes on.
+func sessions(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. loop(s, u)) {
+  Ok(u2) => if u2.quit then u2 else sessions(u2),
+  Err(e) => {
+    print("\r\noma: ${show(e)}\r\n")
+    { u | quit: true }
+  }
+}
+
+pure func earlier(m: Message, columns: int) -> [string] = if m.content == "" then [] else match m.role {
+  "user" => said(m.content, columns),
+  "assistant" => foldl(\acc l. acc ++ replyLine(l, false, columns).rows, [], split(m.content, "\n")) ++ [""],
+  _ => []
+}
+
+func history(path: string, columns: int) -> [string] ! {FS} = match load(path) {
+  Err(_) => [],
+  Ok(s) => {
+    let spoken = filter(\m. m.content != "" && (m.role == "user" || m.role == "assistant"), s.messages)
+    foldl(\acc m. acc ++ earlier(m, columns), [], if listLength(spoken) > 10 then drop(listLength(spoken) - 10, spoken) else spoken)
+  }
+}
+
+export func run(launch: Launch) -> int ! {IO, FS, Process, Stream, Clock} {
+  let size = match info() { Ok(i) => getOrElse(i.size, { columns: 80, rows: 24 }), Err(_) => { columns: 80, rows: 24 } }
+  let u = { launch: launch, session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, input: { text: "", at: 0 }, partial: "", code: false, run: None, waiting: [], past: [], back: 0, tokensIn: 0, tokensOut: 0, quit: false }
+  let hello = paint("1", "Oh My AILANG") :: map(dim, wrap("Enter sends, \\ then Enter starts a new line, Esc stops, /help lists commands.", size.columns - 1)) ++ [""]
+  let loaded = map(\l. dim(firstRow(l, size.columns - 1)), changes([], reload(launch.host, [])))
+  let end = sessions(draw(u, hello ++ loaded ++ history(launch.session, size.columns - 1)))
+  let _ = match end.run { Some(r) => cancelProcessSource(r.source), None => Ok(()) }
+  let _ = removeFileResult("${end.session}.inbox")
+  print("${if end.above > 0 then "\u{1B}[${show(end.above)}A" else ""}\r\u{1B}[J")
+  print("oma --resume goes on from here.\n")
+  0
+}

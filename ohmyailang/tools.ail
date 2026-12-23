@@ -6,7 +6,7 @@ import std/bytes (toString)
 import std/fs (readFileResult, writeFileResult, isFile, isDir, listDir, mkdirAllResult)
 import std/crypto (sha256Hex)
 import std/json (Json, decode, encode, getString, getInt, getArray, jo, ja, kv, js)
-import std/list (length as listLength, map, reverse, take, drop, filterMap)
+import std/list (length as listLength, map, flatMap, reverse, take, drop, filterMap)
 import std/option (Option, Some, None, getOrElse)
 import std/process (execWith, ProcessOutput, ProcessError, NotAllowed, NotFound as NoProgram, PermissionDenied, Timeout, OutputLimitExceeded, SpawnFailed, AbnormalExit)
 import std/result (Result, Ok, Err)
@@ -57,7 +57,7 @@ pure func need(j: Json, key: string, k: string -> Action) -> Action = match getS
   None => Bad("the argument \"${key}\" is missing")
 }
 
-pure func change(j: Json) -> Option[Change] = match (getInt(j, "first"), getInt(j, "last"), getString(j, "text")) {
+pure func lineChange(j: Json) -> Option[Change] = match (getInt(j, "first"), getInt(j, "last"), getString(j, "text")) {
   (Some(f), Some(l), Some(t)) => Some({ first: f, last: l, text: t }),
   _ => None
 }
@@ -65,7 +65,7 @@ pure func change(j: Json) -> Option[Change] = match (getInt(j, "first"), getInt(
 -- One bad change refuses the whole edit, so a file is never half edited.
 pure func lineEdit(j: Json, path: string) -> Action = match (getString(j, "tag"), getArray(j, "changes")) {
   (Some(tag), Some(rows)) => {
-    let cs = filterMap(change, rows)
+    let cs = filterMap(lineChange, rows)
     if listLength(cs) == listLength(rows) then EditLines(path, tag, cs) else Bad("every change needs first, last and text")
   },
   _ => Bad("edit needs path, tag and changes")
@@ -107,6 +107,18 @@ export pure func describe(a: Action) -> string = match a {
   Glob(p, w) => "glob ${p} in ${w}",
   Bad(why) => "refused: ${why}"
 }
+
+-- What a change takes out and puts in, for the person watching.
+export pure func change(a: Action) -> string tests [(Edit("a", "x\ny", "z"), "- x\n- y\n+ z"), (Read("a", 1, 2), "")] {
+  match a {
+    Edit(_, old, new) => join("\n", marked("- ", old) ++ marked("+ ", new)),
+    EditLines(_, _, cs) => join("\n", flatMap(\c. "  lines ${show(c.first)}-${show(c.last)}" :: marked("+ ", c.text), cs)),
+    Write(_, text) => join("\n", marked("+ ", text)),
+    _ => ""
+  }
+}
+
+pure func marked(mark: string, text: string) -> [string] = if text == "" then [] else map(\l. "${mark}${l}", split(text, "\n"))
 
 pure func parentOf(path: string) -> string tests [("a/b/c.txt", "a/b"), ("c.txt", "."), ("/c", "/")] {
   let up = join("/", reverse(drop(1, reverse(split(path, "/")))))

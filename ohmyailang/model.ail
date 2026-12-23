@@ -4,7 +4,6 @@ module ohmyailang/model
 -- Stream rules can stop a reply part-way.
 import std/ai (ToolCall, ToolSchema)
 import std/fs (readFileResult, writeFileResult, appendFileResult, removeFileResult, mkdirAllResult, removeDirResult, listDir)
-import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, getBool, getArray, jo, kv, js)
 import std/list (map, forEachE)
 import std/option (Some, None, getOrElse)
@@ -12,8 +11,9 @@ import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamEvent, SourceText, ProcessExited)
 import std/string (startsWith, contains, split, join)
 import ohmyailang/extensions (Extension, Host, objection, watches)
+import ohmyailang/report (piece)
 import ohmyailang/session (decodeCall)
-import ohmyailang/text (printable, unescaped)
+import ohmyailang/text (unescaped)
 import ohmyailang/tools (encodeSchemas)
 
 -- `objection` says why a stream rule stopped the reply; then nothing else in it counts.
@@ -21,7 +21,7 @@ export type Reply = { objection: string, content: string, calls: [ToolCall], fin
 
 export type Failure = { why: string, retryable: bool }
 
-export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, openai: string, extFiles: [string], extDir: string }
+export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, openai: string, extFiles: [string], extDir: string, json: bool }
 
 func removeFolder(dir: string) -> Result[(), string] ! {FS} {
   forEachE(\f. ignore(removeFileResult("${dir}/${f}")), listDir(dir))
@@ -30,7 +30,7 @@ func removeFolder(dir: string) -> Result[(), string] ! {FS} {
 
 pure func ignore(r: Result[(), string]) -> () = ()
 
-type Watch = { host: Host, exts: [Extension], dir: string, on: bool }
+type Watch = { host: Host, exts: [Extension], dir: string, on: bool, json: bool }
 
 pure func splitName(t: string) -> (string, string) = match split(t, "\n") { name :: rest => (name, join("\n", rest)), [] => ("", "") }
 
@@ -55,8 +55,7 @@ func show1(w: Watch, e: StreamEvent) -> bool ! {IO, FS, Process} = match e {
     Err(_) => true,
     Ok(j) => match (getString(j, "text"), getString(j, "tool"), getString(j, "arguments")) {
       (Some(t), _, _) => {
-        print(printable(t))
-        flush()
+        piece(w.json, t)
         if w.on then seen(w, "text", t, "\n") else true
       },
       (_, Some(name), _) => {
@@ -107,7 +106,7 @@ pure func workerFile(s: Setup) -> string = if startsWith(s.model, "gpt-") then "
 export func ask(s: Setup, host: Host, exts: [Extension], mayStop: bool, tools: [ToolSchema]) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
   let reply = "${s.session}.reply"
   let _ = removeFileResult(reply)
-  let w = { host: host, exts: exts, dir: "${reply}.live", on: mayStop && watches(exts) }
+  let w = { host: host, exts: exts, dir: "${reply}.live", on: mayStop && watches(exts), json: s.json }
   let _ = if w.on then mkdirAllResult(w.dir) else Ok(())
   let toolFile = "${s.session}.tools"
   let _ = writeFileResult(toolFile, encodeSchemas(tools))
