@@ -10,6 +10,18 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+def responses(turn, i):
+    """The same script as OpenAI's Responses API streams it."""
+    out = [{"type": "reasoning", "id": f"rs_{i}", "encrypted_content": f"secret-{i}", "summary": []}]
+    if turn.get("say"):
+        out.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": turn["say"]}]})
+    out += [{"type": "function_call", "call_id": f"call_{i}_{k}", "name": n, "arguments": json.dumps(a)} for k, (n, a) in enumerate(turn.get("tools", []))]
+    usage = {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 60}, "output_tokens": 10, "output_tokens_details": {"reasoning_tokens": 4}}
+    last = {"type": "response." + turn.get("end", "completed"), "response": {"output": out, "usage": usage, "error": turn.get("error")}}
+    events = [{"type": "response.created"}, {"type": "response.output_text.delta", "delta": turn.get("say", "")}] + ([] if turn.get("end") == "nothing" else [last])
+    return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()
+
+
 class Stub:
     def __init__(self, script):
         self.script, self.seen, lock = script, [], threading.Lock()
@@ -32,11 +44,13 @@ class Stub:
                 status = turn.get("status", 200)
                 if status != 200:
                     return self.answer(status, "application/json", b'{"error":{"message":"synthetic outage"}}')
+                if self.path.endswith("/responses"):
+                    return self.answer(200, "text/event-stream", responses(turn, i))
                 calls = [{"index": k, "id": f"call_{i}_{k}", "type": "function",
                           "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a)}}
                          for k, (n, a) in enumerate(turn.get("tools", []))]
                 finish = turn.get("finish", "tool_calls" if calls else "stop")
-                usage = {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}
+                usage = {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110, "completion_tokens_details": {"reasoning_tokens": 4}}
                 message = {"role": "assistant", "content": turn.get("say", "")}
                 if calls:
                     message["tool_calls"] = calls

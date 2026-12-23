@@ -25,7 +25,7 @@ def oma(tmp_path):
         def start(self, script, *args, **env):
             self.stub = Stub(script)
             env = {"PATH": os.environ["PATH"], "HOME": str(home), "OMA_MODEL": "ollama:stub",
-                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, **env}
+                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", **env}
             return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         def __call__(self, script, *args, **env):
@@ -203,3 +203,48 @@ def test_a_tag_only_works_for_its_own_file(oma):
     assert oma([{"tools": [["read", {"path": "a"}], lines("b", "one\n", (1, 1, "lost"))]}, {"say": "ok"}], "--edit", "lines", "go") == 0
     assert "is not from this file" in oma.results()[1]
     assert (oma.dir / "b").read_text() == "zero\none\n"
+
+
+def test_counts_hidden_reasoning(oma):
+    assert oma([{"tools": [["glob", {"pattern": "*"}]]}, {"say": "ok"}], "go") == 0
+    assert "12 out, 8 thinking" in oma.err   # 10 tokens a step, 4 of them hidden
+    rows = [json.loads(l) for l in oma.sessions()[0].read_text().splitlines()]
+    assert [r["usage"] for r in rows if "usage" in r] == [{"in": 100, "cached": 0, "thinking": 4, "out": 6}] * 2
+    assert not list(oma.sessions()[0].parent.glob("*.thinking"))
+
+
+GPT = {"OMA_MODEL": "gpt-6-luna", "OPENAI_API_KEY": "sk-test"}
+
+
+def test_openai_does_a_job_and_gets_its_reasoning_back(oma):
+    (oma.dir / "AGENTS.md").write_text("Use tabs.")
+    (oma.dir / "a").write_text("one\n")
+    assert oma([{"tools": [["read", {"path": "a"}], ["bash", {"command": "echo key=$OPENAI_API_KEY"}]]},
+                {"tools": [["edit", {"path": "a", "old": "one", "new": "two"}]]}, {"say": "Done."}], "go", **GPT) == 0, oma.err
+    assert (oma.dir / "a").read_text() == "two\n" and oma.out.strip() == "Done."
+    first, second, third = oma.stub.seen
+    assert "Use tabs." in first["instructions"] and first["store"] is False and first["input"][0]["role"] == "user"
+    assert [t["name"] for t in first["tools"]][:2] == ["read", "write"] and first["tools"][0]["parameters"]["type"] == "object"
+    assert [i["type"] for i in second["input"]] == ["message", "reasoning", "function_call", "function_call", "function_call_output", "function_call_output"]
+    assert second["input"][1]["encrypted_content"] == "secret-0" and "one" in second["input"][4]["output"]
+    assert second["input"][5]["output"].startswith("key=\n")
+    assert [i.get("encrypted_content") for i in third["input"] if i["type"] == "reasoning"] == ["secret-0", "secret-1"]
+    assert first["prompt_cache_key"] == third["prompt_cache_key"]
+    assert "3 steps, 300 tokens in (180 cached), 18 out, 12 thinking" in oma.err
+
+
+@pytest.mark.parametrize("bad", [{"status": 503}, {"end": "failed", "error": {"code": "server_error", "message": "x"}}, {"end": "nothing"}])
+def test_openai_tries_again(oma, bad):
+    assert oma([bad, {"say": "ok"}], "go", **GPT) == 0, oma.err
+    assert "trying again" in oma.err and len(oma.stub.seen) == 2
+
+
+@pytest.mark.parametrize("bad", [{"status": 400}, {"status": 401}, {"end": "failed", "error": {"code": "invalid_prompt", "message": "no"}}])
+def test_openai_does_not_repeat_a_hopeless_request(oma, bad):
+    assert oma([bad, {"say": "ok"}], "go", **GPT) == 1
+    assert len(oma.stub.seen) == 1
+    assert "synthetic outage" in oma.err or "invalid_prompt: no" in oma.err
+
+
+def test_openai_cut_off_reply_is_not_success(oma):
+    assert oma([{"say": "half", "end": "incomplete"}], "go", **GPT) == 2

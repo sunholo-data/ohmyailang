@@ -3,29 +3,36 @@ module ohmyailang/worker
 -- One model call in its own process. It prints pieces of the reply as they arrive and
 -- leaves the finished reply in a file. The parent stops a call by stopping this process,
 -- which works at any point; std/ai cannot cancel a call itself yet.
--- This is the only process that holds the AI capability.
+-- This is the only process that holds the AI capability. OpenAI has its own worker.
 import std/ai (stepWithStreamOptions, AIStreamEvent, TextDelta, ReasonDelta, UsageDetail)
-import std/fs (writeFileResult, renameFileResult)
+import std/fs (writeFileResult, renameFileResult, readFileResult, removeFileResult)
 import std/io (println, flush)
 import std/json (Json, encode, jo, ja, kv, js, jb, jint)
 import std/list (map)
+import std/option (getOrElse)
 import std/result (Ok, Err)
+import std/string (stringToInt)
 import ohmyailang/session (load, encodeCall)
 import ohmyailang/tools (schemas)
 
-func piece(e: AIStreamEvent) -> () ! {IO} = match e {
+-- The finished reply does not count hidden reasoning, which is billed, and a callback can't
+-- keep state, so that count waits in a file.
+func piece(thinking: string, e: AIStreamEvent) -> () ! {IO, FS} = match e {
   TextDelta(t) => {
     println(encode(jo([kv("text", js(t))])))
     flush()
   },
   ReasonDelta(_) => (),
-  UsageDetail(_) => ()
+  UsageDetail(u) => {
+    let _ = writeFileResult(thinking, show(u.reasoning_tokens))
+    ()
+  }
 }
 
-pure func failed(code: string, why: string, retryable: bool) -> Json = jo([kv("error", js("${code}: ${why}")), kv("retryable", jb(retryable))])
+export pure func failed(code: string, why: string, retryable: bool) -> Json = jo([kv("error", js("${code}: ${why}")), kv("retryable", jb(retryable))])
 
 -- Rename into place, so the parent never reads half a reply.
-func leave(path: string, j: Json) -> () ! {IO, FS} = match writeFileResult("${path}.part", encode(j)) {
+export func leave(path: string, j: Json) -> () ! {IO, FS} = match writeFileResult("${path}.part", encode(j)) {
   Ok(_) => match renameFileResult("${path}.part", path) { Ok(_) => (), Err(e) => println(e) },
   Err(e) => println(e)
 }
@@ -34,16 +41,21 @@ export func main(a: { session: string, reply: string, model: string, effort: str
   Err(e) => leave(a.reply, failed("Session", e, false)),
   Ok(s) => {
     let options = if a.effort == "" then "{}" else encode(jo([kv("reasoning_effort", js(a.effort))]))
-    match stepWithStreamOptions(a.model, s.messages, schemas(a.edit), [{ position: "system", ttl: "ephemeral" }], options, piece) {
+    match stepWithStreamOptions(a.model, s.messages, schemas(a.edit), [{ position: "system", ttl: "ephemeral" }], options, \e. piece("${a.reply}.thinking", e)) {
       Err(e) => leave(a.reply, failed(e.code, e.message, e.retryable)),
-      Ok(r) => leave(a.reply, jo([
+      Ok(r) => {
+        let thought = match readFileResult("${a.reply}.thinking") { Ok(n) => getOrElse(stringToInt(n), 0), Err(_) => 0 }
+        let _ = removeFileResult("${a.reply}.thinking")
+        leave(a.reply, jo([
         kv("content", js(r.message.content)),
         kv("tool_calls", ja(map(encodeCall, r.tool_calls))),
         kv("finish", js(r.finish_reason)),
         kv("in", jint(r.input_tokens)),
         kv("cached", jint(r.cache_read_input_tokens)),
+        kv("thinking", jint(thought)),
         kv("out", jint(r.output_tokens))
-      ]))
+        ]))
+      }
     }
   }
 }

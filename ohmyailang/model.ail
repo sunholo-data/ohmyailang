@@ -9,14 +9,15 @@ import std/list (map)
 import std/option (Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamEvent, SourceText, ProcessExited)
+import std/string (startsWith)
 import ohmyailang/session (decodeCall)
 import ohmyailang/text (printable)
 
-export type Reply = { content: string, calls: [ToolCall], finish: string, tokensIn: int, cached: int, tokensOut: int }
+export type Reply = { content: string, calls: [ToolCall], finish: string, native: [Json], tokensIn: int, cached: int, thinking: int, tokensOut: int }
 
 export type Failure = { why: string, retryable: bool }
 
-export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string }
+export type Setup = { home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, openai: string }
 
 func show1(e: StreamEvent) -> bool ! {IO} = match e {
   SourceText(_, line) => {
@@ -35,15 +36,22 @@ pure func parseReply(text: string) -> Result[Reply, Failure] = match decode(text
   Err(e) => Err({ why: "the model worker left an unreadable reply: ${e}", retryable: true }),
   Ok(j) => match getString(j, "error") {
     Some(why) => Err({ why: why, retryable: getOrElse(getBool(j, "retryable"), false) }),
-    None => Ok({ content: getOrElse(getString(j, "content"), ""), calls: map(decodeCall, getOrElse(getArray(j, "tool_calls"), [])), finish: getOrElse(getString(j, "finish"), ""), tokensIn: getOrElse(getInt(j, "in"), 0), cached: getOrElse(getInt(j, "cached"), 0), tokensOut: getOrElse(getInt(j, "out"), 0) })
+    None => Ok({ content: getOrElse(getString(j, "content"), ""), calls: map(decodeCall, getOrElse(getArray(j, "tool_calls"), [])), finish: getOrElse(getString(j, "finish"), ""), native: getOrElse(getArray(j, "native"), []), tokensIn: getOrElse(getInt(j, "in"), 0), cached: getOrElse(getInt(j, "cached"), 0), thinking: getOrElse(getInt(j, "thinking"), 0), tokensOut: getOrElse(getInt(j, "out"), 0) })
   }
 }
+
+-- std/ai still uses OpenAI's older API, which refuses tools on its current light models.
+-- So GPT models get our own worker, which may reach only the one address.
+pure func workerArgs(s: Setup) -> [string] = if not startsWith(s.model, "gpt-") then ["--caps", "IO,FS,AI", "--ai", s.model, "--ai-timeout", "900s"]
+else ["--caps", "IO,FS,Env,Stream", "--stream-idle-timeout", "10m", "--stream-max-duration", "30m", "--stream-max-message", "16MB"] ++ (if startsWith(s.openai, "http://127.0.0.1") then ["--stream-allow-http", "--stream-allow-localhost"] else ["--stream-allow-domains", "api.openai.com"])
+
+pure func workerFile(s: Setup) -> string = if startsWith(s.model, "gpt-") then "worker_openai" else "worker"
 
 export func ask(s: Setup) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
   let reply = "${s.session}.reply"
   let _ = removeFileResult(reply)
-  let args = encode(jo([kv("session", js(s.session)), kv("reply", js(reply)), kv("model", js(s.model)), kv("effort", js(s.effort)), kv("edit", js(s.edit))]))
-  let worker = asyncExecProcessLines(s.ailang, ["run", "--package-dir", s.home, "--caps", "IO,FS,AI", "--ai", s.model, "--ai-timeout", "900s", "--no-print", "--entry", "main", "--args-json", args, "${s.home}/ohmyailang/worker.ail"], "model", 1)
+  let args = encode(jo([kv("session", js(s.session)), kv("reply", js(reply)), kv("model", js(s.model)), kv("effort", js(s.effort)), kv("edit", js(s.edit)), kv("url", js(s.openai))]))
+  let worker = asyncExecProcessLines(s.ailang, ["run", "--package-dir", s.home] ++ workerArgs(s) ++ ["--no-print", "--entry", "main", "--args-json", args, "${s.home}/ohmyailang/${workerFile(s)}.ail"], "model", 1)
   let _ = selectEventsWith([worker], { idleTimeoutMs: 900000, maxDurationMs: 3600000 }, show1)
   let _ = cancelProcessSource(worker)
   let got = readFileResult(reply)

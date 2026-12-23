@@ -78,9 +78,9 @@ func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
         1
       },
       Ok(_) => {
-        let setup = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit }
-        let (code, t) = turns(setup, { steps: 0, tokensIn: 0, cached: 0, tokensOut: 0 })
-        eprintln("oma: ${show(t.steps)} steps, ${show(t.tokensIn)} tokens in (${show(t.cached)} cached), ${show(t.tokensOut)} out")
+        let setup = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, openai: getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }
+        let (code, t) = turns(setup, { steps: 0, tokensIn: 0, cached: 0, thinking: 0, tokensOut: 0 })
+        eprintln("oma: ${show(t.steps)} steps, ${show(t.tokensIn)} tokens in (${show(t.cached)} cached), ${show(t.tokensOut)} out, ${show(t.thinking)} thinking")
         code
       }
     }

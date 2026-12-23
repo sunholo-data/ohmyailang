@@ -1,0 +1,81 @@
+module ohmyailang/worker_openai
+
+-- One model call to OpenAI, in its own process, like worker.ail. It holds the API key and may
+-- reach only OpenAI's address (see model.ail).
+import std/crypto (sha256Hex)
+import std/env (getEnvOr)
+import std/fs (readFileResult, writeFileResult, appendFileResult, removeFileResult)
+import std/io (println, flush)
+import std/json (decode, encode, getString, jo, ja, kv, js, jb, jint)
+import std/list (map)
+import std/option (Some, None, getOrElse)
+import std/result (Ok, Err)
+import std/stream (httpStreamPost, sseResponse, sourceOfConn, selectEventsWith, StreamEvent, SSEData, Closed, StreamError)
+import std/string (startsWith)
+import ohmyailang/openai (request, finished, refused, isLast)
+import ohmyailang/session (load, encodeCall)
+import ohmyailang/tools (schemas)
+import ohmyailang/worker (leave, failed)
+
+-- A handler can't keep what it has seen, so the last event waits in a file.
+func onEvent(last: string, e: StreamEvent) -> bool ! {IO, FS} = match e {
+  SSEData(_, data) => match decode(data) {
+    Err(_) => true,
+    Ok(j) => {
+      let kind = getOrElse(getString(j, "type"), "")
+      if kind == "response.output_text.delta" then {
+        println(encode(jo([kv("text", js(getOrElse(getString(j, "delta"), "")))])))
+        flush()
+        true
+      } else if isLast(kind) then {
+        let _ = writeFileResult(last, data)
+        false
+      } else true
+    }
+  },
+  Closed(_, _) => false,
+  StreamError(_) => false,
+  _ => true
+}
+
+-- The body of a refused request is not a stream of events; keep all of it.
+func onRefusal(last: string, e: StreamEvent) -> bool ! {FS} = match e {
+  SSEData(_, line) => {
+    let _ = appendFileResult(last, line)
+    true
+  },
+  Closed(_, _) => false,
+  StreamError(_) => false,
+  _ => true
+}
+
+export func main(a: { session: string, reply: string, model: string, effort: string, edit: string, url: string }) -> () ! {IO, FS, Env, Stream} = match load(a.session) {
+  Err(e) => leave(a.reply, failed("Session", e, false)),
+  Ok(s) => {
+    let last = "${a.reply}.last"
+    let _ = removeFileResult(last)
+    let body = request(a.model, a.effort, sha256Hex(a.session), s.messages, s.native, schemas(a.edit))
+    match httpStreamPost("${a.url}/responses", body, { headers: [{ name: "Authorization", value: "Bearer ${getEnvOr("OPENAI_API_KEY", "")}" }] }) {
+      Err(e) => leave(a.reply, failed("OpenAI", show(e), true)),
+      Ok(conn) => {
+        let status = match sseResponse(conn) { Ok(r) => r.status, Err(_) => 0 }
+        let why = selectEventsWith([sourceOfConn(conn, "model", 1)], { idleTimeoutMs: 600000, maxDurationMs: 1800000 }, \e. if status == 200 then onEvent(last, e) else onRefusal(last, e))
+        let got = readFileResult(last)
+        let _ = removeFileResult(last)
+        if status != 200 then {
+          let t = refused(status, match got { Ok(b) => b, Err(_) => "" })
+          leave(a.reply, failed("ProviderError", t.why, t.retryable))
+        } else match got {
+          Err(_) => leave(a.reply, failed("OpenAI", "the reply stopped early (${show(why)})", true)),
+          Ok(event) => match finished(event) {
+            Err(t) => leave(a.reply, failed("ProviderError", t.why, t.retryable)),
+            Ok(r) => leave(a.reply, jo([
+              kv("content", js(r.content)), kv("tool_calls", ja(map(encodeCall, r.calls))), kv("finish", js(r.finish)), kv("native", ja(r.native)),
+              kv("in", jint(r.tokensIn)), kv("cached", jint(r.cached)), kv("thinking", jint(r.thinking)), kv("out", jint(r.tokensOut))
+            ]))
+          }
+        }
+      }
+    }
+  }
+}
