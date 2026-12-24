@@ -5,7 +5,7 @@ module ohmyailang/worker_openai
 import std/crypto (sha256Hex)
 import std/env (getEnvOr)
 import std/io (println, flush)
-import std/json (Json, encode, jo, ja, kv, js, jint)
+import std/json (encode, jo, ja, kv, js, jint)
 import std/list (map)
 import std/result (Ok, Err)
 import pkg/sunholo/openai_responses/client (ask)

@@ -2,9 +2,9 @@ module ohmyailang/brand
 
 -- How Oh My AILANG looks: the AILANG hexagon with its lambda, the red-to-gold edge, and the words.
 -- `tint` is 0 for no colour, 1 for the 256 colours most terminals have, 2 for exact colours.
-import std/list (map, range, nth, length as listLength, foldl)
+import std/list (map, range, nth, length as listLength)
 import std/option (Some, None, getOrElse)
-import std/string (join, split, substring, length, startsWith, repeat, indexOf)
+import std/string (join, substring, length, startsWith, repeat, indexOf)
 import pkg/sunholo/terminal_ui/markdown (Theme)
 import pkg/sunholo/terminal_ui/rows (paint, dim, hardWrap)
 import pkg/sunholo/terminal_ui/width (cells)

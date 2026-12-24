@@ -9,7 +9,7 @@ for f in extensions/*.ail; do
   out=$(AILANG_RELAX_MODULES=1 ailang check "$f" 2>&1) || { echo "$out"; fail=1; }
 done
 [ $fail = 0 ] || exit 1
-for m in text lines policy session tools extensions worker main compact handoff view brand tern; do
+for m in text lines policy session tools extensions worker main compact view brand tern; do
   out=$(ailang test "ohmyailang/$m.ail" 2>&1) || { echo "$out"; fail=1; }
 done
 for m in policy lines text; do

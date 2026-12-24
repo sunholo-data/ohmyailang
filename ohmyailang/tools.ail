@@ -1,9 +1,9 @@
 module ohmyailang/tools
 
 -- What the model can call. `decodeAction` is pure; `run` does the work.
-import std/ai (ToolSchema, ToolCall)
+import std/ai (ToolSchema)
 import std/bytes (toString)
-import std/fs (readFileResult, writeFileResult, isFile, isDir, listDir, mkdirAllResult)
+import std/fs (readFileResult, writeFileResult, isDir, listDir, mkdirAllResult)
 import std/crypto (sha256Hex)
 import std/json (Json, decode, encode, getString, getInt, getArray, jo, ja, kv, js)
 import std/list (length as listLength, map, flatMap, reverse, take, drop, filterMap)

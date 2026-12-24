@@ -36,4 +36,4 @@ fi
 exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,Clock \
   --process-allowlist "$OMA_AILANG,$OMA_HOME/bin/oma,sh,grep,find" --process-timeout 600s \
   --stream-allow-domains none.invalid --stream-idle-timeout 1h --stream-max-duration 2h --stream-max-message 16MB \
-  --max-recursion-depth 1000000 --no-print --entry main "$OMA_HOME/ohmyailang/main.ail" -- "$@"
+  --no-print --entry main "$OMA_HOME/ohmyailang/main.ail" -- "$@"

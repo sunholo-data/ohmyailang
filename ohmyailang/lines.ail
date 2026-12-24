@@ -5,7 +5,7 @@ module ohmyailang/lines
 -- retype old text. If the file has changed since, each edit is moved to where its lines
 -- are now, or refused if that place is not certain.
 import std/crypto (sha256Hex)
-import std/list (length, take, drop, sortBy, map, filterMap, range, nthOr)
+import std/list (length, take, drop, sortBy, filterMap, range)
 import std/option (Option, Some, None)
 import std/string (split, join, substring, stripSuffix)
 

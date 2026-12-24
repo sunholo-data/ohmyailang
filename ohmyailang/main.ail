@@ -14,14 +14,14 @@ import std/string (split, join, stringToInt, trim, endsWith, contains)
 import std/json (encode, jo, kv, js)
 import ohmyailang/brand (short)
 import ohmyailang/report (note, notes)
-import ohmyailang/text (printable)
 import ohmyailang/ui (run as openScreen)
 
 import ohmyailang/extensions (Extension, reload, changes, guide, commandOf, findCommand, commandList, call)
-import ohmyailang/compact (Asked)
-import ohmyailang/loop (Totals, turns, host, room)
+import pkg/sunholo/compaction/room (Wanted)
+import ohmyailang/loop (turns, host, room)
 import ohmyailang/model (Setup)
-import ohmyailang/session (append, create, folder, latest, load, message)
+import pkg/sunholo/compaction/log (message)
+import ohmyailang/session (append, create, folder, latest, load)
 
 export type Options = { model: string, effort: string, edit: string, maxSteps: int, resume: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
@@ -100,7 +100,7 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
       (0, exts)
     },
     Some(("compact", _)) => {
-      let (_, saved) = room(s, exts, Asked)
+      let (_, saved) = room(s, exts, Wanted)
       if saved == 0 then note(s.json, "there is nothing to leave out") else ()
       (0, exts)
     },

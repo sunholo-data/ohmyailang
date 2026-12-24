@@ -2,8 +2,8 @@ module ohmyailang/tern
 
 -- Draws the screen as Tern's own components: Markdown, tool cards with diffs, a real input box.
 -- Pure: pieces go in, operations on Tern's document come out. Tern does the layout and the motion.
-import std/json (Json, encode, jo, ja, kv, js, jint, jnum, jb, jn)
-import std/list (map, foldl, filter, reverse, drop, last)
+import std/json (Json, encode, jo, ja, kv, js, jint, jnum, jb)
+import std/list (map, foldl, filter, last)
 import std/math (intToFloat)
 import std/option (Some, None, getOrElse)
 import std/string (split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)

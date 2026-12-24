@@ -8,36 +8,34 @@ import std/list (length as listLength)
 import std/option (Some, None)
 import std/result (Result, Ok, Err)
 import std/string (join, trim)
-import ohmyailang/compact (Why, Full, Refused, Same, Shorter, Trouble, makeRoom, onlyNotes, recall, recallSchema, tooLong)
+import pkg/sunholo/compaction/log (message, toolResult)
+import pkg/sunholo/compaction/room (Why, Full, Refused, goOn, recallTool, tooLong)
+import ohmyailang/compact as Compact (onlyNotes, recall)
 import ohmyailang/extensions (Extension, Host, reload, changes, findTool, withBuiltIns, call, refusal, rewrite)
 import ohmyailang/model (Setup, Reply, Failure, ask)
-import ohmyailang/policy (Next, RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
+import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/report (endOfText, note, notes, started, finished, used)
-import ohmyailang/session (append, message, toolResult, noteUsage, noteStopped, noteNative)
+import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative)
 import ohmyailang/text (clip)
 import ohmyailang/tools (decodeAction, describe, effectsOf, change, run, schemas)
 
 export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
 
 -- Says what it did. True if old results are left out, now or before.
-export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS, Process} = match makeRoom(host(s), exts, s.session, s.context, why) {
-  Trouble(e) => {
+export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS, Process} = match Compact.room(host(s), exts, s.session, s.context, why) {
+  Err(e) => {
     note(s.json, "could not make room: ${e}")
     (false, 0)
   },
-  Same(before, say) => {
-    notes(s.json, say)
-    (before, 0)
-  },
-  Shorter(saved, say) => {
-    notes(s.json, say)
-    (true, saved)
+  Ok(made) => {
+    notes(s.json, made.say)
+    (made.recall, made.saved)
   }
 }
 
 func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} {
   let (trimmed, _) = room(s, exts, Full)
-  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(if trimmed then schemas(s.edit) ++ [recallSchema()] else schemas(s.edit), exts)) {
+  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(if trimmed then schemas(s.edit) ++ [recallTool()] else schemas(s.edit), exts)) {
   Ok(r) => Ok(r),
   Err(f) => if tooLong(f.why) then {
     note(s.json, f.why)
@@ -125,7 +123,7 @@ export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Exte
         (1, t2, exts)
       },
       Ok(_) => match next(t2.steps, s.maxSteps, listLength(r.calls), r.finish == "length") {
-        Finished => if t2.steps < s.maxSteps && onlyNotes(s.session) then match append(s.session, message("user", "<harness>Go on with the task. If it is already done, say so in one line.</harness>")) {
+        Finished => if t2.steps < s.maxSteps && onlyNotes(s.session) then match add(s.session, goOn()) {
           Err(_) => (0, t2, exts),
           Ok(_) => turns(s, exts, t2)
         } else (0, t2, exts),

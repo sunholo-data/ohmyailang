@@ -213,7 +213,9 @@ Markdown and Tern's protocol come from packages, so any harness can use them.
 
 ## Compaction
 
-A long job fills the model's context, mostly with old file reads and command output. `compact.ail` leaves the oldest
+This is the package `sunholo/compaction`; `compact.ail` connects it to the session file and to extensions.
+
+A long job fills the model's context, mostly with old file reads and command output. The package leaves the oldest
 of those out of what is sent and puts a one-line note in their place.
 
 - **Nothing is deleted.** The session file gets a line saying what is left out. `recall` returns the original.
@@ -246,6 +248,10 @@ its edits. If it would leave the conversation over three quarters full, the harn
 In a live test, GPT-6 Luna read five numbers from a file once, wrote and ran eight Python modules, then had to give the
 numbers back. With the limit set to 3,000 tokens, each of 3 runs went through three handoffs, got all five numbers right
 and never opened the file again. That is a small job with an artificial limit, not yet a job of a real context's length.
+
+**A loop, found and fixed.** With a 3,000-token limit, Luna often read its finished files again after each summary, which filled
+the room and called for another. One of 6 jobs ran out of steps. The message after a summary now says to go on until
+all is done and not to read finished work again: 6 of 6 jobs were right, with 2 or 3 summaries each.
 
 **Not covered yet:** the person's own messages are never shortened.
 
@@ -282,8 +288,9 @@ change only when it can't, or when every harness would need the same workaround.
 | Markdown, wrapping, colours, message box | `sunholo/terminal_ui` 0.4.0 | Taken from `oma`; any terminal program can use them |
 | Tern's protocol | `sunholo/tern_surface` | Taken from `oma` |
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
-| A small harness to copy | `sunholo/harness_starter` | 111 lines on two of these packages. It shows what is still missing: it has no sessions or compaction |
-| Compaction, handoff, sessions | This package, for now | Tied to `oma`'s sessions and extensions. Extract when a second harness needs them |
+| A small harness to copy | `sunholo/harness_starter` | About 130 lines on three of these packages. It shows what is still missing: it has no sessions |
+| Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |
+| Sessions | This package, for now | Extract when a second harness needs them |
 | Keys, paste | AILANG `std/terminal` | Only the runtime reads the terminal |
 | Cancelling a model call | AILANG `std/ai`, `std/stream` | Only the runtime holds the connection |
 | Keys, model and tools in one event loop | AILANG `std/stream` | Only the runtime can wait on all three |
@@ -291,9 +298,9 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 2,500 lines of AILANG in 19 modules on three packages, plus a short start script. The screen is 641 of them. None of it
+- About 2,200 lines of AILANG in 18 modules on four packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
-- 126 end-to-end tests that run the real command, 32 of them in a real terminal, plus inline tests and proofs.
+- 127 end-to-end tests that run the real command, 33 of them in a real terminal, plus inline tests and proofs.
 
 Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
 
