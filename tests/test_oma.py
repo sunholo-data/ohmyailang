@@ -15,6 +15,10 @@ from stub_model import Stub
 OMA = pathlib.Path(__file__).parent.parent / "bin" / "oma"
 
 
+def stub_env(stub):
+    return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1"}
+
+
 @pytest.fixture
 def oma(tmp_path):
     work, home = tmp_path / "work", tmp_path / "home"
@@ -267,3 +271,17 @@ def test_openrouter_knows_the_app_and_sees_one_session(oma, tmp_path):
     assert len(calls) == 2 and len({c.split()[0] for c in calls}) == 1 and calls[0].startswith("oma-")
     for part in ("--openrouter-referer https://github.com/sunholo-data/ohmyailang", "--openrouter-title Oh My AILANG", "--openrouter-categories cli-agent"):
         assert part in calls[0]
+
+
+def test_folders_with_names_alike_keep_their_own_sessions(oma, tmp_path):
+    one, two = tmp_path / "a" / "b-c", tmp_path / "a-b" / "c"
+    for d in (one, two):
+        d.mkdir(parents=True), (d / ".git").mkdir()
+    for d, said in ((one, "FROM ONE"), (two, "FROM TWO")):
+        oma.dir = d
+        p = subprocess.run([OMA, "-m", "ollama:stub", said], cwd=d, env={"PATH": os.environ["PATH"], "HOME": str(tmp_path / "home"), **stub_env(Stub([{"say": "ok"}]))}, capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
+    assert len({s.parent for s in oma.sessions()}) == 1
+    stub = Stub([{"say": "ok"}])
+    assert subprocess.run([OMA, "--resume", "more"], cwd=one, env={"PATH": os.environ["PATH"], "HOME": str(tmp_path / "home"), **stub_env(stub)}, capture_output=True).returncode == 0
+    assert "FROM ONE" in json.dumps(stub.seen) and "FROM TWO" not in json.dumps(stub.seen)

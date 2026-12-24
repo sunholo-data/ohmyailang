@@ -1,0 +1,133 @@
+module ohmyailang/tern
+
+-- Draws the screen as Tern's own components: Markdown, tool cards with diffs, a real input box.
+-- Pure: pieces go in, operations on Tern's document come out. Tern does the layout and the motion.
+import std/json (Json, encode, jo, ja, kv, js, jint, jnum, jb, jn)
+import std/list (map, foldl, filter, reverse, drop, last)
+import std/math (intToFloat)
+import std/option (Some, None, getOrElse)
+import std/string (split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
+import ohmyailang/pieces (Piece, Words, Said, Call, Result, Note, Hint, Ended, Welcome, Facts, Bottom)
+import ohmyailang/tsp (node, add, set, append, focus)
+
+-- `n` numbers the nodes, `text` and `tool` are the open ones, `dock` what the bottom last said.
+export type Page = { n: int, text: string, tool: string, toolBegan: int, changed: bool, dock: [string] }
+
+export pure func surface() -> string = "oma"
+
+-- The picture is named by its SHA-256 (assets/logo.png.b64, decoded).
+export pure func logo() -> string = "de5eec3143ccda2653dd7c827fe0ef3f14d457a2e4dce9995de63f57e91f5fd6"
+
+-- Only what Tern's theme has no word for: the brand's edge colours.
+export pure func css() -> string = ".oma-name{background:linear-gradient(90deg,#e73c17,#c08015);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700;font-size:22px;line-height:28px}[data-role='oma.logo']{width:112px;border:none;box-shadow:none;background:none}[data-id='box']{--accent:#dd6b20;--sf-c-accent:#dd6b20}[data-id='ed'].focused{border-color:#dd6b20}[data-role='oma.said']{border-left:3px solid #dd6b20;padding-left:12px;font-weight:600}[data-role='oma.run']{--accent:#dd6b20;width:100%;max-width:714px;margin:0 auto}"
+
+export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBegan: 0, changed: false, dock: [] }, [
+  add(surface(), "main", node("main", "col", [], [])),
+  add(surface(), "dock", node("dock", "col", [], [
+    node("run", "row", [kv("chatPart", js("working")), kv("hidden", jb(true)), kv("gap", js("sm")), kv("role", js("oma.run"))], [
+      node("run.s", "spinner", [kv("style", js("starburst"))], []), node("run.w", "shimmer", [], []), node("run.t", "elapsed", [], []),
+      node("run.e", "text", [kv("spans", ja([span("Esc stops", "muted")]))], [])
+    ]),
+    node("next", "text", [kv("hidden", jb(true)), kv("chatPart", js("queue")), kv("role", js("oma.run"))], []),
+    node("box", "col", [kv("composerPart", js("composer"))], [
+      node("ed", "editor", [kv("placeholder", js("Ask for a change, or /help")), kv("prompt", ja([span("λ ", "accent")])), kv("maxLines", jint(10)), kv("markdown", jb(true))], []),
+      node("bar", "row", [kv("composerPart", js("bar")), kv("gap", js("md"))], [
+        node("bar.m", "text", [kv("composerPart", js("model"))], []), node("bar.c", "meter", [kv("composerPart", js("usage"))], []), node("bar.u", "text", [kv("composerPart", js("extras"))], [])
+      ])
+    ])
+  ])),
+  focus("ed")
+])
+
+pure func pair(k: string, v: string) -> Json = jo([kv("k", js(k)), kv("v", js(v))])
+
+pure func span(t: string, s: string) -> Json = jo([kv("t", js(t)), kv("s", js(s))])
+
+-- Tern counts in UTF-16 units, where an emoji takes two.
+pure func units(s: string) -> int tests [("aλ", 2), ("\u{1F600}b", 3)] { foldChars(\n c. n + (if charCode(c) > 0xFFFF then 2 else 1), 0, s) }
+
+-- Only what changed is sent, so a timer goes on counting by itself.
+export pure func bottom(p: Page, b: Bottom) -> (Page, [Json]) {
+  let ops = [
+    set("ed", [kv("text", js(b.text)), kv("cursor", jint(units(substring(b.text, 0, b.at))))]),
+    set("run", [kv("hidden", jb(b.began == 0))]),
+    set("run.w", [kv("text", js(b.word))]),
+    set("run.t", [kv("age", jint(0)), kv("title", js("Started at ${show(b.began)}"))]),
+    set("next", [kv("hidden", jb(b.waiting == [])), kv("spans", ja([span("Next: ${join(" · ", b.waiting)}", "muted")]))]),
+    set("bar.m", [kv("text", js(b.model))]),
+    set("bar.c", [kv("value", jnum(intToFloat(b.tokens) / intToFloat(b.limit))), kv("thresholds", jo([kv("warn", jnum(0.6)), kv("bad", jnum(0.9))])), kv("label", js("${show(b.tokens * 100 / b.limit)}% full"))]),
+    set("bar.u", [kv("spans", ja([span(b.spent, "muted")]))])
+  ]
+  let now = map(encode, ops)
+  ({ p | dock: now }, changedOnly(ops, now, p.dock))
+}
+
+pure func changedOnly(ops: [Json], now: [string], old: [string]) -> [Json] = match (ops, now, old) {
+  (o :: os, n :: ns, x :: xs) => if n == x then changedOnly(os, ns, xs) else o :: changedOnly(os, ns, xs),
+  _ => ops
+}
+
+pure func settled(p: Page) -> (Page, [Json]) = if p.text == "" then (p, []) else ({ p | text: "" }, [set(p.text, [kv("stream", jb(false))])])
+
+pure func block(p: Page, kind: string, props: [{ key: string, value: Json }], children: [Json]) -> (Page, [Json]) {
+  let (q, ops) = settled(p)
+  let id = "n${show(q.n)}"
+  ({ q | n: q.n + 1 }, ops ++ [add("main", id, node(id, kind, props, children))])
+}
+
+pure func verb(what: string) -> (string, string) = match indexOf(what, " ") { Some(n) => (substring(what, 0, n), substring(what, n + 1, length(what))), None => (what, "") }
+
+pure func kindOf(name: string) -> string = match name { "bash" => "command", "read" => "path", "write" => "path", "edit" => "path", "grep" => "pattern", "glob" => "pattern", _ => "text" }
+
+pure func title(name: string) -> string = "${toUpper(substring(name, 0, 1))}${substring(name, 1, length(name))}"
+
+-- `bash` ends the output of a failed command with [exit N].
+pure func exitOf(result: string) -> int tests [("a\n[exit 3]", 3), ("[exit x]", 0), ("fine", 0)] {
+  let l = trim(getOrElse(last(split(trim(result), "\n")), ""))
+  if startsWith(l, "[exit ") && endsWith(l, "]") then getOrElse(stringToInt(substring(l, 6, length(l) - 1)), 0) else 0
+}
+
+export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Json]) = match x {
+  Words(t) => if p.text != "" then (p, [append(p.text, t)]) else if trim(t) == "" then (p, []) else {
+    let id = "n${show(p.n)}"
+    ({ p | n: p.n + 1, text: "${id}t" }, [add("main", id, node(id, "col", [kv("chatPart", js("reply"))], [node("${id}t", "md", [kv("text", js(t)), kv("stream", jb(true))], [])]))])
+  },
+  Said(t) => block(p, "md", [kv("text", js(t)), kv("chatPart", js("prompt")), kv("role", js("oma.said"))], []),
+  Call(what, effects, change) => {
+    let (name, target) = verb(what)
+    let id = "n${show(p.n)}"
+    let children = if change == "" then [] else [node("${id}d", "diff", [kv("text", js(change)), kv("path", js(target))], [])]
+    let (q, ops) = block(p, "tool", [
+      kv("name", js(name)), kv("title", js(title(name))), kv("target", js(target)), kv("targetKind", js(kindOf(name))), kv("status", js("running")), kv("age", jint(0)), kv("at", jint(now)),
+      kv("badges", ja([jo([kv("text", js("! {${effects}}")), kv("tone", js(if effects == "FS" || effects == "" then "info" else "warning")), kv("title", js("What this call may touch"))])])),
+      kv("collapsible", jb(true)), kv("collapsed", jb(true)), kv("preview", jo([kv("lines", jint(if change == "" then 4 else 14))]))
+    ], children)
+    ({ q | tool: id, toolBegan: now, changed: change != "" }, ops)
+  },
+  Result(text, lines) => if p.tool == "" then (p, []) else {
+    let failed = startsWith(text, "error:")
+    let code = exitOf(text)
+    let state = [kv("status", js(if failed || code != 0 then "error" else "done")), kv("took", jint(now - p.toolBegan))] ++ (if code == 0 then [] else [kv("exit", jint(code))]) ++ (if lines < 5 then [] else [kv("meta", ja([js("${show(lines)} lines")]))])
+    ({ p | tool: "" }, set(p.tool, state) :: (if trim(text) == "" || (p.changed && not failed && lines < 2) then [] else [add(p.tool, "${p.tool}o", node("${p.tool}o", "ansi", [kv("text", js(text))], []))]))
+  },
+  Note(t) => block(p, "text", [kv("spans", ja([span(t, "muted")])), kv("chatPart", js("notice"))], []),
+  Hint(ls) => block(p, "ansi", [kv("text", js(join("\n", filter(\l. l != "", ls)))), kv("chatPart", js("notice"))], []),
+  Ended(failed, word, seconds) => {
+    let (q, ops) = settled(p)
+    let open = if q.tool == "" then [] else [set(q.tool, [kv("status", js("cancelled"))])]
+    if failed then match block({ q | tool: "" }, "text", [kv("text", js("This run failed.")), kv("tone", js("error")), kv("chatPart", js("notice"))], []) { (r, more) => (r, ops ++ open ++ more) }
+    else ({ q | tool: "" }, ops ++ open)
+  },
+  Welcome => block(p, "card", [kv("chatPart", js("welcome")), kv("variant", js("bare"))], [
+    node("hi", "row", [kv("gap", js("lg"))], [
+      node("hi.l", "image", [kv("blob", js(logo())), kv("alt", js("AILANG")), kv("w", jint(112)), kv("h", jint(98)), kv("role", js("oma.logo"))], []),
+      node("hi.t", "col", [kv("gap", js("sm"))], [
+        node("hi.n", "el", [kv("tag", js("div")), kv("class", js("oma-name")), kv("text", js("Oh My AILANG"))], []),
+        node("hi.a", "text", [kv("spans", ja([span("A coding agent written in AILANG", "muted")]))], []),
+        node("hi.k", "kv", [kv("items", ja([pair("model", facts.model), pair("folder", facts.place), pair("language", facts.version)]))], [])
+      ])
+    ])
+  ])
+}
+
+export pure func pieces(p: Page, xs: [Piece], facts: Facts, now: int) -> (Page, [Json]) = foldl(\acc x. match acc { (q, ops) => match piece(q, x, facts, now) { (q2, more) => (q2, ops ++ more) } }, (p, []), xs)

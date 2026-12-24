@@ -24,8 +24,8 @@ export func note(json: bool, line: string) -> () ! {IO} = if json then event(jo(
 
 export func notes(json: bool, lines: [string]) -> () ! {IO} = forEachE(\l. note(json, l), lines)
 
--- `change` is what an edit takes out and puts in, for the screen to show.
-export func started(json: bool, what: string, change: string) -> () ! {IO} = if json then event(jo([kv("tool", js(what)), kv("change", js(clip(change, 4000)))])) else eprintln("> ${printable(what)}")
+-- `effects` are what the call may touch; `change` is what an edit takes out and puts in.
+export func started(json: bool, what: string, effects: string, change: string) -> () ! {IO} = if json then event(jo([kv("tool", js(what)), kv("effects", js(effects)), kv("change", js(clip(change, 4000)))])) else eprintln("> ${printable(what)}")
 
 export func finished(json: bool, result: string) -> () ! {IO} = if json then event(jo([kv("result", js(clip(result, 2000))), kv("lines", jint(listLength(split(result, "\n"))))])) else ()
 

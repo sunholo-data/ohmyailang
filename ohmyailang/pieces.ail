@@ -1,0 +1,19 @@
+module ohmyailang/pieces
+
+-- What the screen can show, whoever draws it: plain.ail for any terminal, tern.ail for Tern.
+
+export type Piece =
+    Words(string)                    -- text from the model, as it arrives
+  | Said(string)                     -- a message from the person
+  | Call(string, string, string)     -- a tool call: what, its effects, what it changes
+  | Result(string, int)              -- the start of its result, and how many lines there are in all
+  | Note(string)                     -- from the harness
+  | Hint([string])                   -- help and answers to commands
+  | Ended(bool, string, int)         -- a run ended: failed, its word, seconds
+  | Welcome
+
+-- What an opening screen says.
+export type Facts = { model: string, place: string, version: string }
+
+-- The part below the conversation.
+export type Bottom = { text: string, at: int, model: string, tokens: int, limit: int, spent: string, place: string, began: int, word: string, waiting: [string] }

@@ -53,28 +53,6 @@ export pure func plain(s: string) -> string = replace(printable(s), "\t", "    "
 export pure func paint(code: string, s: string) -> string = if s == "" then "" else "\u{1B}[${code}m${s}\u{1B}[0m"
 export pure func dim(s: string) -> string = paint("2", s)
 
-pure func alternate(parts: [string], code: string, on: bool) -> string = match parts {
-  [] => "",
-  p :: rest => "${if on then paint(code, p) else p}${alternate(rest, code, not on)}"
-}
-
--- `code` and **bold**, when the marks pair up on this line.
-pure func spans(s: string, mark: string, code: string) -> string {
-  let parts = split(s, mark)
-  if listLength(parts) % 2 == 0 then s else alternate(parts, code, false)
-}
-
-export type Shown = { rows: [string], code: bool }
-
--- One finished line of a reply. `code` says whether it is inside a ``` block.
-export pure func replyLine(line: string, code: bool, columns: int) -> Shown {
-  let s = plain(line)
-  if startsWith(s, "```") then { rows: [dim(s)], code: not code }
-  else if code then { rows: map(\r. paint("36", r), hardWrap(s, columns)), code: true }
-  else if startsWith(s, "#") then { rows: map(\r. paint("1", r), wrap(s, columns)), code: false }
-  else { rows: map(\r. spans(spans(r, "`", "36"), "**", "1"), wrap(s, columns)), code: false }
-}
-
 -- The first rows of some text, and how much is left out.
 export pure func some(text: string, total: int, rows: int, columns: int) -> [string] tests [
   (("a\nb\nc", 3, 3, 9), ["a", "b", "c"]), (("a\nb\nc", 9, 2, 40), ["a", "b", "... 7 more lines"])
@@ -85,7 +63,7 @@ export pure func some(text: string, total: int, rows: int, columns: int) -> [str
 }
 
 export pure func changeRows(change: string, columns: int) -> [string] = if change == "" then [] else
-  map(\r. "    ${paint(if startsWith(r, "-") then "31" else if startsWith(r, "+") then "32" else "2", r)}", some(change, listLength(split(change, "\n")), 12, columns - 4))
+  map(\r. "${dim("  │ ")}${paint(if startsWith(r, "-") then "31" else if startsWith(r, "+") then "32" else "2", r)}", some(change, listLength(split(change, "\n")), 12, columns - 4))
 
 -- The input box. `at` counts characters from the start.
 export type Input = { text: string, at: int } deriving (Eq)
@@ -111,12 +89,12 @@ pure func inputRows(text: string, columns: int) -> [string] = flatMap(\l. hardWr
 
 -- The rows of the input box and where the cursor goes. Shows at most `most` rows, around the cursor.
 export pure func box(i: Input, columns: int, most: int) -> Box tests [
-  (({ text: "", at: 0 }, 10, 5), { rows: ["> "], row: 0, column: 2 }),
-  (({ text: "ab\ncd", at: 4 }, 10, 5), { rows: ["> ab", "  cd"], row: 1, column: 3 }),
+  (({ text: "", at: 0 }, 10, 5), { rows: ["λ "], row: 0, column: 2 }),
+  (({ text: "ab\ncd", at: 4 }, 10, 5), { rows: ["λ ab", "  cd"], row: 1, column: 3 }),
   (({ text: "a\nb\nc", at: 5 }, 10, 2), { rows: ["  b", "  c"], row: 1, column: 3 })
 ] {
   let inner = columns - 2
-  let all = map(\(n, r). "${if n == 0 then "> " else "  "}${r}", numberFrom(0, inputRows(i.text, inner)))
+  let all = map(\(n, r). "${if n == 0 then "λ " else "  "}${r}", numberFrom(0, inputRows(i.text, inner)))
   let before = inputRows(substring(i.text, 0, i.at), inner)
   let row = listLength(before) - 1
   let skip = if row >= most then row - most + 1 else 0

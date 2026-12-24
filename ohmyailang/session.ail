@@ -121,9 +121,16 @@ export pure func folder(home: string, cwd: string) -> string tests [(("/h", "/a/
   "${home}/.oma/sessions/${replace(cwd, "/", "-")}"
 }
 
-export func latest(dir: string) -> Option[string] ! {FS} =
-  if not isDir(dir) then None
-  else match maximumString(filter(\f. endsWith(f, ".jsonl"), listDir(dir))) {
-    Some(f) => Some("${dir}/${f}"),
-    None => None
-  }
+-- Two folders can share a directory name (/a/b-c and /a-b/c), so the session itself says where it was.
+export func latest(dir: string, cwd: string) -> Option[string] ! {FS} =
+  if not isDir(dir) then None else newest(dir, cwd, filter(\f. endsWith(f, ".jsonl"), listDir(dir)))
+
+func newest(dir: string, cwd: string, files: [string]) -> Option[string] ! {FS} = match maximumString(files) {
+  None => None,
+  Some(f) => if startedIn("${dir}/${f}") == Some(cwd) then Some("${dir}/${f}") else newest(dir, cwd, filter(\g. g != f, files))
+}
+
+func startedIn(path: string) -> Option[string] ! {FS} = match readFileResult(path) {
+  Ok(t) => match split(t, "\n") { l :: _ => (match decode(l) { Ok(j) => getString(j, "cwd"), Err(_) => None }), [] => None },
+  Err(_) => None
+}

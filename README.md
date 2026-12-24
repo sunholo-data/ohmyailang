@@ -4,8 +4,11 @@ A small coding agent for the terminal, written only in [AILANG](https://ailang.s
 extend it while it runs: it writes a tool, the compiler checks it, and the next step can use it. It is also a
 place to compare harness tactics, each with a switch. The command is `oma`.
 
+![A job on the screen: a file read, an edit shown as a diff, a command, and a formatted answer](assets/screen.png)
+
 > [!WARNING]
-> `oma` runs the model's commands and edits files without asking first. Use it where you accept that.
+> `oma` runs the model's commands and edits files, inside the current folder or not, without asking first. Use it
+> where you accept that.
 
 **Status:** early. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. See the
 [design](design_docs/planned/m-ohmyailang.md) for what is next.
@@ -37,6 +40,12 @@ default; see [what each tactic did](docs/TACTICS.md).
 Finished text goes into your terminal's own history, so scrolling, searching and copying work as usual. The input
 box stays below it.
 
+Replies are drawn as Markdown while they are written: headings, lists, tables, code and diffs. Each tool call shows
+what it may touch, the way AILANG writes it in a type: `! {FS}` for files, `! {Process}` for commands. The bottom line
+says how full the conversation is.
+
+Set `NO_COLOR=1` for no colours, or `COLORTERM=truecolor` if your terminal has exact colours but doesn't say so.
+
 | Key | Does |
 |---|---|
 | Enter | Sends. While `oma` is working, the message waits its turn |
@@ -54,6 +63,14 @@ Making the window narrower can leave a piece of the old input box in the history
 
 A key AILANG doesn't know, such as Ctrl-A, is ignored, and anything typed in the same instant can be lost with it
 ([sunholo-data/ailang#2947](https://github.com/sunholo-data/ailang/pull/2947)).
+
+### In Tern
+
+In [Tern](https://stencil.so/tern), `oma` hands the drawing over: Tern shows the conversation with its own components, such as
+tool cards that open and close, highlighted code, and tables. It is on by itself; `TERN_TSP=0` turns it off. Inside
+tmux, screen or zellij you get the usual screen.
+
+![The same job in Tern](assets/tern.png)
 
 ## Extensions
 
@@ -136,8 +153,10 @@ AILANG checks what each part may do, and refuses the rest:
 | The model worker | the network, for model calls only | run commands |
 | An extension | the effects in its type | use anything else, or see your model API keys |
 
+**The file tools are not kept to the current folder.** `read`, `write` and `edit` take any path you could open yourself.
+
 **`bash` is not limited.** A shell command from the model can do anything you can, including change files elsewhere,
-use the network, or edit an extension. An extension with the `Process` effect can do the same. Limiting commands is
+use the network, or edit an extension. An extension with the `Process` effect can do the same. Limiting files and commands is
 [AILANG World](https://github.com/sunholo-data/ailang-world)'s job; running `oma` through it is planned, not built.
 
 ## What it does

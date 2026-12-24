@@ -4,12 +4,13 @@ module ohmyailang/ui
 -- copying work as usual; a small area below it holds the reply in progress and the input box.
 -- Each message is answered by a separate `oma --json` process. That keeps the keys working while
 -- the model is busy, and stopping a reply is stopping that process.
+-- What a run says becomes a list of pieces. In a Tern pane tern.ail draws them; elsewhere this does.
 import std/ai (Message)
 import std/clock (now)
 import std/fs (readFileResult, appendFileResult, removeFileResult)
 import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, jo, kv, js, jint)
-import std/list (map, filter, foldl, length as listLength, reverse, take, drop, nth, last)
+import std/list (map, flatMap, filter, foldl, length as listLength, reverse, take, drop, nth, last)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamSource, StreamEvent, SourceText, ProcessExited)
@@ -18,14 +19,19 @@ import std/terminal (withTerminal, readEvent, info, TerminalSession, TerminalEve
 import ohmyailang/extensions (Extension, Host, reload, changes, commandList)
 import ohmyailang/session (load, create, append, message)
 import ohmyailang/text (printable)
-import ohmyailang/view (Input, insert, erase, delete, move, box, wrap, hardWrap, plain, paint, dim, replyLine, some, changeRows, short)
+import ohmyailang/brand (orange, gold, red, rule, pulse, glow, word, called, footer, welcome, bare)
+import ohmyailang/markdown (Held, nothing, line, end, unfinished)
+import ohmyailang/pieces (Piece, Words, Said, Call, Result, Note, Hint, Ended, Welcome, Facts)
+import ohmyailang/tern (Page, start, bottom, pieces, surface, css)
+import ohmyailang/tsp (open, close, style, frame, picture)
+import ohmyailang/view (Input, insert, erase, delete, move, box, wrap, hardWrap, plain, paint, dim, some, changeRows, short)
 
 -- How to start a run. `flags` are the person's own flags, passed on to it.
-export type Launch = { oma: string, session: string, model: string, flags: [string], cwd: string, host: Host }
+export type Launch = { oma: string, session: string, model: string, flags: [string], cwd: string, host: Host, context: int, place: string, version: string, tint: int, logo: string }
 
 type Run = { source: StreamSource, began: int }
 
-type Ui = { launch: Launch, session: string, model: string, columns: int, rows: int, above: int, input: Input, partial: string, code: bool, run: Option[Run], waiting: [string], past: [string], back: int, tokensIn: int, tokensOut: int, quit: bool }
+type Ui = { launch: Launch, session: string, model: string, columns: int, rows: int, above: int, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], waiting: [string], past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
 
 type Step = Again(Ui) | Leave(Ui)
 
@@ -33,66 +39,116 @@ pure func busy(u: Ui) -> bool = match u.run { Some(_) => true, None => false }
 
 pure func edge(u: Ui) -> int = u.columns - 1
 
--- ---- Drawing ----
+-- ---- Drawing in any terminal ----
 
 pure func lastRows(n: int, xs: [string]) -> [string] = if listLength(xs) <= n then xs else drop(listLength(xs) - n, xs)
 
-func statusRows(u: Ui) -> [string] ! {Clock} = match u.run {
-  None => [],
-  Some(r) => [paint("33", "* working ${show((now() - r.began) / 1000)} s, Esc stops")] ++ map(\m. dim("  next: ${firstRow(m, edge(u) - 8)}"), u.waiting)
-}
-
 pure func firstRow(s: string, columns: int) -> string = match hardWrap(plain(join(" ", split(s, "\n"))), columns) { r :: _ => r, [] => "" }
 
--- Replaces the area below the history: go to its top, clear it, add `finished` to the history, draw it again.
-func draw(u: Ui, finished: [string]) -> Ui ! {IO, Clock} {
-  let partial = if u.partial == "" then [] else lastRows(if u.rows > 14 then u.rows - 12 else 2, replyLine(u.partial, u.code, edge(u)).rows)
+func statusRows(u: Ui) -> [string] ! {Clock} = match u.run {
+  None => [],
+  Some(r) => {
+    let at = now() - r.began
+    ["${pulse(u.launch.tint, at)} ${match word(r.began) { (doing, _) => glow(u.launch.tint, doing) }} ${dim("${show(at / 1000)} s · Esc stops")}"] ++ map(\m. dim("  next: ${firstRow(m, edge(u) - 8)}"), u.waiting)
+  }
+}
+
+pure func prompt(rows: [string]) -> [string] = map(\r. if startsWith(r, "λ ") then "${orange("λ")}${substring(r, 1, length(r))}" else r, rows)
+
+pure func spent(u: Ui) -> string = "${short(u.tokensIn)} in, ${short(u.tokensOut)} out"
+
+-- Replaces the area below the history: go to its top, clear it, add what is finished to the history, draw it again.
+func drawRows(u0: Ui, new: [Piece]) -> Ui ! {IO, Clock} {
+  let (u, finished) = foldl(rowsOf, (u0, []), new)
+  let partial = lastRows(if u.rows > 14 then u.rows - 12 else 2, unfinished(u.partial, u.held, edge(u)))
   let b = box(u.input, edge(u), if u.rows > 14 then 6 else 2)
-  let head = partial ++ statusRows(u) ++ [dim(repeat("─", edge(u)))]
-  let foot = [dim(repeat("─", edge(u))), dim(firstRow("${u.model}  ${short(u.tokensIn)} in, ${short(u.tokensOut)} out  ${u.launch.cwd}", edge(u)))]
-  let all = head ++ b.rows ++ foot
+  let line = rule(u.launch.tint, edge(u))
+  let head = partial ++ statusRows(u) ++ [line]
+  let all = head ++ prompt(b.rows) ++ [line, footer(edge(u), firstRow(u.model, 60), u.full, u.launch.context, spent(u), plain(u.launch.place))]
+  let ink = \s. if u.launch.tint == 0 then bare(s) else s
   let row = listLength(head) + b.row
   let up = listLength(all) - 1 - row
-  print("\u{1B}[?2026h${if u.above > 0 then "\u{1B}[${show(u.above)}A" else ""}\r\u{1B}[J${join("", map(\l. "${l}\r\n", finished))}${join("\r\n", all)}${if up > 0 then "\u{1B}[${show(up)}A" else ""}\r\u{1B}[${show(b.column)}C\u{1B}[?2026l")
+  print("\u{1B}[?2026h${if u.above > 0 then "\u{1B}[${show(u.above)}A" else ""}\r\u{1B}[J${ink(join("", map(\l. "${l}\r\n", finished)))}${ink(join("\r\n", all))}${if up > 0 then "\u{1B}[${show(up)}A" else ""}\r\u{1B}[${show(b.column)}C\u{1B}[?2026l")
   flush()
   { u | above: row }
 }
-
--- ---- What a run says ----
 
 pure func addText(state: (Ui, [string]), t: string) -> (Ui, [string]) = match state {
   (u, out) => match split("${u.partial}${t}", "\n") {
     only :: [] => ({ u | partial: only }, out),
     parts => {
       let whole = take(listLength(parts) - 1, parts)
-      let (code, rows) = foldl(\acc l. match acc { (c, rs) => { let s = replyLine(l, c, edge(u)); (s.code, rs ++ s.rows) } }, (u.code, []), whole)
-      ({ u | code: code, partial: getOrElse(last(parts), "") }, out ++ rows)
+      let (held, rows) = foldl(\acc l. match acc { (h, rs) => match line(l, h, edge(u)) { (more, h2) => (h2, rs ++ more) } }, (u.held, []), whole)
+      ({ u | held: held, partial: getOrElse(last(parts), "") }, out ++ rows)
     }
   }
 }
 
 -- Text that has not ended its line goes into the history before anything else does.
-pure func settle(state: (Ui, [string])) -> (Ui, [string]) = match state { (u, _) => if u.partial == "" then ({ u | code: false }, match state { (_, out) => out }) else match addText(state, "\n") { (u2, out) => ({ u2 | code: false }, out) } }
+pure func settle(state: (Ui, [string])) -> (Ui, [string]) = match state {
+  (u, _) => match (if u.partial == "" then state else addText(state, "\n")) { (u2, out) => ({ u2 | held: nothing() }, out ++ end(u2.held, edge(u))) }
+}
 
 pure func also(state: (Ui, [string]), rows: [string]) -> (Ui, [string]) = match settle(state) { (u, out) => (u, out ++ rows) }
 
-pure func hear(state: (Ui, [string]), j: Json) -> (Ui, [string]) = match state {
-  (u, out) => match (getString(j, "text"), getString(j, "tool"), getString(j, "result"), getString(j, "note")) {
-    (Some(t), _, _, _) => addText(state, t),
-    (_, Some(what), _, _) => also(state, paint("35", "- ${firstRow(what, edge(u) - 2)}") :: changeRows(getOrElse(getString(j, "change"), ""), edge(u))),
-    (_, _, Some(r), _) => also(state, map(\l. dim("    ${l}"), some(trim(r), getOrElse(getInt(j, "lines"), 0), 4, edge(u) - 4))),
-    (_, _, _, Some(n)) => also(state, map(\l. paint("33", l), wrapAll(n, edge(u)))),
-    _ => match getInt(j, "in") {
-      Some(n) => ({ u | tokensIn: u.tokensIn + n, tokensOut: u.tokensOut + getOrElse(getInt(j, "out"), 0) + getOrElse(getInt(j, "thinking"), 0) }, out),
-      None => match getInt(j, "exit") {
-        Some(code) => match also(state, if code == 1 then [paint("31", "This run failed.")] else []) { (v, rows) => ({ v | run: None }, rows ++ [""]) },
-        None => state
-      }
-    }
+pure func wrapAll(s: string, columns: int) -> [string] = take(20, foldl(\acc l. acc ++ wrap(l, columns), [], split(plain(s), "\n")))
+
+-- `after` is what the last piece was, for the space between them: a reply stands apart from the calls around it.
+pure func rowsOf(state0: (Ui, [string]), p: Piece) -> (Ui, [string]) {
+  let (before, kind) = match state0 { (u0, _) => (u0.after, match p { Words(_) => "words", Call(_, _, "") => "call", Call(_, _, _) => "change", Result(_, _) => "result", _ => "" }) }
+  let gap = if (kind == "words" && before == "result") || ((kind == "call" || kind == "change") && before == "words") then [""] else []
+  match (if gap == [] then state0 else also(state0, gap)) { (u1, out1) => pieceRows(({ u1 | after: kind }, out1), p, before) }
+}
+
+pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [string]) = match state {
+  (u, _) => match p {
+    Words(t) => addText(state, t),
+    Said(m) => also(state, map(\l. paint("1", l), prompt(box({ text: plain(m), at: 0 }, edge(u), 40).rows)) ++ [""]),
+    Call(what, effects, change) => also(state, called(firstRow(what, 2000), effects, edge(u)) :: changeRows(change, edge(u))),
+    -- "edited FILE" says nothing the change above it did not.
+    Result(text, lines) => if before == "change" && lines < 2 && not startsWith(text, "error:") then state else also(state, map(\l. dim("  │ ${l}"), some(trim(text), lines, 4, edge(u) - 4))),
+    Note(t) => also(state, map(gold, wrapAll(t, edge(u)))),
+    Hint(ls) => also(state, map(\l. dim(firstRow(l, edge(u))), ls)),
+    Ended(true, _, _) => also(state, [red("This run failed."), ""]),
+    Ended(_, done, seconds) => also(state, if seconds < 3 then [""] else ["", dim("⬡ ${done} in ${show(seconds)} s"), ""]),
+    Welcome => also(state, welcome(u.launch.tint, edge(u), u.rows, plain(u.model), plain(u.launch.place), u.launch.version))
   }
 }
 
-pure func wrapAll(s: string, columns: int) -> [string] = take(20, foldl(\acc l. acc ++ wrap(l, columns), [], split(plain(s), "\n")))
+-- ---- Drawing, whichever way ----
+
+func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
+  None => drawRows(u, new),
+  Some(p) => {
+    let (p2, ops) = pieces(p, new, facts(u), now())
+    let (began, doing) = match u.run { Some(r) => (r.began, match word(r.began) { (w, _) => w }), None => (0, "") }
+    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: u.model, tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, waiting: u.waiting })
+    print(frame(surface(), u.above + 1, ops ++ more))
+    flush()
+    { u | page: Some(p3), above: u.above + 1 }
+  }
+}
+
+pure func facts(u: Ui) -> Facts = { model: u.model, place: u.launch.place, version: u.launch.version }
+
+-- ---- What a run says ----
+
+pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = match state {
+  (u, out) => match (getString(j, "text"), getString(j, "tool"), getString(j, "result"), getString(j, "note")) {
+    (Some(t), _, _, _) => (u, out ++ [Words(t)]),
+    (_, Some(what), _, _) => (u, out ++ [Call(what, getOrElse(getString(j, "effects"), ""), getOrElse(getString(j, "change"), ""))]),
+    (_, _, Some(r), _) => (u, out ++ [Result(r, getOrElse(getInt(j, "lines"), 0))]),
+    (_, _, _, Some(n)) => (u, out ++ [Note(n)]),
+    _ => match (getInt(j, "in"), getInt(j, "exit")) {
+      (Some(n), _) => {
+        let wrote = getOrElse(getInt(j, "out"), 0)
+        ({ u | full: if n == 0 then u.full else n + wrote, tokensIn: u.tokensIn + n, tokensOut: u.tokensOut + wrote + getOrElse(getInt(j, "thinking"), 0) }, out)
+      },
+      (_, Some(code)) => ({ u | run: None }, out ++ [Ended(code == 1, match u.run { Some(r) => (match word(r.began) { (_, done) => done }), None => "" }, seconds)]),
+      _ => state
+    }
+  }
+}
 
 -- A stream handler can't keep state, so what arrives waits in a file until the handler returns.
 func keep(inbox: string, e: StreamEvent) -> bool ! {FS} = match e {
@@ -107,25 +163,24 @@ func keep(inbox: string, e: StreamEvent) -> bool ! {FS} = match e {
   _ => true
 }
 
-func listen(u: Ui, r: Run) -> (Ui, [string]) ! {FS, Stream} {
+func listen(u: Ui, r: Run) -> (Ui, [Piece]) ! {FS, Stream, Clock} {
   let inbox = "${u.session}.inbox"
   let _ = selectEventsWith([r.source], { idleTimeoutMs: 30, maxDurationMs: 50 }, \e. keep(inbox, e))
   match readFileResult(inbox) {
     Err(_) => (u, []),
     Ok(t) => {
       let _ = removeFileResult(inbox)
-      foldl(\s l. match decode(l) { Ok(j) => hear(s, j), Err(_) => if trim(l) == "" then s else also(s, [dim(firstRow(l, edge(u)))]) }, (u, []), split(t, "\n"))
+      let seconds = (now() - r.began) / 1000
+      foldl(\s l. match decode(l) { Ok(j) => hear(s, seconds, j), Err(_) => if trim(l) == "" then s else match s { (v, out) => (v, out ++ [Hint([l])]) } }, (u, []), split(t, "\n"))
     }
   }
 }
 
 -- ---- Messages and commands ----
 
-pure func said(message: string, columns: int) -> [string] = map(\l. paint("1", l), box({ text: plain(message), at: 0 }, columns, 40).rows) ++ [""]
-
 func ask(u: Ui, message: string) -> Ui ! {IO, Process, Stream, Clock} {
   let args = ["--json", "--session", u.session, "-m", u.model] ++ u.launch.flags ++ ["--", message]
-  let u2 = draw(u, said(message, edge(u)))
+  let u2 = draw(u, [Said(message)])
   draw({ u2 | run: Some({ source: asyncExecProcessLines(u.launch.oma, args, "run", 1), began: now() }) }, [])
 }
 
@@ -144,12 +199,12 @@ func submit(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} {
   match split(words, " ") {
     "" :: _ => u,
     "/quit" :: _ => { clear | quit: true },
-    "/help" :: _ => draw(clear, ["/help         List the commands.", "/model NAME   Use another model.", "/new          Start a new session.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""]),
-    "/model" :: name :: [] => draw({ clear | model: name }, [dim("The next message goes to ${plain(name)}."), ""]),
-    "/new" :: _ => if busy(u) then draw(u, [dim("Stop this run first, with Esc.")]) else {
+    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model NAME   Use another model.", "/new          Start a new session.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
+    "/model" :: name :: [] => draw({ clear | model: name }, [Hint(["The next message goes to ${plain(name)}.", ""])]),
+    "/new" :: _ => if busy(u) then draw(u, [Hint(["Stop this run first, with Esc."])]) else {
       match another(u) {
-        Ok(path) => draw({ clear | session: path, tokensIn: 0, tokensOut: 0 }, [dim("A new session."), ""]),
-        Err(e) => draw(clear, [plain(e)])
+        Ok(path) => draw({ clear | session: path, tokensIn: 0, tokensOut: 0, full: 0 }, [Hint(["A new session.", ""])]),
+        Err(e) => draw(clear, [Hint([plain(e)])])
       }
     },
     _ => match u.run { None => ask(clear, words), Some(_) => { clear | waiting: u.waiting ++ [words] } }
@@ -164,9 +219,7 @@ func stopRun(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match u.run {
     let _ = cancelProcessSource(r.source)
     let _ = removeFileResult("${u.session}.inbox")
     let waiting = join("\n", u.waiting)
-    match also((u2, out), [paint("33", "Stopped."), ""]) {
-      (u3, rows) => draw({ u3 | run: None, waiting: [], input: if waiting == "" then u3.input else { text: waiting, at: length(waiting) } }, rows)
-    }
+    draw({ u2 | run: None, waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
   }
 }
 
@@ -230,7 +283,7 @@ func loop(s: TerminalSession, u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = 
   }
 }
 
-func next(s: TerminalSession, before: Ui, step: Step, out: [string]) -> Ui ! {IO, FS, Process, Stream, Clock} = match step {
+func next(s: TerminalSession, before: Ui, step: Step, out: [Piece]) -> Ui ! {IO, FS, Process, Stream, Clock} = match step {
   Leave(u) => draw(u, out),
   Again(u) => loop(s, draw(u, out))
 }
@@ -245,29 +298,29 @@ func sessions(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match withTermin
   }
 }
 
-pure func earlier(m: Message, columns: int) -> [string] = if m.content == "" then [] else match m.role {
-  "user" => said(m.content, columns),
-  "assistant" => foldl(\acc l. acc ++ replyLine(l, false, columns).rows, [], split(m.content, "\n")) ++ [""],
-  _ => []
-}
-
-func history(path: string, columns: int) -> [string] ! {FS} = match load(path) {
+func history(path: string) -> [Piece] ! {FS} = match load(path) {
   Err(_) => [],
   Ok(s) => {
     let spoken = filter(\m. m.content != "" && not startsWith(m.content, "<harness>") && (m.role == "user" || m.role == "assistant"), s.messages)
-    foldl(\acc m. acc ++ earlier(m, columns), [], if listLength(spoken) > 10 then drop(listLength(spoken) - 10, spoken) else spoken)
+    flatMap(\m. if m.role == "user" then [Said(m.content)] else [Words(m.content), Ended(false, "", 0)], if listLength(spoken) > 10 then drop(listLength(spoken) - 10, spoken) else spoken)
   }
 }
 
 export func run(launch: Launch) -> int ! {IO, FS, Process, Stream, Clock} {
   let size = match info() { Ok(i) => getOrElse(i.size, { columns: 80, rows: 24 }), Err(_) => { columns: 80, rows: 24 } }
-  let u = { launch: launch, session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, input: { text: "", at: 0 }, partial: "", code: false, run: None, waiting: [], past: [], back: 0, tokensIn: 0, tokensOut: 0, quit: false }
-  let hello = paint("1", "Oh My AILANG") :: map(dim, wrap("Enter sends, \\ then Enter starts a new line, Esc stops, /help lists commands.", size.columns - 1)) ++ [""]
-  let loaded = map(\l. dim(firstRow(l, size.columns - 1)), changes([], reload(launch.host, [])))
-  let end = sessions(draw(u, hello ++ loaded ++ history(launch.session, size.columns - 1)))
+  let u = { launch: launch, session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, input: { text: "", at: 0 }, partial: "", held: nothing(), after: "", run: None, waiting: [], past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
+  let loaded = changes([], reload(launch.host, []))
+  let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session)
+  let end = sessions(draw(if launch.logo == "" then u else onTern(u), opening))
   let _ = match end.run { Some(r) => cancelProcessSource(r.source), None => Ok(()) }
   let _ = removeFileResult("${end.session}.inbox")
-  print("${if end.above > 0 then "\u{1B}[${show(end.above)}A" else ""}\r\u{1B}[J")
+  print(match end.page { Some(_) => close(surface()), None => "${if end.above > 0 then "\u{1B}[${show(end.above)}A" else ""}\r\u{1B}[J" })
   print("oma --resume goes on from here.\n")
   0
+}
+
+func onTern(u: Ui) -> Ui ! {IO, FS} {
+  let (page, ops) = start()
+  print("${match readFileResult(u.launch.logo) { Ok(b) => picture(trim(b)), Err(_) => "" }}${open(surface(), "oma")}${style(surface(), css())}${frame(surface(), 1, ops)}")
+  { u | page: Some(page), above: 1 }
 }

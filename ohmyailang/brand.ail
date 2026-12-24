@@ -1,0 +1,152 @@
+module ohmyailang/brand
+
+-- How Oh My AILANG looks: the AILANG hexagon with its lambda, the red-to-gold edge, and the words.
+-- `tint` is 0 for no colour, 1 for the 256 colours most terminals have, 2 for exact colours.
+import std/list (map, range, nth, length as listLength, foldl)
+import std/option (Some, None, getOrElse)
+import std/string (join, split, substring, length, startsWith, repeat, indexOf)
+import ohmyailang/view (paint, dim, cells, hardWrap)
+
+export pure func orange(s: string) -> string = paint("38;5;208", s)
+export pure func teal(s: string) -> string = paint("38;5;37", s)
+export pure func gold(s: string) -> string = paint("38;5;179", s)
+export pure func red(s: string) -> string = paint("38;5;196", s)
+
+-- The logo, one character per pixel: # edge, . inside, W lambda, - brackets and bar.
+pure func pixels() -> [string] = [
+  "     ############     ",
+  "    ##..........##    ",
+  "    ##--......--##    ",
+  "   ##.-.WW.....-.##   ",
+  "   ##....WW......##   ",
+  "  ##.....WW.......##  ",
+  " ##.......WW.......## ",
+  " ##.......WW.......## ",
+  "##........WWW.......##",
+  "##.......WWWW.......##",
+  " ##......WWWWW.....## ",
+  " ##.....WW..WW.....## ",
+  "  ##....WW..WW....##  ",
+  "   ##..WW....WW..##   ",
+  "   ##..WW....WWW.##   ",
+  "    ##..........##    ",
+  "    ##..------..##    ",
+  "     ############     "
+]
+
+pure func between(a: int, b: int, t: int) -> int tests [((0, 100, 500), 50), ((100, 0, 250), 75)] { a + (b - a) * t / 1000 }
+
+-- The edge runs from red to gold. `t` goes from 0 to 1000.
+pure func blend(tint: int, t: int) -> string tests [((2, 0), "2;231;60;23"), ((2, 1000), "2;192;128;21"), ((1, 0), "5;202"), ((1, 999), "5;172")] {
+  if tint > 1 then "2;${show(between(231, 192, t))};${show(between(60, 128, t))};${show(between(23, 21, t))}" else if t < 350 then "5;202" else if t < 700 then "5;166" else "5;172"
+}
+
+pure func shade(tint: int, p: string, x: int, y: int) -> string = match p {
+  "#" => blend(tint, (x * 1000 / 21 + y * 1000 / 17) / 2),
+  "W" => if tint > 1 then "2;242;242;242" else "5;255",
+  "-" => if tint > 1 then "2;128;66;32" else "5;94",
+  _ => if tint > 1 then "2;15;20;32" else "5;233"
+}
+
+-- Two pixels, one above the other, in one character.
+pure func cell(tint: int, top: string, below: string, x: int, y: int) -> string = if tint == 0 then match (inked(top), inked(below)) {
+  (true, true) => "█", (true, false) => "▀", (false, true) => "▄", _ => " "
+} else match (top, below) {
+  (" ", " ") => " ",
+  (_, " ") => paint("38;${shade(tint, top, x, y)}", "▀"),
+  (" ", _) => paint("38;${shade(tint, below, x, y + 1)}", "▄"),
+  _ => paint("38;${shade(tint, top, x, y)};48;${shade(tint, below, x, y + 1)}", "▀")
+}
+
+pure func inked(p: string) -> bool = p == "#" || p == "W"
+
+pure func pixel(x: int, y: int) -> string = substring(getOrElse(nth(pixels(), y), ""), x, x + 1)
+
+-- Nine rows of 22 columns.
+export pure func logo(tint: int) -> [string] = map(\r. join("", map(\x. cell(tint, pixel(x, r * 2), pixel(x, r * 2 + 1), x, r * 2), range(0, 22))), range(0, 9))
+
+-- Text or a line in the colours of the edge, in at most 24 steps.
+export pure func glow(tint: int, s: string) -> string = glowing(tint, "", s)
+
+pure func glowing(tint: int, extra: string, s: string) -> string {
+  let n = length(s)
+  let step = n / 24 + 1
+  join("", map(\i. paint("${extra}38;${blend(tint, i * step * 1000 / n)}", substring(s, i * step, if (i + 1) * step > n then n else (i + 1) * step)), if n == 0 then [] else range(0, (n + step - 1) / step)))
+}
+
+export pure func rule(tint: int, columns: int) -> string = glow(tint, repeat("─", columns))
+
+pure func cut(s: string, columns: int) -> string = match hardWrap(s, if columns < 1 then 1 else columns) { r :: _ => r, [] => "" }
+
+-- What the screen opens with: the logo beside a few facts, or one line where there is little room.
+export pure func welcome(tint: int, columns: int, rows: int, model: string, place: string, version: string) -> [string] {
+  let line = \name value. "${dim(name)} ${cut(value, columns - 36)}"
+  if columns < 66 || rows < 22 then ["${orange("⬢")} ${glowing(tint, "1;", "Oh My AILANG")}", dim("λ ${cut(model, columns - 3)}"), dim("/help lists commands"), ""]
+  else {
+    let beside = ["", glowing(tint, "1;", "Oh My AILANG"), dim("A coding agent written in AILANG"), "", line("model   ", model), line("folder  ", tail(place, columns - 36)), line("language", version), "", dim("Enter sends · Esc stops · /help lists commands")]
+    "" :: map(\i. "  ${getOrElse(nth(logo(tint), i), "")}   ${getOrElse(nth(beside, i), "")}", range(0, 9)) ++ [""]
+  }
+}
+
+-- ---- While it works ----
+
+pure func words() -> [(string, string)] = [
+  ("Unifying", "Unified"), ("Inferring effects", "Inferred effects"), ("Elaborating", "Elaborated"), ("Pattern-matching", "Pattern-matched"),
+  ("Checking contracts", "Checked contracts"), ("Folding", "Folded"), ("Normalizing", "Normalized"), ("Filling holes", "Filled holes"), ("Reducing", "Reduced"), ("Currying", "Curried")
+]
+
+-- One word for a whole run, now and once it is done.
+export pure func word(began: int) -> (string, string) = getOrElse(nth(words(), began / 1000 % listLength(words())), ("Working", "Worked"))
+
+-- A hexagon that fills and empties while its colour moves along the edge.
+export pure func pulse(tint: int, ms: int) -> string {
+  let at = ms / 2 % 2000
+  paint("38;${blend(tint, if at < 1000 then at else 2000 - at)}", if ms / 500 % 2 == 0 then "⬢" else "⬡")
+}
+
+-- ---- Tool calls ----
+
+-- A call with its effects, as AILANG writes them in a type.
+export pure func called(what: string, effects: string, columns: int) -> string {
+  let row = "! {${effects}}"
+  let mark = if effects == "FS" || effects == "" then teal("⬢") else orange("⬢")
+  let (name, rest) = match indexOf(what, " ") { None => (what, ""), Some(n) => (substring(what, 0, n), substring(what, n, length(what))) }
+  let room = columns - 4 - cells(name) - cells(row)
+  "${mark} ${paint("1", name)}${if room < 8 then cut(rest, columns - 2 - cells(name)) else "${cut(rest, room)}  ${dim(row)}"}"
+}
+
+-- ---- The bottom line ----
+
+-- How full the conversation is, in eight steps.
+export pure func gauge(tokens: int, limit: int) -> (string, int) tests [((0, 100), ("▱▱▱▱▱▱▱▱", 0)), ((50, 100), ("▰▰▰▰▱▱▱▱", 50)), ((1, 100), ("▰▱▱▱▱▱▱▱", 1)), ((300, 100), ("▰▰▰▰▰▰▰▰", 300))] {
+  let full = if tokens <= 0 then 0 else if tokens >= limit then 8 else (tokens * 8 + limit - 1) / limit
+  ("${repeat("▰", full)}${repeat("▱", 8 - full)}", tokens * 100 / limit)
+}
+
+-- The end of a path says more than its start.
+pure func tail(s: string, columns: int) -> string tests [(("~/dev/oma", 20), "~/dev/oma"), (("~/dev/oma", 5), "…/oma")] {
+  if cells(s) <= columns then s else "…${substring(s, length(s) - columns + 1, length(s))}"
+}
+
+export pure func footer(columns: int, model: string, tokens: int, limit: int, spent: string, place: string) -> string {
+  let (bar, percent) = gauge(tokens, limit)
+  let room = columns - cells("λ ${model}  ${bar} ${show(percent)}% full  ${spent}  ")
+  let end = "${show(percent)}% full  ${spent}  ${tail(place, room)}"
+  if room < 8 then dim(cut("λ ${model}  ${spent}  ${show(percent)}% full", columns))
+  else "${orange("λ")} ${dim(model)}  ${(if percent < 60 then teal(bar) else if percent < 90 then orange(bar) else red(bar))} ${dim(end)}"
+}
+
+-- For people who asked for no colour (NO_COLOR). Everything drawn is ours, so only our codes are in it.
+export pure func bare(s: string) -> string tests [("\u{1B}[1mhi\u{1B}[0m you", "hi you"), ("m", "m")] {
+  match split(s, "\u{1B}[") {
+    first :: codes => foldl(\done c. "${done}${afterCode(c)}", first, codes),
+    [] => ""
+  }
+}
+
+pure func afterCode(c: string) -> string = match indexOf(c, "m") { None => c, Some(n) => substring(c, n + 1, length(c)) }
+
+-- A path as people write it.
+export pure func short(path: string, home: string) -> string tests [(("/h/me/x", "/h/me"), "~/x"), (("/h/me", "/h/me"), "~"), (("/h/men", "/h/me"), "/h/men"), (("/a", ""), "/a")] {
+  if home != "" && (path == home || startsWith(path, "${home}/")) then "~${substring(path, length(home), length(path))}" else path
+}

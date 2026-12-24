@@ -15,7 +15,7 @@ import ohmyailang/policy (Next, RunTools, Finished, CutOff, StepLimit, next, ret
 import ohmyailang/report (endOfText, note, notes, started, finished, used)
 import ohmyailang/session (append, message, toolResult, noteUsage, noteStopped, noteNative)
 import ohmyailang/text (clip)
-import ohmyailang/tools (decodeAction, describe, change, run, schemas)
+import ohmyailang/tools (decodeAction, describe, effectsOf, change, run, schemas)
 
 export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
 
@@ -59,15 +59,15 @@ export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles,
 
 func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Process} = match findTool(exts, c.name) {
   Some(t) => {
-    started(s.json, "${c.name} ${clip(c.arguments, 200)}", "")
+    started(s.json, "${c.name} ${clip(c.arguments, 200)}", join(", ", t.effects), "")
     match call(host(s), t, if trim(c.arguments) == "" then "{}" else c.arguments, 120000) { Ok(out) => clip(out, 60000), Err(e) => "error: ${clip(e, 4000)}" }
   },
   None => if c.name == "recall" then {
-    started(s.json, "recall ${clip(c.arguments, 200)}", "")
+    started(s.json, "recall ${clip(c.arguments, 200)}", "FS", "")
     recall(s.session, c.arguments)
   } else {
     let action = decodeAction(c.name, c.arguments)
-    started(s.json, describe(action), change(action))
+    started(s.json, describe(action), effectsOf(action), change(action))
     run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir })
   }
 }

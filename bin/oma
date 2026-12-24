@@ -15,10 +15,27 @@ OPENROUTER_SESSION_ID=${OPENROUTER_SESSION_ID:-oma-$(date +%s)-$$}
 export OMA_HOME OMA_AILANG OMA_CWD OPENROUTER_SESSION_ID
 # The screen holds the terminal, which AILANG's bytecode engine can't do yet. From 1.6 that engine is
 # the default and warns about it on every start, so ask for the other one.
-case $("$OMA_AILANG" --version 2>/dev/null) in
+OMA_AILANG_VERSION=$("$OMA_AILANG" --version 2>/dev/null | head -1)
+OMA_AILANG_VERSION=${OMA_AILANG_VERSION%%-*} OMA_TERN=
+export OMA_AILANG_VERSION OMA_TERN
+case $OMA_AILANG_VERSION in
   *" v1."[0-5].*) engine= ;;
   *) engine=--evaluator ;;
 esac
+# Ask Tern whether it will draw oma's screen itself. AILANG can't read the answer yet, so it is read here.
+# Every terminal answers the second question (ESC [ c), which ends the wait. TERN_TSP=0 turns this off.
+if [ "$TERM_PROGRAM" = tern ] && [ "${TERN_TSP:-1}" != 0 ] && [ -z "$TMUX$STY$ZELLIJ" ] && [ -t 0 ] && [ -t 1 ]; then
+  saved=$(stty -g)
+  stty raw -echo min 0 time 10
+  printf '\033_tsp;q;{"q":"hello","v":[1],"app":"oma"}\033\\\033[c'
+  answer=
+  while part=$(dd bs=4096 count=1 2>/dev/null) && [ -n "$part" ]; do
+    answer=$answer$part
+    case $answer in *'[?'*c) break ;; esac
+  done
+  stty "$saved"
+  case $answer in *'_tsp;r;'*) OMA_TERN=1 ;; esac
+fi
 [ -d "$HOME/.oma" ] || mkdir -m 700 "$HOME/.oma" || exit 1
 exec "$OMA_AILANG" run $engine --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,Clock \
   --process-allowlist "$OMA_AILANG,$OMA_HOME/bin/oma,sh,grep,find" --process-timeout 600s \

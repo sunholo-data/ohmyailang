@@ -12,6 +12,7 @@ import std/terminal (info)
 import std/result (Result, Ok, Err)
 import std/string (split, join, stringToInt, trim, endsWith, contains)
 import std/json (encode, jo, kv, js)
+import ohmyailang/brand (short)
 import ohmyailang/report (note, notes)
 import ohmyailang/text (printable)
 import ohmyailang/ui (run as openScreen)
@@ -71,7 +72,7 @@ pure func extensionDir(o: Options, home: string) -> string = if o.extensions the
 
 func begin(o: Options, home: string, cwd: string) -> Result[(string, string, string), string] ! {FS, Clock} {
   let dir = folder(home, cwd)
-  if o.resume || o.session != "" then match if o.session != "" then Some(o.session) else latest(dir) {
+  if o.resume || o.session != "" then match if o.session != "" then Some(o.session) else latest(dir, cwd) {
     None => Err("there is no session to resume in ${cwd}"),
     Some(path) => match load(path) {
       Err(e) => Err(e),
@@ -144,6 +145,12 @@ func chat(s: Setup, exts: [Extension]) -> int ! {IO, FS, Process, Stream, Clock}
 
 func hasScreen() -> bool ! {IO, Env} = getEnvOr("TERM", "dumb") != "dumb" && (match info() { Ok(i) => i.input_tty && i.output_tty && i.raw_supported, Err(_) => false })
 
+-- Colours: none if the person asked for that (no-color.org), exact ones where the terminal says it has them.
+func tint() -> int ! {Env} {
+  let has = getEnvOr("COLORTERM", "")
+  if getEnvOr("NO_COLOR", "") != "" then 0 else if has == "truecolor" || has == "24bit" then 2 else 1
+}
+
 -- Flags a screen gives each run it starts.
 pure func passedOn(o: Options) -> [string] =
   (if o.effort == "" then [] else ["--effort", o.effort]) ++ ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ flatMap(\f. ["-e", f], o.files)
@@ -161,7 +168,8 @@ func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
         let (code, _) = reply(s, [], o.prompt)
         code
       } else if hasScreen() && not o.plain && not o.json then openScreen({
-        oma: "${s.home}/bin/oma", session: path, model: model, flags: passedOn(o), cwd: getEnvOr("OMA_CWD", ""), host: host(s)
+        oma: "${s.home}/bin/oma", session: path, model: model, flags: passedOn(o), cwd: getEnvOr("OMA_CWD", ""), host: host(s), context: o.context,
+        place: short(getEnvOr("OMA_CWD", ""), home), version: getEnvOr("OMA_AILANG_VERSION", "AILANG"), tint: tint(), logo: if getEnvOr("OMA_TERN", "") == "1" then "${s.home}/assets/logo.png.b64" else ""
       }) else {
         eprintln("oma: chatting with ${model}. /help lists commands, Ctrl-D ends, --resume goes on later.")
         let exts = reload(host(s), [])

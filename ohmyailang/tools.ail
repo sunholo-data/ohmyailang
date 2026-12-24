@@ -108,6 +108,20 @@ export pure func describe(a: Action) -> string = match a {
   Bad(why) => "refused: ${why}"
 }
 
+-- What a call may touch, written as AILANG writes a function's effects. Saving AILANG code also checks it.
+export pure func effectsOf(a: Action) -> string tests [(Read("a", 1, 2), "FS"), (Write("a.ail", ""), "FS, Process"), (Bash("ls", 1), "Process"), (Bad("x"), "")] {
+  match a {
+    Read(_, _, _) => "FS",
+    Write(p, _) => saving(p),
+    Edit(p, _, _) => saving(p),
+    EditLines(p, _, _) => saving(p),
+    Bad(_) => "",
+    _ => "Process"
+  }
+}
+
+pure func saving(path: string) -> string = if endsWith(path, ".ail") then "FS, Process" else "FS"
+
 -- What a change takes out and puts in, for the person watching.
 export pure func change(a: Action) -> string tests [(Edit("a", "x\ny", "z"), "- x\n- y\n+ z"), (Read("a", 1, 2), "")] {
   match a {

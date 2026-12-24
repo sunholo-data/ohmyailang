@@ -1,7 +1,11 @@
 """The interactive screen, in a real pseudo-terminal, read back through a terminal emulator."""
+import base64
 import fcntl
+import hashlib
+import json
 import os
 import pty
+import re
 import select
 import signal
 import struct
@@ -131,20 +135,20 @@ def test_a_job_on_the_screen(oma, screen):
     ])
     s.type("change x").enter().wait("x is now 2.").rest()
     seen = s.now()
-    for part in ("> change x", "- edit a.py", "- x = 1", "+ x = 2", "- bash seq 20", "... ", "more lines", "# Done"):
+    for part in ("λ change x", "⬢ edit a.py", "! {FS}", "- x = 1", "+ x = 2", "⬢ bash seq 20", "! {Process}", "... ", "more lines", "Done"):
         assert part in seen, (part, seen)
-    assert "200 in, 20 out" in seen and "working" not in seen
+    assert "200 in, 20 out" in seen and "Esc stops" not in seen.split("Done")[1]
     assert (oma.dir / "a.py").read_text().startswith("x = 2")
     assert s.type(CTRL_D).close() == 0 and "oma --resume goes on" in s.now()
 
 
 def test_typing_while_it_works_queues_the_next_message(oma, screen):
     s = screen([{"say": "first answer", "delay": 1.5}, {"say": "second answer"}])
-    s.type("one").enter().wait("working")
+    s.type("one").enter().wait(" s · Esc stops")
     s.type("two").enter().wait("next: two")
     s.wait("second answer").rest()
     assert users(s.stub) == ["one", "two"]
-    assert s.now().index("first answer") < s.now().index("> two") < s.now().index("second answer")
+    assert s.now().index("first answer") < s.now().index("λ two") < s.now().index("second answer")
     assert "next:" not in s.now()
 
 
@@ -159,7 +163,7 @@ def test_esc_stops_the_run_and_the_model_call(oma, screen):
     s.type(ESC).wait("Stopped.")
     assert time.time() - begun < 5
     s.rest(0.3)
-    assert not workers() and "> later" in s.now()       # the waiting message is back in the box
+    assert not workers() and "λ later" in s.now()       # the waiting message is back in the box
     s.enter().wait("back")
     assert users(s.stub) == ["go", "later"]
 
@@ -170,27 +174,27 @@ def test_a_key_ailang_does_not_know_is_only_itself_lost(oma, screen):
         s.type("a").rest(0.05)
         os.write(s.fd, key.encode())
         s.rest(0.1)
-    s.type("b").enter().wait("working")
+    s.type("b").enter().wait(" s · Esc stops")
     os.write(s.fd, b"\x0f")
     s.rest(0.2)
     s.type("c").wait("ok").rest()
-    assert users(s.stub) == ["aaaaab"] and "> c" in s.now()
+    assert users(s.stub) == ["aaaaab"] and "λ c" in s.now()
 
 
 def test_editing_keys_and_history(oma, screen):
     s = screen([{"say": "one"}, {"say": "two"}])
     s.type("helo").type("\x1b[D").type("l").type("\x1b[H").type("X").type("\x1b[3~").type("\x7f").type("\x1b[F").type("!").rest()
-    assert "> ello!" in s.now()
+    assert "λ ello!" in s.now()
     s.enter().wait("one").rest()
     s.type("draft").type(UP).rest()
-    assert "> ello!" in s.now()
+    assert "λ ello!" in s.now()
     s.type(CTRL_C).rest()
     s.type("next").enter().wait("two").rest()
     assert users(s.stub) == ["ello!", "next"]
     s.type(UP).type(UP).rest()
-    assert s.now().count("> ello!") == 2
+    assert s.now().count("λ ello!") == 2
     s.type("\x1b[B").rest()
-    assert s.now().count("> next") == 2
+    assert s.now().count("λ next") == 2
     rows = s.now().split("\n")
     assert rows[rows.index("one") + 1] == ""
 
@@ -221,7 +225,7 @@ def test_a_narrow_window_and_a_resize(oma, screen):
     s.rest()
     s.type("go").enter().wait("100 in").rest()
     assert s.now().count("word") == 30
-    after = s.now().split("\n> go\n")[1]  # above it, the terminal may leave a piece of the old box
+    after = s.now().split("\nλ go\n")[1]  # above it, the terminal may leave a piece of the old box
     assert after.split("\n").count("─" * 39) == 2 and "─" * 40 not in after  # drawn for the new width
 
 
@@ -247,7 +251,7 @@ def test_commands_on_the_screen(oma, screen):
 def test_resume_shows_the_conversation(oma, screen):
     assert oma([{"say": "old answer"}], "old question") == 0
     s = screen([{"say": "fresh reply"}], "--resume").wait("old answer")
-    assert "> old question" in s.now()
+    assert "λ old question" in s.now()
     s.type("more").enter().wait("fresh reply")
     assert users(s.stub) == ["old question", "more"]
 
@@ -261,7 +265,7 @@ def test_failures_are_shown(oma, screen):
 def test_model_text_cannot_draw(oma, screen):
     s = screen([{"tools": [["bash", {"command": "printf '\\033[2J\\033]0;title\\007x'"}]]}, {"say": "a\x1b[2Jb\x1b]0;t\x07"}])
     s.type("go").enter().wait("a[2Jb").rest()
-    assert "> go" in s.now() and s.term.title == ""
+    assert "λ go" in s.now() and s.term.title == ""
 
 
 def test_the_context_limit_reaches_each_run(oma, screen):
@@ -287,3 +291,165 @@ def test_no_terminal_or_plain_stays_line_by_line(oma):
     p = oma.start([{"say": "hi"}], TERM="xterm")
     out, err = p.communicate("one\n", timeout=60)
     assert out == "hi\n" and "\x1b" not in out + err
+
+
+class Tern(Screen):
+    """A stand-in for Tern: it answers the first question, and collects what it is sent."""
+    def pump(self, seconds=0.02):
+        going = super().pump(seconds)
+        if not getattr(self, "answered", False) and b"\x1b[c" in self.raw:
+            self.answered = True
+            os.write(self.fd, b"\x1b_ts")
+            time.sleep(0.05)  # an answer may come in parts
+            os.write(self.fd, b'p;r;{"r":"hello","v":1,"term":"tern"}\x1b\\\x1b[?62;52;c')
+        return going
+
+    def messages(self):
+        """(verb, body) of each whole message, with its parts joined."""
+        out, parts = [], {}
+        for m in re.finditer(rb"\x1b_tsp;(\w);((?:[\w-]+=[^;]*;)*)(.*?)\x1b\\", self.raw, re.S):
+            assert len(m[0]) < 65536 + 100
+            keys = dict(p.split(b"=", 1) for p in m[2].split(b";") if p)
+            parts.setdefault(keys.get(b"c"), []).append(m[3])
+            if b"m" not in keys:
+                out.append((m[1].decode(), b"".join(parts.pop(keys.get(b"c"))).decode()))
+        return out
+
+    def tree(self):
+        """The document after every frame, as Tern would hold it: id -> [kind, props, parent]."""
+        nodes, order = {"oma": ["col", {}, None]}, 0
+
+        def add(n, parent):
+            assert n["id"] not in nodes and parent in nodes, n["id"]
+            nodes[n["id"]] = [n["k"], dict(n["p"]), parent]
+            for c in n["c"]:
+                add(c, n["id"])
+        for verb, body in self.messages():
+            if verb != "f":
+                continue
+            frame = json.loads(body)
+            assert frame["s"] > order
+            order = frame["s"]
+            for op in frame["ops"]:
+                if op[0] == "add":
+                    add(op[4], op[2])
+                elif op[0] == "set":
+                    nodes[op[1]][1].update(op[2])
+                elif op[0] == "text":
+                    nodes[op[1]][1]["text"] += op[3]
+        return nodes
+
+    def now(self):
+        return "\n".join(str(p) for _, p, _ in self.tree().values()) + (self.raw[-200:].decode(errors="ignore") if self.raw else "")
+
+
+@pytest.fixture
+def tern(oma):
+    opened = []
+
+    def start(script, *args, **kw):
+        opened.append(Tern(oma, script, *args, TERM_PROGRAM="tern", **kw))
+        return opened[-1]
+    yield start
+    for s in opened:
+        s.kill()
+
+
+def kinds(s, kind):
+    return [p for k, p, _ in s.tree().values() if k == kind]
+
+
+def test_tern_draws_the_screen_itself(oma, tern):
+    (oma.dir / "a.py").write_text("x = 1\n")
+    s = tern([{"tools": [["edit", {"path": "a.py", "old": "x = 1", "new": "x = 2"}], ["bash", {"command": "seq 20; exit 3"}]], "in": 50000}, {"say": "# Done\n\n| a | b |\n|---|---|\n| 1 | \U0001f600 |"}])
+    s.type("change \U0001f600x").rest()
+    assert s.tree()["ed"][1]["text"] == "change \U0001f600x" and s.tree()["ed"][1]["cursor"] == 10
+    s.enter().wait("| a | b |").rest()
+    edit, bash = kinds(s, "tool")
+    assert (edit["status"], edit["target"], edit["targetKind"], edit["badges"][0]["text"]) == ("done", "a.py", "path", "! {FS}")
+    assert (bash["status"], bash["exit"], bash["targetKind"], bash["badges"][0]["text"]) == ("error", 3, "command", "! {Process}")
+    assert kinds(s, "diff")[0]["text"] == "- x = 1\n+ x = 2" and [a["text"][:4] for a in kinds(s, "ansi")] == ["1\n2\n"]
+    reply = [p for p in kinds(s, "md") if p.get("chatPart") != "prompt"]
+    assert reply == [{"text": "# Done\n\n| a | b |\n|---|---|\n| 1 | \U0001f600 |\n", "stream": False}]
+    t = s.tree()
+    assert t["ed"][1]["text"] == "" and t["run"][1]["hidden"] and t["bar.c"][1]["label"] == "0% full"
+    # the picture is the one named, and nothing but messages to Tern was drawn
+    blob = next(b for v, b in s.messages() if v == "b")
+    assert hashlib.sha256(base64.b64decode(blob)).hexdigest() == kinds(s, "image")[0]["blob"]
+    drawn = re.sub(rb"\x1b_.*?\x1b\\|\x1b\[c", b"", s.raw, flags=re.S)
+    assert b"Oh My" not in drawn and b"Done" not in drawn
+    assert s.type(CTRL_D).close() == 0 and [v for v, _ in s.messages()][-1] == "x"
+
+
+def test_tern_shows_waiting_messages_and_a_stop(oma, tern):
+    s = tern([{"tools": [["bash", {"command": "sleep 20"}]]}, {"say": "x"}])
+    s.type("go").enter().wait(lambda: kinds(s, "tool"))
+    assert not s.tree()["run"][1]["hidden"] and s.tree()["run.w"][1]["text"]
+    s.type("later").enter().wait("Next: later")
+    s.type(ESC).wait("Stopped.").rest()
+    assert "This run failed." not in str(s.tree())
+    assert kinds(s, "tool")[0]["status"] == "cancelled" and s.tree()["run"][1]["hidden"] and s.tree()["ed"][1]["text"] == "later"
+
+
+def test_a_long_conversation_reaches_tern_in_parts(oma, tern):
+    assert oma([{"say": "word = 1; " * 9000}], "old question") == 0
+    s = tern([], "--resume").wait("old question")
+    assert "word = 1; " * 9000 in [p["text"] for p in kinds(s, "md")][1]
+
+
+@pytest.mark.parametrize("env", [{"TERN_TSP": "0"}, {"TMUX": "x"}])
+def test_tern_is_not_asked_when_turned_off_or_in_tmux(oma, screen, env):
+    s = screen([], TERM_PROGRAM="tern", **env)
+    assert b"tsp" not in s.raw and "Oh My AILANG" in s.now()
+
+
+def test_a_terminal_that_only_says_it_is_tern_gets_the_usual_screen(oma, screen):
+    s = screen([{"say": "hi"}], TERM_PROGRAM="tern")  # nothing answers, so the wait runs out
+    assert "Oh My AILANG" in s.now() and b"_tsp;q;" in s.raw and b"_tsp;o;" not in s.raw
+    s.type("go").enter().wait("hi")
+
+
+@pytest.mark.parametrize("env,has,lacks", [({}, "38;5;", "38;2;"), ({"COLORTERM": "truecolor"}, "38;2;231;60;23", "zz"), ({"NO_COLOR": "1"}, "Oh My AILANG", "38;")])
+def test_colours_follow_the_terminal(oma, screen, env, has, lacks):
+    s = screen([{"say": "**hi**"}], **env)
+    s.type("go").enter().wait("hi")
+    raw = s.raw.decode(errors="ignore")  # the last character may be only half here
+    assert has in raw and lacks not in raw
+
+
+def test_a_table_is_drawn_while_it_is_written_and_once_when_done(oma, screen):
+    s = screen([{"say": "| a | b |\n|---|---|\n| one | 2 |\n\nafter **it**"}])
+    s.type("go").enter().wait("after it").rest()
+    assert s.all().count("one │ 2") == 1 and "|---|" not in s.all()
+
+
+def test_output_cannot_talk_to_tern(oma, tern):
+    (oma.dir / "evil.txt").write_bytes(b'x\x1b\\\x1b_tsp;x;{"id":"oma"}\x1b\\ y\x07\x9c z\n')
+    s = tern([{"tools": [["bash", {"command": "cat evil.txt"}]]}, {"say": "a \x1b\\\x1b_tsp;x;{}\x1b\\ b"}])
+    s.type("go").enter().wait(lambda: any(" b" in p["text"] for p in kinds(s, "md"))).rest()
+    assert [v for v, _ in s.messages() if v == "x"] == []
+    assert s.type(CTRL_D).close() == 0 and [v for v, _ in s.messages()].count("x") == 1
+
+
+@pytest.mark.parametrize("columns,rows", [(40, 30), (80, 12)])
+def test_a_small_terminal_gets_a_small_welcome(oma, screen, columns, rows):
+    s = screen([], columns=columns, rows=rows)
+    assert "⬢ Oh My AILANG" in s.all() and "▀▀▀" not in s.all()
+    assert all(len(r) < columns for r in s.now().split("\n"))
+
+
+def test_an_edit_is_not_repeated_but_its_error_is_shown(oma, screen):
+    (oma.dir / "a.txt").write_text("one\n")
+    s = screen([{"tools": [["edit", {"path": "a.txt", "old": "one", "new": "two"}]]}, {"tools": [["edit", {"path": "a.txt", "old": "zzz", "new": "y"}]]}, {"say": "Done"}])
+    s.type("go").enter().wait("Done").rest()
+    assert "edited a.txt" not in s.all() and "error:" in s.all()
+
+
+def test_a_reply_stands_apart_and_a_last_table_is_kept(oma, screen):
+    s = screen([{"say": "Looking", "tools": [["bash", {"command": "echo out"}]], "in": 1000}, {"say": "Found:\n\n| a | b |\n|---|---|\n| one | 2 |", "in": 50000}])
+    s.type("go").enter().wait("50% full").rest()
+    rows = [r.strip() for r in s.all().split("\n")]
+    assert rows[rows.index("Found:") - 1] == "" and rows[rows.index("Looking") + 1] == ""
+    assert s.all().count("one │ 2") == 1
+    s.type("/help").enter().wait("/quit").rest()
+    assert s.all().count("one │ 2") == 1

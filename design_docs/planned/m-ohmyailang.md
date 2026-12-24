@@ -204,7 +204,12 @@ result gets one saying the run stopped, because providers reject a conversation 
 The screen came late: tactics can be compared without one. It draws like pi, in the normal terminal and not on a
 separate full-window page, so the terminal's own scrolling and copying work. Each message is answered by a separate
 `oma --json` process: keys keep working while the model is busy, and stopping a run is stopping a process. World
-will do the fencing of commands, so `oma` has no sandbox of its own.
+will do the fencing of files and commands, so `oma` has no sandbox of its own.
+
+What a run says first becomes a list of pieces (`pieces.ail`): a reply, a call, a result. Two modules draw them.
+`ui.ail` writes rows for any terminal, with `markdown.ail` and `brand.ail`. `tern.ail` describes the same pieces to
+[Tern](https://stencil.so/tern), which draws them with its own components, as it does for oh-my-pi. `markdown.ail` and `tsp.ail`
+(Tern's protocol) know nothing of `oma`, so another harness can use them as they are.
 
 ## Compaction
 
@@ -274,6 +279,7 @@ change only when it can't, or when every harness would need the same workaround.
 | Piece | Where | Why |
 |---|---|---|
 | Loop, tools, sessions, prompts, screen layout | This package | Ordinary AILANG |
+| Markdown for terminals, Tern's protocol | This package (`markdown.ail`, `tsp.ail`) | Written to stand alone. The first candidates for packages of their own |
 | Transcript and input box | This package (`view.ail`) | `sunholo/terminal_ui` draws whole pages, and its wrapping drops indentation. Offer these parts to it once they settle |
 | Parts shared with Motoko and other harnesses | A later `harness-kit` package | Extract after two harnesses need the same thing |
 | Keys, paste | AILANG `std/terminal` | Only the runtime reads the terminal |
@@ -283,9 +289,9 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 2,400 lines of AILANG in 17 modules, plus a short start script. The screen is 436 of them. None of it
+- About 3,050 lines of AILANG in 22 modules, plus a short start script. The screen is 1,012 of them. None of it
   needed a change to AILANG.
-- 108 end-to-end tests that run the real command, 15 of them in a real terminal, plus inline tests and proofs.
+- 124 end-to-end tests that run the real command, 30 of them in a real terminal, plus inline tests and proofs.
 
 Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
 
@@ -322,6 +328,7 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 |---|---|---|
 | One unsupported key breaks all later input | Design proposed: [#2947](https://github.com/sunholo-data/ailang/pull/2947) | Open a new terminal session; only what was read with that key is lost |
 | A function kept in a program's state can make the type checker give up ("information-flow analysis limit exceeded") | Seen 23 December | Keep plain data instead |
+| A program can't read a terminal's answer to a question, such as whether it is Tern | Seen 24 December, not reported yet | The start script asks before `oma` starts, and Tern is told to send nothing back |
 | Model calls can't be cancelled | Planned: M-AI-CALL-CONTEXT (#231, #578); `ssePost` reported | Worker process |
 | The terminal can't join `selectEvents` | Reported | Poll every 30–50 ms |
 | A `selectEvents` handler can't carry state between events | Reported | Worker leaves its result in a file |
