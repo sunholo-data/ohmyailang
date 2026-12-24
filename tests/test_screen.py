@@ -461,3 +461,12 @@ def test_a_reply_stands_apart_and_a_last_table_is_kept(oma, screen):
     assert s.all().count("one │ 2") == 1
     s.type("/help").enter().wait("/quit").rest()
     assert s.all().count("one │ 2") == 1
+
+
+def test_long_results_and_replies_do_not_break_the_screen(oma, screen):
+    (oma.dir / "big").write_text("a fact\n" * 20000)
+    (oma.dir / "wide").write_text("x" * 150000)
+    s = screen([{"tools": [["bash", {"command": "cat big"}], ["bash", {"command": "cat wide"}], ["write", {"path": "w", "content": "line\n" * 20000}]]},
+                {"say": "Finished " + "y" * 60000 + "\n\nend"}, {"say": "after"}])
+    s.type("go").enter().wait("end").rest()
+    s.type("more").enter().wait("after")
