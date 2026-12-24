@@ -24,7 +24,9 @@ case $OMA_AILANG_VERSION in
 esac
 # Ask Tern whether it will draw oma's screen itself. AILANG can't read the answer yet, so it is read here.
 # Every terminal answers the second question (ESC [ c), which ends the wait. TERN_TSP=0 turns this off.
-if [ "$TERM_PROGRAM" = tern ] && [ "${TERN_TSP:-1}" != 0 ] && [ -z "$TMUX$STY$ZELLIJ" ] && [ -t 0 ] && [ -t 1 ]; then
+# ssh doesn't pass the terminal's name on, so without one, ask there too.
+case $TERM_PROGRAM${SSH_CONNECTION:+/ssh} in tern | tern/ssh | /ssh) maybe=1 ;; *) maybe= ;; esac
+if [ -n "$maybe" ] && [ "${TERN_TSP:-1}" != 0 ] && [ -z "$TMUX$STY$ZELLIJ" ] && [ -t 0 ] && [ -t 1 ]; then
   saved=$(stty -g)
   stty raw -echo min 0 time 10
   printf '\033_tsp;q;{"q":"hello","v":[1],"app":"oma"}\033\\\033[c'

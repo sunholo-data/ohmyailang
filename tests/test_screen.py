@@ -355,6 +355,14 @@ def tern(oma):
         s.kill()
 
 
+def test_tern_is_found_over_ssh(oma):
+    s = Tern(oma, [{"say": "hi"}], SSH_CONNECTION="10.0.0.1 1 10.0.0.2 22")  # ssh passes no TERM_PROGRAM on
+    try:
+        assert kinds(s, "image")
+    finally:
+        s.kill()
+
+
 def kinds(s, kind):
     return [p for k, p, _ in s.tree().values() if k == kind]
 
@@ -397,9 +405,9 @@ def test_a_long_conversation_reaches_tern_in_parts(oma, tern):
     assert "word = 1; " * 9000 in [p["text"] for p in kinds(s, "md")][1]
 
 
-@pytest.mark.parametrize("env", [{"TERN_TSP": "0"}, {"TMUX": "x"}])
+@pytest.mark.parametrize("env", [{"TERN_TSP": "0"}, {"TMUX": "x"}, {"TERM_PROGRAM": "iTerm.app", "SSH_CONNECTION": "x"}])
 def test_tern_is_not_asked_when_turned_off_or_in_tmux(oma, screen, env):
-    s = screen([], TERM_PROGRAM="tern", **env)
+    s = screen([], **{"TERM_PROGRAM": "tern", **env})
     assert b"tsp" not in s.raw and "Oh My AILANG" in s.now()
 
 

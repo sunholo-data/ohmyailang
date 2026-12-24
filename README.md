@@ -20,6 +20,8 @@ bin/oma "fix the failing test"  # one job
 bin/oma --resume "now add one for the empty case"
 ```
 
+To have `oma` in every folder: `ln -s "$PWD/bin/oma" ~/.local/bin/oma`, or any other folder on your `PATH`.
+
 Set the key for the provider you use:
 
 | Model name | Key |
@@ -67,7 +69,7 @@ A key AILANG doesn't know, such as Ctrl-A, is ignored, and anything typed in the
 ### In Tern
 
 In [Tern](https://stencil.so/tern), `oma` hands the drawing over: Tern shows the conversation with its own components, such as
-tool cards that open and close, highlighted code, and tables. It is on by itself; `TERN_TSP=0` turns it off. Inside
+tool cards that open and close, highlighted code, and tables. It is on by itself, over `ssh` too; `TERN_TSP=0` turns it off. Inside
 tmux, screen or zellij you get the usual screen.
 
 ![The same job in Tern](assets/tern.png)
