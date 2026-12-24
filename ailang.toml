@@ -10,8 +10,13 @@ license = "Apache-2.0"
 [exports]
 modules = ["ohmyailang/text"]
 
+[dependencies]
+"sunholo/openai_responses" = { path = "../pkgs/packages/openai-responses" }
+"sunholo/tern_surface" = { path = "../pkgs/packages/tern-surface" }
+"sunholo/terminal_ui" = { path = "../pkgs/packages/terminal-ui" }
+
 [effects]
-max = ["IO", "FS", "Env", "AI", "Process", "Clock", "Stream"]
+max = ["IO", "FS", "Env", "AI", "Process", "Clock", "Stream", "SharedMem"]
 
 [stability]
 level = "experimental"

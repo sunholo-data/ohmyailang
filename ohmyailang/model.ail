@@ -99,7 +99,7 @@ pure func openRouterApp() -> [string] = ["--openrouter-referer", "https://github
 -- std/ai still uses OpenAI's older API, which refuses tools on its current light models.
 -- So GPT models get our own worker, which may reach only the one address.
 pure func workerArgs(s: Setup) -> [string] = if not startsWith(s.model, "gpt-") then ["--caps", "IO,FS,AI", "--ai", s.model, "--ai-timeout", "900s"] ++ openRouterApp()
-else ["--caps", "IO,FS,Env,Stream", "--stream-idle-timeout", "10m", "--stream-max-duration", "30m", "--stream-max-message", "16MB"] ++ (if startsWith(s.openai, "http://127.0.0.1") then ["--stream-allow-http", "--stream-allow-localhost"] else ["--stream-allow-domains", "api.openai.com"])
+else ["--caps", "IO,FS,Env,Stream,SharedMem", "--stream-idle-timeout", "10m", "--stream-max-duration", "30m", "--stream-max-message", "16MB"] ++ (if startsWith(s.openai, "http://127.0.0.1") then ["--stream-allow-http", "--stream-allow-localhost"] else ["--stream-allow-domains", "api.openai.com"])
 
 pure func workerFile(s: Setup) -> string = if startsWith(s.model, "gpt-") then "worker_openai" else "worker"
 

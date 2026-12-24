@@ -5,12 +5,17 @@ module ohmyailang/brand
 import std/list (map, range, nth, length as listLength, foldl)
 import std/option (Some, None, getOrElse)
 import std/string (join, split, substring, length, startsWith, repeat, indexOf)
-import ohmyailang/view (paint, dim, cells, hardWrap)
+import pkg/sunholo/terminal_ui/markdown (Theme)
+import pkg/sunholo/terminal_ui/rows (paint, dim, hardWrap)
+import pkg/sunholo/terminal_ui/width (cells)
 
 export pure func orange(s: string) -> string = paint("38;5;208", s)
 export pure func teal(s: string) -> string = paint("38;5;37", s)
 export pure func gold(s: string) -> string = paint("38;5;179", s)
 export pure func red(s: string) -> string = paint("38;5;196", s)
+
+-- Markdown in the same colours.
+export pure func theme() -> Theme = { title: "1;4;38;5;208", heading: "1;38;5;208", mark: "38;5;208", code: "38;5;37", done: "38;5;37", quote: "38;5;179" }
 
 -- The logo, one character per pixel: # edge, . inside, W lambda, - brackets and bar.
 pure func pixels() -> [string] = [
@@ -135,16 +140,6 @@ export pure func footer(columns: int, model: string, tokens: int, limit: int, sp
   if room < 8 then dim(cut("λ ${model}  ${spent}  ${show(percent)}% full", columns))
   else "${orange("λ")} ${dim(model)}  ${(if percent < 60 then teal(bar) else if percent < 90 then orange(bar) else red(bar))} ${dim(end)}"
 }
-
--- For people who asked for no colour (NO_COLOR). Everything drawn is ours, so only our codes are in it.
-export pure func bare(s: string) -> string tests [("\u{1B}[1mhi\u{1B}[0m you", "hi you"), ("m", "m")] {
-  match split(s, "\u{1B}[") {
-    first :: codes => foldl(\done c. "${done}${afterCode(c)}", first, codes),
-    [] => ""
-  }
-}
-
-pure func afterCode(c: string) -> string = match indexOf(c, "m") { None => c, Some(n) => substring(c, n + 1, length(c)) }
 
 -- A path as people write it.
 export pure func short(path: string, home: string) -> string tests [(("/h/me/x", "/h/me"), "~/x"), (("/h/me", "/h/me"), "~"), (("/h/men", "/h/me"), "/h/men"), (("/a", ""), "/a")] {

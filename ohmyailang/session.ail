@@ -9,10 +9,8 @@ import std/list (map, filter, filterMap, flatMap, any, find, reverse, maximumStr
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/string (split, trim, endsWith, replace)
+import pkg/sunholo/openai_responses/wire (Native)
 import ohmyailang/handoff (partOf, dropped)
-
--- A step in the provider's own form, found again by its first tool call.
-export type Native = { call: string, items: [Json] }
 
 export type Session = { path: string, model: string, edit: string, messages: [Message], native: [Native] }
 

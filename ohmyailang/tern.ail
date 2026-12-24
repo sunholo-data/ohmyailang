@@ -8,7 +8,7 @@ import std/math (intToFloat)
 import std/option (Some, None, getOrElse)
 import std/string (split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
 import ohmyailang/pieces (Piece, Words, Said, Call, Result, Note, Hint, Ended, Welcome, Facts, Bottom)
-import ohmyailang/tsp (node, add, set, append, focus)
+import pkg/sunholo/tern_surface/surface (node, add, set, append, focus)
 
 -- `n` numbers the nodes, `text` and `tool` are the open ones, `dock` what the bottom last said.
 export type Page = { n: int, text: string, tool: string, toolBegan: int, changed: bool, dock: [string] }
