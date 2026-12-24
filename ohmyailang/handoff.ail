@@ -1,0 +1,64 @@
+module ohmyailang/handoff
+
+-- When leaving out tool results is not enough, a summary stands in for the old part of a
+-- conversation. Pure: it picks where to cut and writes the texts. compact.ail does the rest.
+-- The person's own messages always stay, and so does the latest step.
+import std/ai (Message)
+import std/json (encode, jo, ja, kv, js)
+import std/list (map, foldl)
+import std/string (startsWith, substring, length, trim)
+import ohmyailang/policy (mayDrop)
+import ohmyailang/text (clip)
+
+-- One message: its place in the session from 1, and its size in characters.
+export type Part = { at: int, role: string, person: bool, size: int }
+
+export pure func partOf(at: int, m: Message) -> Part = {
+  at: at, role: m.role, person: m.role == "user" && not startsWith(m.content, "<harness>"),
+  size: foldl(\n c. n + length(c.arguments) + length(c.name), length(m.content), m.tool_calls)
+}
+
+-- The last message to drop, or 0. `parts` is newest first. About `keep` characters stay after it,
+-- and always the latest reply with its results. A cut never parts a call from its results.
+export pure func cutAt(parts: [Part], keep: int) -> int tests [
+  (([], 10), 0),
+  (([{ at: 2, role: "user", person: true, size: 5 }, { at: 1, role: "system", person: false, size: 5 }], 0), 0),
+  (([{ at: 5, role: "tool", person: false, size: 5 }, { at: 4, role: "assistant", person: false, size: 5 }, { at: 3, role: "tool", person: false, size: 5 }, { at: 2, role: "assistant", person: false, size: 5 }], 0), 3),
+  (([{ at: 5, role: "tool", person: false, size: 5 }, { at: 4, role: "assistant", person: false, size: 5 }, { at: 3, role: "tool", person: false, size: 5 }, { at: 2, role: "assistant", person: false, size: 5 }], 17), 3),
+  (([{ at: 5, role: "tool", person: false, size: 5 }, { at: 4, role: "assistant", person: false, size: 5 }, { at: 3, role: "tool", person: false, size: 5 }, { at: 2, role: "assistant", person: false, size: 5 }], 20), 1)
+] {
+  let first = firstKept(parts, keep, 0)
+  if first == 0 then 0 else first - 1
+}
+
+pure func firstKept(parts: [Part], keep: int, found: int) -> int = match parts {
+  [] => found,
+  p :: rest => if found > 0 && p.size > keep then found
+    else firstKept(rest, keep - p.size, if p.role == "assistant" || (found > 0 && p.role != "tool") then p.at else found)
+}
+
+export pure func dropped(p: Part, upTo: int) -> bool = mayDrop(p.at, upTo, p.person, p.role == "system")
+
+export pure func request() -> string = "<harness>This conversation is getting too long. After your next reply, your earlier replies and tool results will be left out of it, and only that reply will stand in for them. The person's own messages stay. Write a handoff for yourself, and call no tools. Give exact facts, not descriptions of them:\n1. Goal, and what the person asked for or ruled out.\n2. Done: files changed, with paths, and how each change was checked.\n3. State now: what works, what fails with its exact error, what is half finished.\n4. Decisions, with their reasons, and what was tried and did not work.\n5. Names, numbers, paths and commands still needed.\n6. Next steps, in order.\nDon't mention this request or the handoff itself.</harness>"
+
+pure func intro() -> string = "To save room, your earlier replies and tool results were left out here. The person's messages above are complete and in order; your replies to them were left out too, so they are not all still open."
+
+export pure func noteAfterReply() -> string = "<harness>${intro()} Your own summary further down says what was done. Trust it. The recall tool gives an old tool result by its number, counted from 1.</harness>"
+
+export pure func noteWith(summary: string) -> string = if trim(summary) == ""
+  then "<harness>${intro()} There was no room to write a summary, so look at the files as they are now before you go on. The recall tool gives an old tool result by its number, counted from 1.</harness>"
+  else "<harness>${intro()} What was done up to some point before now:\n\n${summary}\n\nWork after that may be missing from it, so check the files as they are now. The recall tool gives an old tool result by its number, counted from 1.</harness>"
+
+-- What an extension's on_handoff gets: one message per line, oldest first.
+export pure func line(role: string, m: Message) -> string = encode(jo([
+  kv("role", js(role)), kv("content", js(clip(m.content, 20000))),
+  kv("calls", ja(map(\c. jo([kv("tool", js(c.name)), kv("arguments", js(clip(c.arguments, 4000)))]), m.tool_calls)))
+]))
+
+-- An extension answers with a summary, or with "ask: " and what to ask the model.
+export type Answer = Summary(string) | Ask(string) | Nothing deriving (Eq)
+
+export pure func answer(s: string) -> Answer tests [("ask: Sum up.", Ask("Sum up.")), (" done x ", Summary("done x")), ("  ", Nothing), ("ask:", Nothing)] {
+  let t = trim(s)
+  if t == "" || t == "ask:" then Nothing else if startsWith(t, "ask:") then Ask(trim(substring(t, 4, length(t)))) else Summary(t)
+}

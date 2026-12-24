@@ -74,7 +74,7 @@ There is nothing to register. The comment is the tool's description, the type gi
 is all it may touch: if the code used the network, it would not compile. Ask `oma` for a tool and it can write
 one itself. Files are loaded again when they change, and a tool named like a built-in one replaces it.
 
-Four names are hooks:
+Five names are hooks:
 
 | Hook | Runs | Returns |
 |---|---|---|
@@ -82,6 +82,7 @@ Four names are hooks:
 | `on_call(a: { tool: string, arguments: string })` | before each tool call | `""` to allow it, or why not |
 | `on_result(a: { tool: string, arguments: string, result: string })` | after each tool call | what the model sees |
 | `on_compact(a: { results: string, tokens: int, target: int })` | when the conversation is too long | the numbers of the old results to leave out |
+| `on_handoff(a: { messages: string, tokens: int, target: int })` | when leaving results out is not enough | a summary of the older part, or `ask: ` and what to ask the model for |
 
 With OpenAI models, `on_stream` sees tool arguments as they are written. With others it sees them when they are
 finished, still before anything runs. A reply can be stopped twice in a row; the third goes through. Stopped
@@ -111,13 +112,19 @@ Add the file to use that way, remove it to go back to the built-in one.
 ## Long conversations
 
 At 100,000 tokens (`--context` changes it), `oma` asks the model to write down what it still needs. Then it leaves the
-oldest file reads and command output out of what it sends, down to half. Your messages, the model's replies and results
-it hasn't seen yet always stay, whichever extension picks. The session file keeps everything, and the model can `recall`
-an old result. If the provider says a conversation is too long, `oma` makes room and tries again.
+oldest file reads and command output out of what it sends, down to half.
 
-`/compact` does it now. For a model with a small context, such as many local ones, set `--context` below its size.
+If that would still leave the conversation over three quarters full, `oma` asks the model for a summary instead: the
+goal, what is done, what failed, decisions, and next steps. The summary then stands in for the model's older replies and
+tool calls. The latest steps stay word for word.
 
-Long messages and the text of old edits are not shortened yet, so a very long job can still run out of room.
+Your messages and results the model hasn't seen yet always stay, whichever extension is in charge. The session file
+keeps everything, and the model can `recall` an old result. If the provider says a conversation is too long, `oma` makes
+room and tries again; if there is no room left to ask for a summary, it goes on without a new one and says so.
+
+`/compact` leaves old results out now. For a model with a small context, such as many local ones, set `--context` below its size.
+
+Your own messages are never shortened, so a conversation made mostly of those can still run out of room.
 
 ## What limits it
 

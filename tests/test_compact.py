@@ -30,7 +30,7 @@ def left_out(results):
 
 def test_old_results_are_left_out_and_come_back_with_recall(oma):
     big(oma, "a", "b", "c")
-    assert oma([read("a"), read("b", **{"in": 2000}), read("c", **{"in": 3900}), noted(), {"tools": [["recall", {"n": 1}]]}, {"say": "ok"}], *LIMIT, "remember 42") == 0, oma.err
+    assert oma([read("a"), read("b", **{"in": 2000}), read("c", **{"in": 2200}), noted(), {"tools": [["recall", {"n": 1}]]}, {"say": "ok"}], *LIMIT, "remember 42") == 0, oma.err
     assert [left_out(oma.results(i)) for i in range(5)] == [[], [False], [False] * 2, [False] * 3, [True, True, False, False]]
     assert [ASK in json.dumps(r) for r in oma.stub.seen] == [False] * 3 + [True] * 3
     note, back = oma.results(5)[0], oma.results(5)[4]
@@ -47,14 +47,14 @@ def test_old_results_are_left_out_and_come_back_with_recall(oma):
 
 def test_a_reply_with_only_notes_does_not_end_the_job(oma):
     big(oma, "a", "b")
-    assert oma([read("a"), read("b", **{"in": 3900}), {"say": "NOTES", "in": 4200}, {"say": "done"}], *LIMIT, "go") == 0
+    assert oma([read("a"), read("b", **{"in": 2200}), {"say": "NOTES", "in": 4200}, {"say": "done"}], *LIMIT, "go") == 0
     assert len(oma.stub.seen) == 4 and "Go on with the task" in oma.stub.seen[3]["messages"][-1]["content"]
     assert left_out(oma.results())[0] and oma.out.strip().endswith("done")
 
 
 def test_what_was_left_out_stays_out_after_a_resume(oma):
     big(oma, "a", "b")
-    assert oma([read("a"), read("b", **{"in": 3900}), noted(3800), {"say": "ok"}], *LIMIT, "go") == 0
+    assert oma([read("a"), read("b", **{"in": 2200}), noted(3800), {"say": "ok"}], *LIMIT, "go") == 0
     sent = oma.stub.seen[3]["messages"]
     assert left_out(oma.results()) == [True, True, False]
     assert oma([{"tools": [["recall", {"n": 9}], ["recall", {}]]}, {"say": "ok"}], "--resume", "more") == 0
@@ -99,7 +99,7 @@ def test_a_refusal_that_can_not_be_helped_ends_the_run(oma):
 def test_an_extension_picks_instead(oma):
     shutil.copy(SHIPPED / "keep_edits.ail", folder(oma))
     big(oma, "a", "b", "c")
-    assert oma([read("a"), {"tools": [["write", {"path": "w", "content": "hi"}]]}, read("b"), read("c", **{"in": 3900}), noted(), {"say": "ok"}], *LIMIT, "go") == 0, oma.err
+    assert oma([read("a"), {"tools": [["write", {"path": "w", "content": "hi"}]]}, read("b"), read("c", **{"in": 2200}), noted(), {"say": "ok"}], *LIMIT, "go") == 0, oma.err
     assert left_out(oma.results()) == [True, False, True, True, False]
 
 
@@ -111,7 +111,7 @@ def test_an_extension_picks_instead(oma):
 def test_the_rules_hold_for_any_method(oma, answer, want):
     (folder(oma) / "m.ail").write_text("module m\nexport pure func on_compact(a: { results: string, target: int, tokens: int }) -> string = " + answer + "\n")
     big(oma, "a", "b", "c")
-    assert oma([read("a"), read("b"), read("c", **{"in": 3900}), noted(), {"say": "ok"}], *LIMIT, "go") == 0
+    assert oma([read("a"), read("b"), read("c", **{"in": 2200}), noted(), {"say": "ok"}], *LIMIT, "go") == 0
     assert left_out(oma.results()) == want, oma.err
     assert ("extension m failed" in oma.err) == ("target" in answer)
 
@@ -136,7 +136,7 @@ def test_a_method_from_a_package(oma):
     assert lock.returncode == 0, lock.stderr + lock.stdout
     (d / "m.ail").write_text("module m\nimport pkg/me/second_only/pick (pick)\nexport pure func on_compact(a: { results: string, target: int, tokens: int }) -> string = pick(a.results)\n")
     big(oma, "a", "b", "c")
-    assert oma([read("a"), read("b"), read("c", **{"in": 3900}), noted(), {"say": "ok"}], *LIMIT, "go") == 0
+    assert oma([read("a"), read("b"), read("c", **{"in": 2200}), noted(), {"say": "ok"}], *LIMIT, "go") == 0
     assert left_out(oma.results()) == [False, True, False, False], oma.err
 
 
@@ -166,14 +166,14 @@ def test_asking_again_goes_on_from_there(oma):
 
 def test_nothing_goes_before_the_notes_are_written(oma):
     big(oma, "a", "b")
-    assert oma([read("a"), read("b", **{"in": 3900}), {"status": 503}, noted(), {"say": "ok"}], *LIMIT, "go") == 0
+    assert oma([read("a"), read("b", **{"in": 2200}), {"status": 503}, noted(), {"say": "ok"}], *LIMIT, "go") == 0
     assert left_out(oma.results(3)) == [False, False] and left_out(oma.results(4))[0]
 
 
 def test_a_method_that_picks_nothing_can_not_keep_the_job_going(oma):
     (folder(oma) / "m.ail").write_text('module m\nexport pure func on_compact(a: { results: string, target: int, tokens: int }) -> string = ""\n')
     big(oma, "a", "b")
-    assert oma([read("a"), read("b", **{"in": 3900})] + [{"say": "done", "in": 4200}] * 9, *LIMIT, "go") == 0
+    assert oma([read("a"), read("b", **{"in": 2200})] + [{"say": "done", "in": 4200}] * 9, *LIMIT, "go") == 0
     assert len(oma.stub.seen) == 4
 
 

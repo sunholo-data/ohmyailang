@@ -62,3 +62,18 @@ ensures { force || not result || saved * 10 >= limit }
 {
   force || saved * 10 >= limit
 }
+
+-- Whether leaving out tool results would still leave the conversation over three quarters full.
+export pure func needHandoff(tokens: int, canSave: int, limit: int) -> bool ! {}
+requires { tokens >= 0, canSave >= 0, limit > 0 }
+ensures { result == ((tokens - canSave) * 4 > limit * 3) }
+{
+  (tokens - canSave) * 4 > limit * 3
+}
+
+-- Which messages a handoff drops: never the person's, the system prompt, or any after the cut.
+export pure func mayDrop(at: int, upTo: int, person: bool, system: bool) -> bool ! {}
+ensures { result == (at <= upTo && not person && not system) }
+{
+  at <= upTo && not person && not system
+}

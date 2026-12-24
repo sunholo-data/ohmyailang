@@ -9,6 +9,7 @@ import std/list (map, filter, filterMap, flatMap, any, find, reverse, maximumStr
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/string (split, trim, endsWith, replace)
+import ohmyailang/handoff (partOf, dropped)
 
 -- A step in the provider's own form, found again by its first tool call.
 export type Native = { call: string, items: [Json] }
@@ -65,11 +66,21 @@ pure func shorten(ms: [Message], notes: [(int, string)], n: int, done: [Message]
   }
 }
 
+-- The last handoff: messages up to a number give way to a note. The person's own stay.
+pure func lastCut(rows: [Json]) -> (int, string) = match reverse(filterMap(\j. match (getInt(j, "cut"), getString(j, "note")) { (Some(n), Some(s)) => Some((n, s)), _ => None }, rows)) { c :: _ => c, [] => (0, "") }
+
+pure func afterCut(ms: [Message], c: (int, string)) -> [Message] = match c { (upTo, note) => if upTo == 0 then ms else keep(ms, upTo, note, 1, []) }
+
+pure func keep(ms: [Message], upTo: int, note: string, at: int, done: [Message]) -> [Message] = if at > upTo then reverse(message("user", note) :: done) ++ ms else match ms {
+  [] => reverse(done),
+  m :: rest => keep(rest, upTo, note, at + 1, if dropped(partOf(at, m), upTo) then done else m :: done)
+}
+
 export pure func parseSession(path: string, text: string) -> Session {
   let rows = rowsOf(text)
   let model = match filterMap(\j. getString(j, "model"), rows) { m :: _ => m, [] => "" }
   let edit = match filterMap(\j. getString(j, "edit"), rows) { e :: _ => e, [] => "text" }
-  { path: path, model: model, edit: edit, messages: closeOpenCalls(shorten(filterMap(decodeMessage, rows), leftOut(rows), 1, [])), native: filterMap(decodeNative, rows) }
+  { path: path, model: model, edit: edit, messages: closeOpenCalls(afterCut(shorten(filterMap(decodeMessage, rows), leftOut(rows), 1, []), lastCut(rows))), native: filterMap(decodeNative, rows) }
 }
 
 -- One round trip through text, including an open call: [roles joined].

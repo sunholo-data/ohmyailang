@@ -8,7 +8,7 @@ import std/list (length as listLength)
 import std/option (Some, None)
 import std/result (Result, Ok, Err)
 import std/string (join, trim)
-import ohmyailang/compact (Same, Shorter, Trouble, makeRoom, onlyNotes, recall, recallSchema, tooLong)
+import ohmyailang/compact (Why, Full, Refused, Same, Shorter, Trouble, makeRoom, onlyNotes, recall, recallSchema, tooLong)
 import ohmyailang/extensions (Extension, Host, reload, changes, findTool, withBuiltIns, call, refusal, rewrite)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (Next, RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
@@ -20,7 +20,7 @@ import ohmyailang/tools (decodeAction, describe, change, run, schemas)
 export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
 
 -- Says what it did. True if old results are left out, now or before.
-export func room(s: Setup, exts: [Extension], force: bool) -> (bool, int) ! {IO, FS, Process} = match makeRoom(host(s), exts, s.session, s.context, force) {
+export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS, Process} = match makeRoom(host(s), exts, s.session, s.context, why) {
   Trouble(e) => {
     note(s.json, "could not make room: ${e}")
     (false, 0)
@@ -36,13 +36,13 @@ export func room(s: Setup, exts: [Extension], force: bool) -> (bool, int) ! {IO,
 }
 
 func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} {
-  let (trimmed, _) = room(s, exts, false)
+  let (trimmed, _) = room(s, exts, Full)
   match ask(s, host(s), exts, mayStop(stops), withBuiltIns(if trimmed then schemas(s.edit) ++ [recallSchema()] else schemas(s.edit), exts)) {
   Ok(r) => Ok(r),
   Err(f) => if tooLong(f.why) then {
     note(s.json, f.why)
-    -- Each round leaves out at least one more result, so this ends.
-    let (_, saved) = room(s, exts, true)
+    -- Each round drops at least one more result or message, so this ends.
+    let (_, saved) = room(s, exts, Refused)
     if saved > 0 then askAgain(s, exts, stops, attempt) else Err({ why: "the conversation is too long for the model, and nothing more can be left out; start a new session", retryable: false })
   } else {
     let wait = retryWaitMs(attempt, f.retryable)

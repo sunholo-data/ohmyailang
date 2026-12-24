@@ -198,7 +198,7 @@ result gets one saying the run stopped, because providers reject a conversation 
 | 6 | Compare stream rules | `ToolCallDelta` for models other than OpenAI's | Compared on AILANG writing jobs |
 | 7 | Interactive screen | Nothing now: reopening the terminal gets past the input fault ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | **Built.** Still to do: a person uses it for an hour |
 | 8a | Compaction 1: leave out old tool results, `recall`, `on_compact` | Nothing | **Built.** Still to do: compare on long jobs |
-| 8b | Compaction 2: a handoff summary when that is not enough | Nothing known | A job longer than the model's context finishes with its early facts intact |
+| 8b | Compaction 2: a handoff summary when that is not enough | Nothing | **Built.** Early facts came through three handoffs in 3 of 3 live jobs. Still to do: jobs longer than a model's real context |
 | 8c | Rewind, subagents | Nothing known | Not designed yet |
 
 The screen came late: tactics can be compared without one. It draws like pi, in the normal terminal and not on a
@@ -213,8 +213,8 @@ of those out of what is sent and puts a one-line note in their place.
 
 - **Nothing is deleted.** The session file gets a line saying what is left out. `recall` returns the original.
 - **A method only picks.** An extension's `on_compact` gets the list and returns numbers. The harness applies them, so
-  no method can drop a message, part a call from its result, or hide a result the model has not seen. `ailang verify`
-  proves the rule that decides which results may go; tests cover the rest.
+  no method can drop the person's messages, part a call from its result, or hide a result the model has not seen.
+  `ailang verify` proves the rules that decide which results and messages may go; tests cover the rest.
 - **Notes first.** One step before, the model is asked to write down what it still needs. It can still see everything
   then, and the provider still has it cached. The first version had only `recall`: in a live test GPT-6 Luna recalled
   the same results in a circle until it ran out of steps. With notes first, it got every answer right in 7 of 7 runs
@@ -225,8 +225,24 @@ of those out of what is sent and puts a one-line note in their place.
 - **Methods can be packages.** An extension can import any AILANG package once its folder has an `ailang.toml` and a
   lock file, so a method can be published, pinned to a version and swapped.
 
-**Not covered yet:** long messages, and the text of old edits and writes, always stay. A job made mostly of those can
-still run out of room. That needs the handoff summary (8b), which needs a wider hook than a list of numbers.
+**The handoff.** Leaving results out does not help when the room is taken by the model's own replies and the text of
+its edits. If it would leave the conversation over three quarters full, the harness asks for a summary instead.
+
+- **The reply is the summary.** The model writes it while it still sees everything and the provider has it cached. A
+  line in the session (`cut`) then drops its older replies and tool calls. oh-my-pi does the same with a separate call.
+- **What stays.** Every message from the person, the summary, and the latest steps, up to about a quarter of the limit.
+  oh-my-pi's hard rule holds here too: a cut never falls between a call and its results.
+- **A later handoff replaces the earlier one.** The model sees the old summary when it writes the new one.
+- **No summary, no cut.** If the reply is too short to be one, the model is asked once more, and then nothing is dropped.
+  The exception is a refusal by the provider: with no room left to ask, the harness cuts anyway, keeps the last summary
+  if there is one, and says so to the model and the person.
+- **Swappable.** `on_handoff` gets the older messages and returns a summary, or `ask: ` and its own request.
+
+In a live test, GPT-6 Luna read five numbers from a file once, wrote and ran eight Python modules, then had to give the
+numbers back. With the limit set to 3,000 tokens, each of 3 runs went through three handoffs, got all five numbers right
+and never opened the file again. That is a small job with an artificial limit, not yet a job of a real context's length.
+
+**Not covered yet:** the person's own messages are never shortened.
 
 ## Provider packages
 
@@ -267,9 +283,9 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 2,210 lines of AILANG in 16 modules, plus a short start script. The screen is 436 of them. None of it
+- About 2,400 lines of AILANG in 17 modules, plus a short start script. The screen is 436 of them. None of it
   needed a change to AILANG.
-- 90 end-to-end tests that run the real command, 15 of them in a real terminal, plus inline tests and proofs.
+- 108 end-to-end tests that run the real command, 15 of them in a real terminal, plus inline tests and proofs.
 
 Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
 

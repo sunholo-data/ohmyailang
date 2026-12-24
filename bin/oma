@@ -13,8 +13,14 @@ OMA_CWD=$(pwd)
 # Each model call is its own process. One session name keeps OpenRouter from seeing each as a new one.
 OPENROUTER_SESSION_ID=${OPENROUTER_SESSION_ID:-oma-$(date +%s)-$$}
 export OMA_HOME OMA_AILANG OMA_CWD OPENROUTER_SESSION_ID
+# The screen holds the terminal, which AILANG's bytecode engine can't do yet. From 1.6 that engine is
+# the default and warns about it on every start, so ask for the other one.
+case $("$OMA_AILANG" --version 2>/dev/null) in
+  *" v1."[0-5].*) engine= ;;
+  *) engine=--evaluator ;;
+esac
 [ -d "$HOME/.oma" ] || mkdir -m 700 "$HOME/.oma" || exit 1
-exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,Clock \
+exec "$OMA_AILANG" run $engine --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,Clock \
   --process-allowlist "$OMA_AILANG,$OMA_HOME/bin/oma,sh,grep,find" --process-timeout 600s \
   --stream-allow-domains none.invalid --stream-idle-timeout 1h --stream-max-duration 2h --stream-max-message 16MB \
   --no-print --entry main "$OMA_HOME/ohmyailang/main.ail" -- "$@"

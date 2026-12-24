@@ -17,6 +17,7 @@ import ohmyailang/text (printable)
 import ohmyailang/ui (run as openScreen)
 
 import ohmyailang/extensions (Extension, reload, changes, guide, commandOf, findCommand, commandList, call)
+import ohmyailang/compact (Asked)
 import ohmyailang/loop (Totals, turns, host, room)
 import ohmyailang/model (Setup)
 import ohmyailang/session (append, create, folder, latest, load, message)
@@ -98,7 +99,7 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
       (0, exts)
     },
     Some(("compact", _)) => {
-      let (_, saved) = room(s, exts, true)
+      let (_, saved) = room(s, exts, Asked)
       if saved == 0 then note(s.json, "there is nothing to leave out") else ()
       (0, exts)
     },
