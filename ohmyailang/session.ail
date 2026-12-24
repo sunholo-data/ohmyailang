@@ -5,25 +5,41 @@ module ohmyailang/session
 import std/ai (Message, ToolCall)
 import std/fs (appendFileResult, readFileResult, listDir, isDir, mkdirAll)
 import std/json (Json, decode, encode, getString, getArray, jo, ja, kv, js, jint)
-import std/list (map, filter, filterMap, maximumString)
+import std/list (map, filter, filterMap, maximumString, any)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
-import std/string (split, trim, endsWith, replace)
+import std/string (split, trim, startsWith, endsWith, contains, replace)
 import pkg/sunholo/openai_responses/wire (Native)
 import pkg/sunholo/compaction/log (Entry, Said, message, toolResult, encode as line, decode as entry, sent)
 
-export type Session = { path: string, model: string, edit: string, messages: [Message], native: [Native] }
+-- A step in the form of the provider that wrote it. Another provider would refuse it.
+type Kept = { by: string, step: Native }
+
+export type Session = { path: string, model: string, edit: string, messages: [Message], native: [Kept] }
+
+-- Which of our own provider packages a model uses, or "" for std/ai. The Claude package needs 4.6 or later.
+export pure func provider(model: string) -> string tests [
+  ("gpt-6-luna", "openai"), ("claude-haiku-5-5", "claude"), ("claude-opus-4-8", "claude"), ("claude-haiku-4-5", ""), ("claude-opus-4-20250514", ""),
+  ("claude-3-5-haiku-latest", ""), ("openrouter:anthropic/claude-haiku-5-5", ""), ("ollama:stub", "")
+] {
+  if startsWith(model, "gpt-") then "openai"
+  else if startsWith(model, "claude-") && not any(\old. contains(model, old), ["claude-3", "-4-0", "-4-1", "-4-2", "-4-5"]) then "claude"
+  else ""
+}
+
+export pure func stepsBy(by: string, s: Session) -> [Native] = map(\k. k.step, filter(\k. k.by == by, s.native))
 
 export pure func encodeCall(c: ToolCall) -> Json = jo([kv("id", js(c.id)), kv("name", js(c.name)), kv("arguments", js(c.arguments))])
 
 export pure func decodeCall(j: Json) -> ToolCall = { id: getOrElse(getString(j, "id"), ""), name: getOrElse(getString(j, "name"), ""), arguments: getOrElse(getString(j, "arguments"), "{}") }
 
-pure func decodeNative(j: Json) -> Option[Native] = match (getString(j, "native_for"), getArray(j, "native")) {
-  (Some(call), Some(items)) => Some({ call: call, items: items }),
+-- Sessions from before Claude had a package don't say whose step it is: OpenAI's.
+pure func decodeNative(j: Json) -> Option[Kept] = match (getString(j, "native_for"), getArray(j, "native")) {
+  (Some(call), Some(items)) => Some({ by: getOrElse(getString(j, "by"), "openai"), step: { call: call, items: items } }),
   _ => None
 }
 
-export func noteNative(path: string, call: string, items: [Json]) -> Result[(), string] ! {FS} = appendFileResult(path, "${encode(jo([kv("native_for", js(call)), kv("native", ja(items))]))}\n")
+export func noteNative(path: string, by: string, call: string, items: [Json]) -> Result[(), string] ! {FS} = appendFileResult(path, "${encode(jo([kv("native_for", js(call)), kv("by", js(by)), kv("native", ja(items))]))}\n")
 
 export pure func rowsOf(text: string) -> [Json] = filterMap(\l. match decode(l) { Ok(j) => Some(j), Err(_) => None }, filter(\l. trim(l) != "", split(text, "\n")))
 

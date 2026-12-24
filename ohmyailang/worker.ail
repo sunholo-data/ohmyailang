@@ -3,7 +3,7 @@ module ohmyailang/worker
 -- One model call in its own process. It prints pieces of the reply as they arrive and
 -- leaves the finished reply in a file. The parent stops a call by stopping this process,
 -- which works at any point; std/ai cannot cancel a call itself yet.
--- This is the only process that holds the AI capability. OpenAI has its own worker.
+-- This is the only process that holds the AI capability. OpenAI and Claude go through worker_direct.
 import std/ai (stepWithStreamOptions, AIStreamEvent, TextDelta, ReasonDelta, UsageDetail)
 import std/fs (writeFileResult, renameFileResult, readFileResult, removeFileResult)
 import std/io (println, flush)

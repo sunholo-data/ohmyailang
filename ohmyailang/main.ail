@@ -21,7 +21,7 @@ import pkg/sunholo/compaction/room (Wanted)
 import ohmyailang/loop (turns, host, room)
 import ohmyailang/model (Setup)
 import pkg/sunholo/compaction/log (message)
-import ohmyailang/session (append, create, folder, latest, load)
+import ohmyailang/session (append, create, folder, latest, load, provider)
 
 export type Options = { model: string, effort: string, edit: string, maxSteps: int, resume: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
@@ -163,7 +163,7 @@ func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
       1
     },
     Ok((path, model, edit)) => {
-      let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, openai: getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
+      let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         code

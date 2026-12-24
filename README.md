@@ -103,7 +103,7 @@ Five names are hooks:
 | `on_compact(a: { results: string, tokens: int, target: int })` | when the conversation is too long | the numbers of the old results to leave out |
 | `on_handoff(a: { messages: string, tokens: int, target: int })` | when leaving results out is not enough | a summary of the older part, or `ask: ` and what to ask the model for |
 
-With OpenAI models, `on_stream` sees tool arguments as they are written. With others it sees them when they are
+With OpenAI and Claude models, `on_stream` sees tool arguments as they are written. With others it sees them when they are
 finished, still before anything runs. A reply can be stopped twice in a row; the third goes through. Stopped
 replies are billed, but the provider doesn't say for how much, so `oma` counts them separately.
 
@@ -169,8 +169,8 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 `AGENTS.md`, or else `CLAUDE.md`, is read from the current folder up to the repository root. Sessions are
 saved in `~/.oma/sessions`. Commands don't see the model API keys in your environment.
 
-The first start downloads the four AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`compaction` and `tern_surface`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+The first start downloads the five AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
+`anthropic_messages`, `compaction` and `tern_surface`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.

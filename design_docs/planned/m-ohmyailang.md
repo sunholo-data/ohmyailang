@@ -53,7 +53,7 @@ A rule is a pattern and a reminder. If the reply matches while it is being writt
 add the reminder and ask again. The rule costs no context until it fires.
 
 - **Built, as an extension hook:** `on_stream` is a function, not a pattern. It runs at each new line, and can stop a reply twice in a row.
-- **On tool arguments:** OpenAI models are stopped part-way, because that provider is ours.
+- **On tool arguments:** OpenAI and Claude models are stopped part-way, because those providers are ours.
 - **Needs AILANG:** the same for other models. `std/ai` lists `ToolCallDelta` as
   future work. Until then, check a finished tool call before running it, which saves the damage but not the tokens.
 - **AILANG angle:** the decision to stop, retry or let through is a pure function with a proved limit on
@@ -165,7 +165,7 @@ repeated code where an exact match is ambiguous. Languages: AILANG and Python.
 ```text
 bin/oma ──> main ──> loop ──> model ──starts──> worker (one per model call)
                       │                            │
-                      └──> tools                   └──> std/ai
+                      └──> tools                   └──> std/ai, or our own provider packages
                  session file: read by the worker, written by the loop
 ```
 
@@ -195,7 +195,7 @@ result gets one saying the run stopped, because providers reject a conversation 
 | 3a | Extensions the model can write, stream rules, commands, and line-by-line chat | Nothing | **Built** |
 | 4 | `look` tool and compiler questions | Nothing (`look` is built) | Compared on jobs that use unfamiliar modules |
 | 5 | World underneath, then World's own tools | A person to approve World sessions | The three sides are compared on cost, damage, resuming and explaining |
-| 6 | Compare stream rules | `ToolCallDelta` for models other than OpenAI's | Compared on AILANG writing jobs |
+| 6 | Compare stream rules | `ToolCallDelta` for models other than OpenAI's and Claude's | Compared on AILANG writing jobs |
 | 7 | Interactive screen | Nothing now: reopening the terminal gets past the input fault ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | **Built.** Still to do: a person uses it for an hour |
 | 8a | Compaction 1: leave out old tool results, `recall`, `on_compact` | Nothing | **Built.** Still to do: compare on long jobs |
 | 8b | Compaction 2: a handoff summary when that is not enough | Nothing | **Built.** Early facts came through three handoffs in 3 of 3 live jobs. Still to do: jobs longer than a model's real context |
@@ -259,16 +259,17 @@ all is done and not to read finished work again: 6 of 6 jobs were right, with 2 
 
 Model companies change their APIs every few months. AILANG's `std/ai` still used OpenAI's older API, which
 refuses tools on GPT-5.6 Luna and GPT-6 Luna, so no AILANG agent could use them with tools. Waiting for a
-release is slow, so `oma` has its own OpenAI provider, written in AILANG:
+release is slow, so `oma` has its own providers, written in AILANG:
 
-- `sunholo/openai_responses` builds the request, does the network and reads the reply.
-- `worker_openai.ail` calls it from a process of its own, which holds the key and may reach only `api.openai.com`.
+- `sunholo/openai_responses` and `sunholo/anthropic_messages` build the request, do the network and read the reply.
+- `worker_direct.ail` calls them from a process of its own, which holds the key and may reach only that provider's address.
+- A session notes which provider wrote each step, so it can go on with another one.
 
-The first version took 179 lines and no change to AILANG. It also does two things `std/ai` can't: it sends the model's encrypted
-reasoning back between steps, and it can see tool arguments as they stream, which stream rules need.
+The first version took 179 lines and no change to AILANG. Both packages also do two things `std/ai` can't: they send the model's hidden
+reasoning back between steps, and they see tool arguments as they stream, which stream rules need.
 
-It is a package since a second harness, `sunholo/harness_starter`, uses it too. **Plan:** add a provider at a time as
-needed. Models that `std/ai` handles well stay on `std/ai`.
+They are packages because a second harness, `sunholo/harness_starter`, uses them too. **Plan:** add a provider at a time as
+needed. Claude models before 4.6 stay on `std/ai`, because the package needs newer ones. Models that `std/ai` handles well stay on `std/ai`.
 
 **The cost:** the AILANG runtime sees a provider package as ordinary network use, not AI use. So it can't apply
 AI budgets, cost counts, stubs or replay. That needs a way for a package to register as a `std/ai` provider,
@@ -288,7 +289,8 @@ change only when it can't, or when every harness would need the same workaround.
 | Markdown, wrapping, colours, message box | `sunholo/terminal_ui` 0.4.0 | Taken from `oma`; any terminal program can use them |
 | Tern's protocol | `sunholo/tern_surface` | Taken from `oma` |
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
-| A small harness to copy | `sunholo/harness_starter` | About 130 lines on three of these packages. It shows what is still missing: it has no sessions |
+| Claude's Messages API | `sunholo/anthropic_messages` | Same shape as the OpenAI one, so a harness can use both |
+| A small harness to copy | `sunholo/harness_starter` | About 140 lines on four of these packages. It shows what is still missing: it has no sessions |
 | Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |
 | Sessions | This package, for now | Extract when a second harness needs them |
 | Keys, paste | AILANG `std/terminal` | Only the runtime reads the terminal |
@@ -298,9 +300,9 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 2,200 lines of AILANG in 18 modules on four packages, plus a short start script. The screen is 641 of them. None of it
+- About 2,200 lines of AILANG in 18 modules on five packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
-- 127 end-to-end tests that run the real command, 33 of them in a real terminal, plus inline tests and proofs.
+- 141 end-to-end tests that run the real command, 33 of them in a real terminal, plus inline tests and proofs.
 
 Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
 
@@ -344,7 +346,7 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 | Streaming processes drop stderr and take no folder | Reported | `exec 2>&1` in the shell |
 | Event loops can't run on the strict VM | Design proposed: [#2946](https://github.com/sunholo-data/ailang/pull/2946) | Run without the flag |
 | `verify` can report a false counterexample (Z3 4.16.0 returns an invalid model) | Reported 23 December | State the promise another way |
-| No event for tool arguments as they stream | Marked as future work in `std/ai`; reported | Our OpenAI provider sees them; for other models, check the finished call |
+| No event for tool arguments as they stream | Marked as future work in `std/ai`; reported | Our own providers see them; for other models, check the finished call |
 | Tools don't work with OpenAI's light models | Reported 23 December | `sunholo/openai_responses` |
 | Finished replies leave out hidden reasoning tokens, which are billed | Reported 23 December | Take them from the streaming callback |
 | `openrouter:` is sent as part of the model name in step calls | Reported 23 December | The worker removes it |

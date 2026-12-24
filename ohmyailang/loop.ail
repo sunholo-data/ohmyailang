@@ -15,7 +15,7 @@ import ohmyailang/extensions (Extension, Host, reload, changes, findTool, withBu
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/report (endOfText, note, notes, started, finished, used)
-import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative)
+import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider)
 import ohmyailang/text (clip)
 import ohmyailang/tools (decodeAction, describe, effectsOf, change, run, schemas)
 
@@ -114,7 +114,7 @@ export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Exte
   Ok(r) => if r.objection != "" then again(s, exts, t, r) else {
     if r.content != "" then endOfText(s.json) else ()
     let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut, stops: 0, uncounted: t.uncounted }
-    let _ = match (r.calls, r.native) { (c :: _, _ :: _) => noteNative(s.session, c.id, r.native), _ => Ok(()) }
+    let _ = match (r.calls, r.native) { (c :: _, _ :: _) => noteNative(s.session, provider(s.model), c.id, r.native), _ => Ok(()) }
     let _ = noteUsage(s.session, r.tokensIn, r.cached, r.thinking, r.tokensOut)
     used(s.json, r.tokensIn, r.cached, r.thinking, r.tokensOut)
     match append(s.session, { message("assistant", r.content) | tool_calls: r.calls }) {

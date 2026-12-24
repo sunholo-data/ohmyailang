@@ -16,13 +16,16 @@ OMA = pathlib.Path(__file__).parent.parent / "bin" / "oma"
 
 
 def stub_env(stub):
-    return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1"}
+    return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1", "OMA_CLAUDE_URL": stub.url + "/v1"}
 
 
 @pytest.fixture
 def oma(tmp_path):
     work, home = tmp_path / "work", tmp_path / "home"
     work.mkdir(), home.mkdir(), (work / ".git").mkdir()
+    packages = pathlib.Path.home() / ".ailang/cache/registry"  # shared, or every test would download them again
+    packages.mkdir(parents=True, exist_ok=True), (home / ".ailang/cache").mkdir(parents=True)
+    (home / ".ailang/cache/registry").symlink_to(packages)
 
     class Run:
         dir, exe = work, OMA
@@ -30,7 +33,7 @@ def oma(tmp_path):
         def start(self, script, *args, **env):
             self.stub = Stub(script)
             env = {"PATH": os.environ["PATH"], "HOME": str(home), "OMA_MODEL": "ollama:stub",
-                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", **env}
+                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", "OMA_CLAUDE_URL": self.stub.url + "/v1", **env}
             return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         def __call__(self, script, *args, **env):
@@ -238,25 +241,67 @@ def test_openai_does_a_job_and_gets_its_reasoning_back(oma):
     assert "3 steps, 300 tokens in (180 cached), 18 out, 12 thinking" in oma.err
 
 
+CLAUDE = {"OMA_MODEL": "claude-haiku-5-5", "ANTHROPIC_API_KEY": "sk-test"}
+
+
+def test_claude_does_a_job_and_gets_its_reasoning_back(oma):
+    (oma.dir / "AGENTS.md").write_text("Use tabs.")
+    (oma.dir / "a").write_text("one\n")
+    assert oma([{"tools": [["read", {"path": "a"}], ["bash", {"command": "echo key=$ANTHROPIC_API_KEY"}]]},
+                {"tools": [["edit", {"path": "a", "old": "one", "new": "two"}]]}, {"say": "Done."}], "go", "--effort", "low", **CLAUDE) == 0, oma.err
+    assert (oma.dir / "a").read_text() == "two\n" and oma.out.strip() == "Done."
+    first, second, third = oma.stub.seen
+    assert "Use tabs." in first["system"][0]["text"] and first["output_config"] == {"effort": "low"} and [m["role"] for m in first["messages"]] == ["user"]
+    assert [t["name"] for t in first["tools"]][:2] == ["read", "write"] and first["tools"][0]["input_schema"]["type"] == "object"
+    assert [[b["type"] for b in m["content"]] for m in second["messages"]] == [["text"], ["thinking", "tool_use", "tool_use"], ["tool_result", "tool_result"]]
+    results = second["messages"][2]["content"]
+    assert "one" in results[0]["content"] and results[1]["content"].startswith("key=\n")
+    assert [b["signature"] for m in third["messages"] for b in m["content"] if b["type"] == "thinking"] == ["secret-0", "secret-1"]
+    assert "3 steps, 300 tokens in (180 cached), 18 out, 12 thinking" in oma.err
+
+
+@pytest.mark.parametrize("old", [False, True])
+def test_a_session_can_change_provider(oma, old):
+    (oma.dir / "a").write_text("one\n")
+    reading = {"tools": [["read", {"path": "a"}]]}
+    assert oma([reading, {"say": "ok"}], "go", **GPT) == 0, oma.err
+    if old:  # sessions used not to say whose step it was
+        path = oma.sessions()[0]
+        path.write_text(path.read_text().replace('"by":"openai",', ""))
+        assert '"native_for"' in path.read_text() and '"by"' not in path.read_text()
+    assert oma([reading, {"say": "ok"}], "--resume", "again", **CLAUDE, **{"OPENAI_API_KEY": "k"}) == 0, oma.err
+    sent = oma.stub.seen[1]["messages"]
+    assert [b["type"] for m in sent for b in m["content"]] == ["text", "tool_use", "tool_result", "text", "text", "thinking", "tool_use", "tool_result"]
+    assert oma([{"say": "ok"}], "--resume", "back", **GPT) == 0, oma.err
+    assert [i["type"] for i in oma.stub.seen[0]["input"]].count("reasoning") == 1 and "signature" not in json.dumps(oma.stub.seen[0])
+
+
+both = pytest.mark.parametrize("keys", [GPT, CLAUDE], ids=["openai", "claude"])
+
+
+@both
 @pytest.mark.parametrize("bad", [{"status": 503}, {"end": "failed", "error": {"code": "server_error", "message": "x"}}, {"end": "nothing"}])
-def test_openai_tries_again(oma, bad):
-    assert oma([bad, {"say": "ok"}], "go", **GPT) == 0, oma.err
+def test_a_direct_provider_tries_again(oma, bad, keys):
+    assert oma([bad, {"say": "ok"}], "go", **keys) == 0, oma.err
     assert "trying again" in oma.err and len(oma.stub.seen) == 2
 
 
+@both
 @pytest.mark.parametrize("bad", [{"status": 400}, {"status": 401}, {"end": "failed", "error": {"code": "invalid_prompt", "message": "no"}}])
-def test_openai_does_not_repeat_a_hopeless_request(oma, bad):
-    assert oma([bad, {"say": "ok"}], "go", **GPT) == 1
+def test_a_direct_provider_does_not_repeat_a_hopeless_request(oma, bad, keys):
+    assert oma([bad, {"say": "ok"}], "go", **keys) == 1
     assert len(oma.stub.seen) == 1
     assert "synthetic outage" in oma.err or "invalid_prompt: no" in oma.err
 
 
-def test_openai_cut_off_reply_is_not_success(oma):
-    assert oma([{"say": "half", "end": "incomplete"}], "go", **GPT) == 2
+@both
+def test_a_direct_provider_cut_off_reply_is_not_success(oma, keys):
+    assert oma([{"say": "half", "end": "incomplete"}], "go", **keys) == 2
 
 
-def test_the_openai_key_can_only_go_to_openai(oma):
-    assert oma([], "go", **{**GPT, "OMA_OPENAI_URL": "https://example.com/v1"}) == 1
+@both
+def test_a_key_can_only_go_to_its_provider(oma, keys):
+    assert oma([], "go", **{**keys, "OMA_OPENAI_URL": "https://example.com/v1", "OMA_CLAUDE_URL": "https://example.com/v1"}) == 1
     assert "not in allowlist" in oma.err or "not allowed" in oma.err, oma.err
 
 

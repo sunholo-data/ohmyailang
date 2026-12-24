@@ -11,6 +11,7 @@ license = "Apache-2.0"
 modules = ["ohmyailang/text"]
 
 [dependencies]
+"sunholo/anthropic_messages" = "0.1.0"
 "sunholo/compaction" = "0.1.0"
 "sunholo/openai_responses" = "0.1.0"
 "sunholo/tern_surface" = "0.1.0"

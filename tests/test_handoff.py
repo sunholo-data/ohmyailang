@@ -85,9 +85,9 @@ def test_a_summary_may_come_with_tool_calls(oma):
     paired(oma)
 
 
-@pytest.mark.parametrize("model", ["ollama:stub", "gpt-6-luna"])
+@pytest.mark.parametrize("model", ["ollama:stub", "gpt-6-luna", "claude-haiku-5-5"])
 def test_a_refusal_with_only_messages_left_is_recovered(oma, model):
-    assert oma([write(1), write(2), write(3), {"status": 400, "why": "prompt is too long, over the context window"}, {"say": "done"}], "-m", model, "go", OPENAI_API_KEY="k") == 0, oma.err
+    assert oma([write(1), write(2), write(3), {"status": 400, "why": "prompt is too long, over the context window"}, {"say": "done"}], "-m", model, "go", OPENAI_API_KEY="k", ANTHROPIC_API_KEY="k") == 0, oma.err
     last = json.dumps(oma.stub.seen[-1])
     assert "There was no room to write a summary" in last and "text1 text1" not in last
     assert "no room to write a summary first" in oma.err and "The recall tool" in last and '"name": "recall"' in last
@@ -95,6 +95,10 @@ def test_a_refusal_with_only_messages_left_is_recovered(oma, model):
         items = oma.stub.seen[-1]["input"]
         calls = [i["call_id"] for i in items if i["type"] == "function_call"]
         assert calls == [i["call_id"] for i in items if i["type"] == "function_call_output"]
+        assert "secret-0" not in last
+    elif model == "claude-haiku-5-5":
+        blocks = [b for m in oma.stub.seen[-1]["messages"] for b in m["content"]]
+        assert [b["id"] for b in blocks if b["type"] == "tool_use"] == [b["tool_use_id"] for b in blocks if b["type"] == "tool_result"]
         assert "secret-0" not in last
     else:
         paired(oma)

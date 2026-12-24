@@ -1,0 +1,53 @@
+module ohmyailang/worker_direct
+
+-- One model call to OpenAI or Claude through our own packages, in its own process, like worker.ail.
+-- It holds the API key and may reach only that provider's address (see model.ail).
+import std/crypto (sha256Hex)
+import std/env (getEnvOr)
+import std/io (println, flush)
+import std/json (Json, encode, jo, ja, kv, js, jint)
+import std/list (map)
+import std/result (Result, Ok, Err)
+import pkg/sunholo/anthropic_messages/client as Claude
+import pkg/sunholo/anthropic_messages/wire (Text as ClaudeText, ToolNamed as ClaudeNamed, ToolArguments as ClaudeArguments)
+import pkg/sunholo/openai_responses/client as OpenAI
+import pkg/sunholo/openai_responses/wire (Finished, Trouble, Text, ToolNamed, ToolArguments)
+import ohmyailang/session (Session, load, encodeCall, provider, stepsBy)
+import ohmyailang/tools (loadSchemas)
+import ohmyailang/worker (leave, failed)
+
+type Args = { session: string, reply: string, model: string, effort: string, tools: string, url: string }
+
+func pass(fields: [{ key: string, value: Json }]) -> () ! {IO} {
+  println(encode(jo(fields)))
+  flush()
+}
+
+pure func text(t: string) -> [{ key: string, value: Json }] = [kv("text", js(t))]
+
+-- `at` says which part of the reply it belongs to, so stream rules see each tool call by itself.
+pure func named(n: int, name: string) -> [{ key: string, value: Json }] = [kv("at", jint(n)), kv("tool", js(name))]
+
+pure func arguments(n: int, a: string) -> [{ key: string, value: Json }] = [kv("at", jint(n)), kv("arguments", js(a))]
+
+func ask(a: Args, s: Session) -> Result[Finished, Trouble] ! {IO, FS, Env, Stream, SharedMem} {
+  let native = stepsBy(provider(a.model), s)
+  let tools = loadSchemas(a.tools)
+  if provider(a.model) == "claude" then
+    Claude.ask({ url: a.url, key: getEnvOr("ANTHROPIC_API_KEY", "") }, { model: a.model, effort: a.effort, messages: s.messages, native: native, tools: tools },
+      \p. pass(match p { ClaudeText(t) => text(t), ClaudeNamed(n, name) => named(n, name), ClaudeArguments(n, x) => arguments(n, x) }))
+  else
+    OpenAI.ask({ url: a.url, key: getEnvOr("OPENAI_API_KEY", "") }, { model: a.model, effort: a.effort, cacheKey: sha256Hex(a.session), messages: s.messages, native: native, tools: tools },
+      \p. pass(match p { Text(t) => text(t), ToolNamed(n, name) => named(n, name), ToolArguments(n, x) => arguments(n, x) }))
+}
+
+export func main(a: Args) -> () ! {IO, FS, Env, Stream, SharedMem} = match load(a.session) {
+  Err(e) => leave(a.reply, failed("Session", e, false)),
+  Ok(s) => match ask(a, s) {
+    Err(t) => leave(a.reply, failed("ProviderError", t.why, t.retryable)),
+    Ok(r) => leave(a.reply, jo([
+      kv("content", js(r.content)), kv("tool_calls", ja(map(encodeCall, r.calls))), kv("finish", js(r.finish)), kv("native", ja(r.native)),
+      kv("in", jint(r.tokensIn)), kv("cached", jint(r.cached)), kv("thinking", jint(r.thinking)), kv("out", jint(r.tokensOut))
+    ]))
+  }
+}

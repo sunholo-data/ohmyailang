@@ -27,6 +27,27 @@ def responses(turn, i):
     return [f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events]
 
 
+def claude(turn, i):
+    """The same script as Claude's Messages API streams it."""
+    def block(n, start, *deltas):
+        return [{"type": "content_block_start", "index": n, "content_block": start}] + [{"type": "content_block_delta", "index": n, "delta": d} for d in deltas] + [{"type": "content_block_stop", "index": n}]
+
+    tools = turn.get("tools", [])
+    events = [{"type": "message_start", "message": {"usage": {"input_tokens": 1}}}]
+    events += block(0, {"type": "thinking", "thinking": "", "signature": ""}, {"type": "signature_delta", "signature": f"secret-{i}"})
+    if turn.get("say"):
+        events += block(1, {"type": "text", "text": ""}, *({"type": "text_delta", "text": p} for p in turn["say"].splitlines(True)))
+    for k, (n, a) in enumerate(tools):
+        events += block(k + 2, {"type": "tool_use", "id": f"toolu_{i}_{k}", "name": n, "input": {}}, *({"type": "input_json_delta", "partial_json": p} for p in json.dumps(a).replace("\\n", "\\n\0").split("\0")))
+    usage = {"input_tokens": turn.get("in", 100) - 60, "cache_read_input_tokens": 60, "output_tokens": 10, "output_tokens_details": {"thinking_tokens": 4}}
+    if turn.get("end") == "failed":
+        events.append({"type": "error", "error": {"type": "api_error" if turn["error"]["code"] == "server_error" else "invalid_request_error", "message": f"{turn['error']['code']}: {turn['error']['message']}"}})
+    elif turn.get("end") != "nothing":
+        stop = "max_tokens" if turn.get("end") == "incomplete" else "tool_use" if tools else "end_turn"
+        events += [{"type": "message_delta", "delta": {"stop_reason": stop}, "usage": usage}, {"type": "message_stop"}]
+    return [f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events]
+
+
 class Stub:
     def __init__(self, script):
         self.script, self.seen, self.sent, lock = script, [], 0, threading.Lock()
@@ -51,6 +72,9 @@ class Stub:
                     return self.answer(status, "application/json", json.dumps({"error": {"message": turn.get("why", "synthetic outage")}}).encode())
                 if self.path.endswith("/responses"):
                     return self.answer(200, "text/event-stream", responses(turn, i), turn.get("pace", 0))
+                if self.path == "/v1/messages":
+                    assert self.headers["x-api-key"]
+                    return self.answer(200, "text/event-stream", claude(turn, i), turn.get("pace", 0))
                 calls = [{"index": k, "id": f"call_{i}_{k}", "type": "function",
                           "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a)}}
                          for k, (n, a) in enumerate(turn.get("tools", []))]
