@@ -169,6 +169,10 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 `AGENTS.md`, or else `CLAUDE.md`, is read from the current folder up to the repository root. Sessions are
 saved in `~/.oma/sessions`. Commands don't see the model API keys in your environment.
 
+The first start downloads the three AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses` and
+`tern_surface`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+[`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
+
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 
 ## Work on it

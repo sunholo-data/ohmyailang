@@ -207,9 +207,9 @@ separate full-window page, so the terminal's own scrolling and copying work. Eac
 will do the fencing of files and commands, so `oma` has no sandbox of its own.
 
 What a run says first becomes a list of pieces (`pieces.ail`): a reply, a call, a result. Two modules draw them.
-`ui.ail` writes rows for any terminal, with `markdown.ail` and `brand.ail`. `tern.ail` describes the same pieces to
-[Tern](https://stencil.so/tern), which draws them with its own components, as it does for oh-my-pi. `markdown.ail` and `tsp.ail`
-(Tern's protocol) know nothing of `oma`, so another harness can use them as they are.
+`ui.ail` writes rows for any terminal, in the colours of `brand.ail`. `tern.ail` describes the same pieces to
+[Tern](https://stencil.so/tern), which draws them with its own components, as it does for oh-my-pi.
+Markdown and Tern's protocol come from packages, so any harness can use them.
 
 ## Compaction
 
@@ -255,14 +255,14 @@ Model companies change their APIs every few months. AILANG's `std/ai` still used
 refuses tools on GPT-5.6 Luna and GPT-6 Luna, so no AILANG agent could use them with tools. Waiting for a
 release is slow, so `oma` has its own OpenAI provider, written in AILANG:
 
-- `openai.ail` builds the request and reads the reply. It is pure, so it can be tested without a network.
-- `worker_openai.ail` does the network. It holds the key and may reach only `api.openai.com`.
+- `sunholo/openai_responses` builds the request, does the network and reads the reply.
+- `worker_openai.ail` calls it from a process of its own, which holds the key and may reach only `api.openai.com`.
 
-It took 179 lines and no change to AILANG. It also does two things `std/ai` can't: it sends the model's encrypted
+The first version took 179 lines and no change to AILANG. It also does two things `std/ai` can't: it sends the model's encrypted
 reasoning back between steps, and it can see tool arguments as they stream, which stream rules need.
 
-**Plan:** move it to a package once a second program wants it, then add a provider at a time as needed. Models
-that `std/ai` handles well stay on `std/ai`.
+It is a package since a second harness, `sunholo/harness_starter`, uses it too. **Plan:** add a provider at a time as
+needed. Models that `std/ai` handles well stay on `std/ai`.
 
 **The cost:** the AILANG runtime sees a provider package as ordinary network use, not AI use. So it can't apply
 AI budgets, cost counts, stubs or replay. That needs a way for a package to register as a `std/ai` provider,
@@ -279,9 +279,11 @@ change only when it can't, or when every harness would need the same workaround.
 | Piece | Where | Why |
 |---|---|---|
 | Loop, tools, sessions, prompts, screen layout | This package | Ordinary AILANG |
-| Markdown for terminals, Tern's protocol | This package (`markdown.ail`, `tsp.ail`) | Written to stand alone. The first candidates for packages of their own |
-| Transcript and input box | This package (`view.ail`) | `sunholo/terminal_ui` draws whole pages, and its wrapping drops indentation. Offer these parts to it once they settle |
-| Parts shared with Motoko and other harnesses | A later `harness-kit` package | Extract after two harnesses need the same thing |
+| Markdown, wrapping, colours, message box | `sunholo/terminal_ui` 0.4.0 | Taken from `oma`; any terminal program can use them |
+| Tern's protocol | `sunholo/tern_surface` | Taken from `oma` |
+| OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
+| A small harness to copy | `sunholo/harness_starter` | 111 lines on two of these packages. It shows what is still missing: it has no sessions or compaction |
+| Compaction, handoff, sessions | This package, for now | Tied to `oma`'s sessions and extensions. Extract when a second harness needs them |
 | Keys, paste | AILANG `std/terminal` | Only the runtime reads the terminal |
 | Cancelling a model call | AILANG `std/ai`, `std/stream` | Only the runtime holds the connection |
 | Keys, model and tools in one event loop | AILANG `std/stream` | Only the runtime can wait on all three |
@@ -289,7 +291,7 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 3,050 lines of AILANG in 22 modules, plus a short start script. The screen is 1,012 of them. None of it
+- About 2,500 lines of AILANG in 19 modules on three packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
 - 126 end-to-end tests that run the real command, 32 of them in a real terminal, plus inline tests and proofs.
 
@@ -328,7 +330,7 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 |---|---|---|
 | One unsupported key breaks all later input | Design proposed: [#2947](https://github.com/sunholo-data/ailang/pull/2947) | Open a new terminal session; only what was read with that key is lost |
 | A function kept in a program's state can make the type checker give up ("information-flow analysis limit exceeded") | Seen 23 December | Keep plain data instead |
-| A program can't read a terminal's answer to a question, such as whether it is Tern | Seen 24 December, not reported yet | The start script asks before `oma` starts, and Tern is told to send nothing back |
+| A program can't read a terminal's answer to a question, such as whether it is Tern | Reported: [#2983](https://github.com/sunholo-data/ailang/issues/2983) | The start script asks before `oma` starts, and Tern is told to send nothing back |
 | Model calls can't be cancelled | Planned: M-AI-CALL-CONTEXT (#231, #578); `ssePost` reported | Worker process |
 | The terminal can't join `selectEvents` | Reported | Poll every 30–50 ms |
 | A `selectEvents` handler can't carry state between events | Reported | Worker leaves its result in a file |
@@ -336,7 +338,7 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 | Event loops can't run on the strict VM | Design proposed: [#2946](https://github.com/sunholo-data/ailang/pull/2946) | Run without the flag |
 | `verify` can report a false counterexample (Z3 4.16.0 returns an invalid model) | Reported 23 December | State the promise another way |
 | No event for tool arguments as they stream | Marked as future work in `std/ai`; reported | Our OpenAI provider sees them; for other models, check the finished call |
-| Tools don't work with OpenAI's light models | Reported 23 December | Our own OpenAI provider |
+| Tools don't work with OpenAI's light models | Reported 23 December | `sunholo/openai_responses` |
 | Finished replies leave out hidden reasoning tokens, which are billed | Reported 23 December | Take them from the streaming callback |
 | `openrouter:` is sent as part of the model name in step calls | Reported 23 December | The worker removes it |
 | Launch time | [#2935](https://github.com/sunholo-data/ailang/issues/2935) | None |
