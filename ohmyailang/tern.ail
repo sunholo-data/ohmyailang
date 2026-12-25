@@ -28,6 +28,7 @@ export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBe
       node("run.s", "spinner", [kv("style", js("starburst"))], []), node("run.w", "shimmer", [], []), node("run.t", "elapsed", [], []),
       node("run.e", "text", [kv("spans", ja([span("Esc stops", "muted")]))], [])
     ]),
+    node("help", "ansi", [kv("hidden", jb(true)), kv("role", js("oma.run"))], []),
     node("next", "text", [kv("hidden", jb(true)), kv("chatPart", js("queue")), kv("role", js("oma.run"))], []),
     node("box", "col", [kv("composerPart", js("composer"))], [
       node("ed", "editor", [kv("placeholder", js("Ask for a change, or /help")), kv("prompt", ja([span("λ ", "accent")])), kv("maxLines", jint(10)), kv("markdown", jb(true))], []),
@@ -53,6 +54,7 @@ export pure func bottom(p: Page, b: Bottom) -> (Page, [Json]) {
     set("run", [kv("hidden", jb(b.began == 0))]),
     set("run.w", [kv("text", js(b.word))]),
     set("run.t", [kv("age", jint(0)), kv("title", js("Started at ${show(b.began)}"))]),
+    set("help", [kv("hidden", jb(b.helpers == [])), kv("text", js(join("\n", b.helpers)))]),
     set("next", [kv("hidden", jb(b.waiting == [])), kv("spans", ja([span("Next: ${join(" · ", b.waiting)}", "muted")]))]),
     set("bar.m", [kv("text", js(b.model))]),
     set("bar.c", [kv("value", jnum(intToFloat(b.tokens) / intToFloat(b.limit))), kv("thresholds", jo([kv("warn", jnum(0.6)), kv("bad", jnum(0.9))])), kv("label", js("${show(b.tokens * 100 / b.limit)}% full"))]),

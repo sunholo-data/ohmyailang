@@ -1,0 +1,106 @@
+module ohmyailang/helpers
+
+-- The `task` tool: hands parts of a job to helpers. Each is another `oma --json`, with its own session
+-- beside this one. sunholo/subagents has the tool and runs them; this says what a helper is here.
+import std/ai (ToolSchema)
+import std/clock (now)
+import std/fs (mkdirAllResult)
+import std/json (Json, decode, getString, getInt)
+import std/list (forEachE, map, filter, filterMap, foldl, last, length as listLength)
+import std/option (Option, Some, None, getOrElse)
+import std/result (Result, Ok, Err)
+import std/string (join, trim)
+import pkg/sunholo/subagents/pool (Ended, Job, runAll)
+import pkg/sunholo/subagents/task as Task (Outcome, Rules, Task, brief, parse, tool)
+import ohmyailang/model (Setup)
+import ohmyailang/models (Choice, Listed, named, pick)
+import ohmyailang/report (helperDid, helperUsed, note, started)
+import ohmyailang/session (load, noteHelpers)
+import ohmyailang/text (clip)
+
+pure func atOnce() -> int = 4
+
+-- A helper that gets lost ends by itself.
+pure func steps(most: int) -> int tests [(3, 3), (200, 50)] { if most < 50 then most else 50 }
+
+pure func rules(list: [Listed]) -> Rules = { most: 8, models: map(\m. m.name, list) }
+
+export func helperTools(s: Setup) -> [ToolSchema] ! {FS} = if s.helpers then [tool(rules(named(s.user)))] else []
+
+-- The model the call names, or the one called `helper` on the person's list, or this run's own.
+pure func modelFor(s: Setup, t: Task, list: [Listed]) -> Choice {
+  let said = if t.model != "" then t.model else "helper"
+  match (filter(\m. m.name == said, list), pick(said, list)) { (_ :: _, Ok(c)) => c, _ => { model: s.model, effort: s.effort } }
+}
+
+pure func job(s: Setup, t: Task, session: string, c: Choice) -> Job = {
+  name: t.name, command: "${s.home}/bin/oma",
+  arguments: ["--json", "--no-helpers", "--session", session, "-m", c.model] ++ (if c.effort == "" then [] else ["--effort", c.effort])
+    ++ ["--edit", s.edit, "--max-steps", show(steps(s.maxSteps)), "--context", show(s.context)] ++ (if s.extDir == "" then ["--no-extensions"] else []) ++ extensionFlags(s.extFiles) ++ ["--", brief(t)]
+}
+
+pure func extensionFlags(files: [string]) -> [string] = match files { [] => [], f :: rest => "-e" :: f :: extensionFlags(rest) }
+
+func heard(json: bool, name: string, line: string) -> () ! {IO} = match decode(line) {
+  Err(_) => (),
+  Ok(j) => match (getString(j, "tool"), getString(j, "note"), getInt(j, "in"), getInt(j, "done")) {
+    (Some(what), _, _, _) => helperDid(json, name, what),
+    (_, Some(n), _, _) => helperDid(json, name, n),
+    (_, _, Some(n), _) => helperUsed(json, name, n, count(j, "out") + count(j, "thinking")),
+    (_, _, _, Some(code)) => helperDid(json, name, if code == 0 then "done" else "failed"),
+    _ => ()
+  }
+}
+
+pure func count(j: Json, key: string) -> int = getOrElse(getInt(j, key), 0)
+
+pure func events(e: Ended) -> [Json] = filterMap(\l. match decode(l) { Ok(j) => Some(j), Err(_) => None }, e.lines)
+
+pure func sum(es: [Ended], key: string) -> int = foldl(\n e. foldl(\m j. m + count(j, key), n, events(e)), 0, es)
+
+-- Its last message. A helper that failed may have none, so what oma said about that comes too.
+func outcome(e: Ended, session: string) -> Outcome ! {FS} {
+  let answer = match load(session) { Ok(s) => getOrElse(last(map(\m. m.content, filter(\m. m.role == "assistant", s.messages))), ""), Err(_) => "" }
+  let why = if e.code == 0 then "" else getOrElse(last(filterMap(\j. getString(j, "note"), events(e))), "it ended with code ${show(e.code)}")
+  { name: e.name, failed: e.code != 0, answer: trim("${clip(answer, 20000)}\n${why}") }
+}
+
+func outcomes(es: [Ended], sessions: [string]) -> [Outcome] ! {FS} = match (es, sessions) {
+  (e :: more, s :: rest) => {
+    let o = outcome(e, s)
+    o :: outcomes(more, rest)
+  },
+  _ => []
+}
+
+pure func numbers(n: int, ts: [Task]) -> [int] = match ts { [] => [], _ :: rest => n :: numbers(n + 1, rest) }
+
+pure func jobs(s: Setup, ts: [Task], sessions: [string], list: [Listed]) -> [Job] = match (ts, sessions) {
+  (t :: more, p :: rest) => job(s, t, p, modelFor(s, t, list)) :: jobs(s, more, rest, list),
+  _ => []
+}
+
+export func help(s: Setup, arguments: string) -> string ! {IO, FS, Process, Stream, Clock} {
+  let list = named(s.user)
+  match parse(arguments, rules(list)) {
+    Err(e) => {
+      started(s.json, "task", "", "")
+      "error: ${e}"
+    },
+    Ok(ts) => {
+      started(s.json, "task ${join(", ", map(\t. t.name, ts))}", "AI, FS, Process", "")
+      let dir = "${s.session}.helpers"
+      let _ = mkdirAllResult(dir)
+      -- All of them are listed from the start, in the order given.
+      if s.json then forEachE(\t. helperDid(true, t.name, "waiting"), ts) else ()
+      let stamp = now()
+      -- Named here: helpers that start together would all pick the same name.
+      let sessions = map(\n. "${dir}/${show(stamp)}-${show(n)}.jsonl", numbers(1, ts))
+      let es = runAll(jobs(s, ts, sessions, list), atOnce(), "${dir}/inbox", \name line. heard(s.json, name, line))
+      let (tokensIn, cached, tokensOut) = (sum(es, "in"), sum(es, "cached"), sum(es, "out") + sum(es, "thinking"))
+      let _ = noteHelpers(s.session, listLength(es), tokensIn, cached, tokensOut)
+      if s.json then () else note(false, "${show(listLength(es))} helpers used ${show(tokensIn)} tokens in (${show(cached)} cached), ${show(tokensOut)} out")
+      Task.report(outcomes(es, sessions))
+    }
+  }
+}

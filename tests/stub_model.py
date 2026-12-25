@@ -2,6 +2,7 @@
 
 The script is a list with one entry per model turn:
   {"tools": [["read", {"path": "a"}], ...]}   tool calls; {"say": "text"} an answer without any
+  A function in place of the list gets each request and returns the reply, for when several come at once.
   "pace": 1 sends the reply in pieces, that many seconds apart, and counts them in stub.sent
   "in": 5000 is the input tokens it reports, 100 if left out
   "status": 503 fails that request, and "why" is the message; "delay": 5 waits first; "finish": "length" cuts the reply off
@@ -66,7 +67,7 @@ class Stub:
                     i = len(stub.seen)
                     stub.seen.append(body)
                     stub.keys.append(self.headers["x-api-key"])
-                turn = stub.script[i] if i < len(stub.script) else {"say": "(script over)"}
+                turn = stub.script(body) if callable(stub.script) else stub.script[i] if i < len(stub.script) else {"say": "(script over)"}
                 time.sleep(turn.get("delay", 0))
                 status = turn.get("status", 200)
                 if status != 200:

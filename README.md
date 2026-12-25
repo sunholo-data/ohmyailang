@@ -54,6 +54,15 @@ codes: 0 done, 1 failed, 2 stopped early.
 `--edit lines` edits by line number instead of exact text. It writes 16 to 19% less output, but didn't earn the
 default; see [what each tactic did](docs/TACTICS.md).
 
+## Helpers
+
+For a job with separate parts, the model can call `task` to hand them to helpers, up to four at a time. Each is another `oma`
+with its own conversation, in the same folder. Only their answers come back, so the main conversation stays small. Ask for
+them ("hand the folders out to helpers") or let the model decide. They cost more tokens in all.
+
+They use the same model, or the one a `model helper ...` line in `~/.oma/models` names. The model can also pick another name from
+your list for one of them. `--no-helpers` turns them off.
+
 ## The screen
 
 Finished text goes into your terminal's own history, so scrolling, searching and copying work as usual. The input
@@ -186,8 +195,8 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 `AGENTS.md`, or else `CLAUDE.md`, is read from the current folder up to the repository root. Sessions are
 saved in `~/.oma/sessions`. Commands don't see the model API keys in your environment.
 
-The first start downloads the five AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `compaction` and `tern_surface`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+The first start downloads the six AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
+`anthropic_messages`, `compaction`, `subagents` and `tern_surface`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.

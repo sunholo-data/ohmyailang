@@ -12,6 +12,7 @@ import pkg/sunholo/compaction/log (message, toolResult)
 import pkg/sunholo/compaction/room (Why, Full, Refused, goOn, recallTool, tooLong)
 import ohmyailang/compact as Compact (onlyNotes, recall)
 import ohmyailang/extensions (Extension, Host, reload, changes, findTool, withBuiltIns, call, refusal, rewrite)
+import ohmyailang/helpers (help, helperTools)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/report (endOfText, note, notes, started, finished, used)
@@ -35,7 +36,7 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
 
 func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} {
   let (trimmed, _) = room(s, exts, Full)
-  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(if trimmed then schemas(s.edit) ++ [recallTool()] else schemas(s.edit), exts)) {
+  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(schemas(s.edit) ++ helperTools(s) ++ (if trimmed then [recallTool()] else []), exts)) {
   Ok(r) => Ok(r),
   Err(f) => if tooLong(f.why) then {
     note(s.json, f.why)
@@ -55,12 +56,12 @@ func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[R
 
 export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles, dir: s.extDir, scratch: s.session }
 
-func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Process} = match findTool(exts, c.name) {
+func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Process, Stream, Clock} = match findTool(exts, c.name) {
   Some(t) => {
     started(s.json, "${c.name} ${clip(c.arguments, 200)}", join(", ", t.effects), "")
     match call(host(s), t, if trim(c.arguments) == "" then "{}" else c.arguments, 120000) { Ok(out) => clip(out, 60000), Err(e) => "error: ${clip(e, 4000)}" }
   },
-  None => if c.name == "recall" then {
+  None => if c.name == "task" && s.helpers then help(s, c.arguments) else if c.name == "recall" then {
     started(s.json, "recall ${clip(c.arguments, 200)}", "FS", "")
     recall(s.session, c.arguments)
   } else {
@@ -71,7 +72,7 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Proc
 }
 
 -- Extensions are read again after each call, so a new one is ready for the model's next step.
-func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extension], string] ! {IO, FS, Process} = match calls {
+func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extension], string] ! {IO, FS, Process, Stream, Clock} = match calls {
   [] => Ok(exts),
   c :: rest => {
     let no = refusal(host(s), exts, c.name, c.arguments)

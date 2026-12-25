@@ -32,7 +32,7 @@ if [ -n "$maybe" ] && [ "${TERN_TSP:-1}" != 0 ] && [ -z "$TMUX$STY$ZELLIJ" ] && 
   stty "$saved"
   case $answer in *'_tsp;r;'*) OMA_TERN=1 ;; esac
 fi
-[ -d "$HOME/.oma" ] || mkdir -m 700 "$HOME/.oma" || exit 1
+[ -d "$HOME/.oma" ] || mkdir -m 700 "$HOME/.oma" 2>/dev/null || [ -d "$HOME/.oma" ] || { echo "oma: could not create $HOME/.oma" >&2; exit 1; }
 # A key that isn't set can come from a command in ~/.oma/models: `key ANTHROPIC_API_KEY op read ...`. It is
 # run only when the model in use needs that key, and only this run of oma gets the value.
 if grep -q '^[[:space:]]*key[[:space:]]' "$HOME/.oma/models" 2>/dev/null; then

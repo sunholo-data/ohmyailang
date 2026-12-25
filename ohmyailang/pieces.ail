@@ -16,4 +16,4 @@ export type Piece =
 export type Facts = { model: string, place: string, version: string }
 
 -- The part below the conversation.
-export type Bottom = { text: string, at: int, model: string, tokens: int, limit: int, spent: string, place: string, began: int, word: string, waiting: [string] }
+export type Bottom = { text: string, at: int, model: string, tokens: int, limit: int, spent: string, place: string, began: int, word: string, helpers: [string], waiting: [string] }

@@ -199,7 +199,7 @@ result gets one saying the run stopped, because providers reject a conversation 
 | 7 | Interactive screen | Nothing now: reopening the terminal gets past the input fault ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | **Built.** Still to do: a person uses it for an hour |
 | 8a | Compaction 1: leave out old tool results, `recall`, `on_compact` | Nothing | **Built.** Still to do: compare on long jobs |
 | 8b | Compaction 2: a handoff summary when that is not enough | Nothing | **Built.** Early facts came through three handoffs in 3 of 3 live jobs. Still to do: jobs longer than a model's real context |
-| 8c | Helpers (subagents) | Nothing: probed on AILANG 1.6.3 | Designed below. Done when compared on jobs that split |
+| 8c | Helpers (subagents) | Nothing | **Built.** Still to do: compare on large jobs |
 | 8d | Rewind | Nothing known | Not designed yet |
 
 The screen came late: tactics can be compared without one. It draws like pi, in the normal terminal and not on a
@@ -221,7 +221,7 @@ main one: only its answer comes back.
 have finished, and returns each one's final answer, or why it failed.
 
 **A helper is another `oma --json` process.** The screen already starts and stops runs this way, so helpers need no new kind
-of agent. `helpers.ail` starts them, listens to all of them, and collects the answers.
+of agent. `sunholo/subagents` has the tool and runs them; `helpers.ail` says what a helper is here. `--no-helpers` leaves `task` out.
 
 | Question | Choice | Why |
 |---|---|---|
@@ -237,15 +237,24 @@ of agent. `helpers.ail` starts them, listens to all of them, and collects the an
 main agent. It also has kinds of agent (scout, reviewer), checked output formats and separate copies of the folder. Here the
 task text says what kind of helper is wanted. Add more only if a comparison shows the need.
 
-**Probed:**
+**Found while probing:**
 
 - Three helpers had their model calls open at the same time. Stopping the run ended every process within about a second.
 - Three started at the same moment took the same session file name, and their conversations were mixed. In a new home
-  folder, two of three failed, because each tried to create `~/.oma`. Both need fixing first.
+  folder, two of three failed, because each tried to create `~/.oma`. Both are fixed.
 
-**How it is judged:** jobs that split (the same change in many files, questions about separate parts) and jobs that don't, with
-and without `task`. It becomes the default if as many jobs pass and either the time falls by 25% or the main conversation
-stays under half the size, for at most 1.5 times the cost. Until then `--helpers` turns it on.
+**First comparison, 25 December:** six small modules in six folders, two bugs in each. All runs fixed all six modules.
+
+| | Main conversation at the end | Seconds | Output tokens |
+|---|---|---|---|
+| Luna, alone (4 runs) | 14,900 to 16,100 | 14 to 19 | 1,900 to 2,600 |
+| Luna, asked to use helpers (3 runs) | 2,900 to 3,900 | 17 to 36 | 4,100 to 6,900 |
+| Haiku, alone (4 runs) | 14,600 to 18,300 | 24 to 37 | 4,800 to 5,400 |
+| Haiku, asked to use helpers (3 runs) | 6,100 to 8,900 | 31 to 49 | 8,700 to 10,500 |
+
+So helpers keep the conversation small, and cost about twice the output. They were not faster on a job this small. Neither model
+used them without being asked, though both could. They are on, because they cost nothing until used. **Still to do:** compare on jobs
+too large for one conversation, where the smaller conversation should matter.
 
 ## Compaction
 
@@ -326,7 +335,8 @@ change only when it can't, or when every harness would need the same workaround.
 | Tern's protocol | `sunholo/tern_surface` | Taken from `oma` |
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
 | Claude's Messages API | `sunholo/anthropic_messages` | Same shape as the OpenAI one, so a harness can use both |
-| A small harness to copy | `sunholo/harness_starter` | About 140 lines on four of these packages. It shows what is still missing: it has no sessions |
+| A small harness to copy | `sunholo/harness_starter` | About 170 lines on five of these packages. It shows what is still missing: it has no sessions |
+| Helpers | `sunholo/subagents` | Made as a package from the start. A helper can be any program |
 | Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |
 | Sessions | This package, for now | Extract when a second harness needs them |
 | Keys, paste | AILANG `std/terminal` | Only the runtime reads the terminal |
@@ -336,9 +346,9 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 2,400 lines of AILANG in 19 modules on five packages, plus a short start script. The screen is 641 of them. None of it
+- About 2,600 lines of AILANG in 20 modules on six packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
-- 149 end-to-end tests that run the real command, 36 of them in a real terminal, plus inline tests and proofs.
+- 162 end-to-end tests that run the real command, 39 of them in a real terminal, plus inline tests and proofs.
 
 Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
 

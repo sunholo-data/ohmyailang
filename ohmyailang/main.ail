@@ -13,7 +13,7 @@ import std/result (Result, Ok, Err)
 import std/string (split, join, stringToInt, trim, endsWith, contains)
 import std/json (encode, jo, kv, js)
 import ohmyailang/brand (short)
-import ohmyailang/report (note, notes)
+import ohmyailang/report (done, note, notes)
 import ohmyailang/ui (run as openScreen)
 
 import ohmyailang/extensions (Extension, reload, changes, guide, commandOf, findCommand, commandList, call)
@@ -21,14 +21,14 @@ import pkg/sunholo/compaction/room (Wanted)
 import ohmyailang/loop (turns, host, room)
 import ohmyailang/model (Setup)
 import pkg/sunholo/compaction/log (message)
-import ohmyailang/session (append, create, folder, latest, load, noteModel, provider)
+import ohmyailang/session (append, create, createAt, folder, latest, load, noteModel, provider)
 import ohmyailang/models (Choice, available, lacking, level, pick, refusal, rows, shown, usual)
 
-export type Options = { list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--plain] [--json] [--resume] [PROMPT]"
+pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--plain] [--json] [--resume] [PROMPT]"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(o),
@@ -50,6 +50,7 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   },
   "-e" :: f :: rest => if endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
   "--no-extensions" :: rest => parseArgs(rest, { o | extensions: false }),
+  "--no-helpers" :: rest => parseArgs(rest, { o | helpers: false }),
   "--json" :: rest => parseArgs(rest, { o | json: true }),
   "--plain" :: rest => parseArgs(rest, { o | plain: true }),
   "--session" :: path :: rest => parseArgs(rest, { o | session: path }),
@@ -98,7 +99,8 @@ func choose(o: Options, home: string, cwd: string) -> Result[Choice, string] ! {
 
 func begin(o: Options, home: string, cwd: string, c: Choice) -> Result[(string, string), string] ! {FS, Clock} {
   let dir = folder(home, cwd)
-  if o.resume || o.session != "" then match resumed(o, home, cwd) {
+  let edit = if o.edit == "" then "text" else o.edit
+  if o.resume || (o.session != "" && fileExists(o.session)) then match resumed(o, home, cwd) {
     None => Err("there is no session to resume in ${cwd}"),
     Some(path) => match load(path) {
       Err(e) => Err(e),
@@ -107,11 +109,11 @@ func begin(o: Options, home: string, cwd: string, c: Choice) -> Result[(string, 
         Ok((path, s.edit))
       }
     }
-  } else match create(dir, now(), c.model, c.effort, if o.edit == "" then "text" else o.edit, cwd) {
+  } else match if o.session != "" then createAt(o.session, c.model, c.effort, edit, cwd) else create(dir, now(), c.model, c.effort, edit, cwd) {
     Err(e) => Err(e),
     Ok(path) => match append(path, message("system", system(cwd, extensionDir(o, home)))) {
       Err(e) => Err(e),
-      Ok(_) => Ok((path, if o.edit == "" then "text" else o.edit))
+      Ok(_) => Ok((path, edit))
     }
   }
 }
@@ -181,7 +183,7 @@ func tint() -> int ! {Env} {
 
 -- Flags a screen gives each run it starts.
 pure func passedOn(o: Options) -> [string] =
-  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ flatMap(\f. ["-e", f], o.files)
+  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.helpers then [] else ["--no-helpers"]) ++ flatMap(\f. ["-e", f], o.files)
 
 func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let home = getEnvOr("HOME", "")
@@ -210,9 +212,10 @@ func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, E
       1
     },
     Ok((path, edit)) => {
-      let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
+      let s = { user: home, helpers: o.helpers, home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
+        done(o.json, code)
         code
       } else if screen then openScreen({
         oma: "${s.home}/bin/oma", session: path, home: home, model: c, flags: passedOn(o), cwd: getEnvOr("OMA_CWD", ""), host: host(s), context: o.context,

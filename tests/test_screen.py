@@ -237,7 +237,7 @@ def test_commands_on_the_screen(oma, screen):
     s.type("/help").enter().wait("/review  Review some code.")
     other = oma.sessions()[0].parent / "9999999999999.jsonl"  # a newer session in the same folder
     other.write_text(oma.sessions()[0].read_text())
-    s.type("/review it").enter().wait("reviewed").rest()
+    s.type("/review it").enter().wait("reviewed").wait(lambda: " s · Esc stops" not in s.now()).rest()
     assert users(s.stub) == ["Review it closely"] and "Review it" not in other.read_text()
     assert s.all().count("extension c loaded") == 1
     other.unlink()
@@ -359,7 +359,7 @@ def tern(oma):
 def test_tern_is_found_over_ssh(oma):
     s = Tern(oma, [{"say": "hi"}], SSH_CONNECTION="10.0.0.1 1 10.0.0.2 22")  # ssh passes no TERM_PROGRAM on
     try:
-        assert kinds(s, "image")
+        s.wait(lambda: kinds(s, "image"))
     finally:
         s.kill()
 
@@ -377,7 +377,7 @@ def test_tern_draws_the_screen_itself(oma, tern):
     edit, bash = kinds(s, "tool")
     assert (edit["status"], edit["target"], edit["targetKind"], edit["badges"][0]["text"]) == ("done", "a.py", "path", "! {FS}")
     assert (bash["status"], bash["exit"], bash["targetKind"], bash["badges"][0]["text"]) == ("error", 3, "command", "! {Process}")
-    assert kinds(s, "diff")[0]["text"] == "- x = 1\n+ x = 2" and [a["text"][:4] for a in kinds(s, "ansi")] == ["1\n2\n"]
+    assert kinds(s, "diff")[0]["text"] == "- x = 1\n+ x = 2" and [a["text"][:4] for a in kinds(s, "ansi") if "role" not in a] == ["1\n2\n"]
     reply = [p for p in kinds(s, "md") if p.get("chatPart") != "prompt"]
     assert reply == [{"text": "# Done\n\n| a | b |\n|---|---|\n| 1 | \U0001f600 |\n", "stream": False}]
     t = s.tree()

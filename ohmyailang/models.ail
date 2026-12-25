@@ -76,6 +76,9 @@ pure func file(home: string) -> string = "${home}/.oma/models"
 
 func read(path: string) -> string ! {FS} = match readFileResult(path) { Ok(t) => t, Err(_) => "" }
 
+-- The list as it stands, for choosing a name from.
+export func named(home: string) -> [Listed] ! {FS} = listed(read(file(home)))
+
 -- The list, with what each model still needs.
 export func available(home: string) -> [Listed] ! {FS, Env} {
   let text = read(file(home))

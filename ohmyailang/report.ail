@@ -29,4 +29,11 @@ export func started(json: bool, what: string, effects: string, change: string) -
 
 export func finished(json: bool, result: string) -> () ! {IO} = if json then event(jo([kv("result", js(clip(result, 2000))), kv("lines", jint(listLength(split(result, "\n"))))])) else ()
 
+-- What a helper is doing, and what it has used.
+export func helperDid(json: bool, name: string, what: string) -> () ! {IO} = if json then event(jo([kv("helper", js(name)), kv("doing", js(clip(what, 200)))])) else eprintln("  ${printable(name)} > ${printable(what)}")
+
+export func helperUsed(json: bool, name: string, tokensIn: int, tokensOut: int) -> () ! {IO} = if json then event(jo([kv("helper", js(name)), kv("in", jint(tokensIn)), kv("out", jint(tokensOut))])) else ()
+
+export func done(json: bool, code: int) -> () ! {IO} = if json then event(jo([kv("done", jint(code))])) else ()
+
 export func used(json: bool, tokensIn: int, cached: int, thinking: int, tokensOut: int) -> () ! {IO} = if json then event(jo([kv("in", jint(tokensIn)), kv("cached", jint(cached)), kv("thinking", jint(thinking)), kv("out", jint(tokensOut))])) else ()

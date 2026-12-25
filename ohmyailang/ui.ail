@@ -9,7 +9,7 @@ import std/clock (now)
 import std/fs (readFileResult, appendFileResult, removeFileResult)
 import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, jo, kv, jint)
-import std/list (map, flatMap, filter, foldl, length as listLength, reverse, take, drop, nth, last)
+import std/list (any, map, flatMap, filter, foldl, length as listLength, reverse, take, drop, nth, last)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamSource, StreamEvent, SourceText, ProcessExited)
@@ -33,7 +33,7 @@ export type Launch = { oma: string, session: string, home: string, model: Choice
 
 type Run = { source: StreamSource, began: int }
 
-type Ui = { launch: Launch, session: string, model: Choice, columns: int, rows: int, above: int, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], waiting: [string], past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
+type Ui = { launch: Launch, session: string, model: Choice, columns: int, rows: int, above: int, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], waiting: [string], past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
 
 type Step = Again(Ui) | Leave(Ui)
 
@@ -47,11 +47,17 @@ pure func lastRows(n: int, xs: [string]) -> [string] = if listLength(xs) <= n th
 
 pure func firstRow(s: string, columns: int) -> string = match hardWrap(plain(join(" ", split(s, "\n"))), columns) { r :: _ => r, [] => "" }
 
+pure func helperLines(u: Ui) -> [string] = map(\h. "⬡ ${plain(h.name)}  ${plain(join(" ", split(h.doing, "\n")))}", u.helpers)
+
+-- A helper keeps its place in the list.
+pure func helping(u: Ui, name: string, doing: string) -> Ui =
+  if any(\h. h.name == name, u.helpers) then { u | helpers: map(\h. if h.name == name then { h | doing: doing } else h, u.helpers) } else { u | helpers: u.helpers ++ [{ name: name, doing: doing }] }
+
 func statusRows(u: Ui) -> [string] ! {Clock} = match u.run {
   None => [],
   Some(r) => {
     let at = now() - r.began
-    ["${pulse(u.launch.tint, at)} ${match word(r.began) { (doing, _) => glow(u.launch.tint, doing) }} ${dim("${show(at / 1000)} s · Esc stops")}"] ++ map(\m. dim("  next: ${firstRow(m, edge(u) - 8)}"), u.waiting)
+    ["${pulse(u.launch.tint, at)} ${match word(r.began) { (doing, _) => glow(u.launch.tint, doing) }} ${dim("${show(at / 1000)} s · Esc stops")}"] ++ map(\l. dim("  ${firstRow(l, edge(u) - 4)}"), helperLines(u)) ++ map(\m. dim("  next: ${firstRow(m, edge(u) - 8)}"), u.waiting)
   }
 }
 
@@ -124,7 +130,7 @@ func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
   Some(p) => {
     let (p2, ops) = pieces(p, new, facts(u), now())
     let (began, doing) = match u.run { Some(r) => (r.began, match word(r.began) { (w, _) => w }), None => (0, "") }
-    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, waiting: u.waiting })
+    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, helpers: helperLines(u), waiting: u.waiting })
     print(frame(surface(), u.above + 1, ops ++ more))
     flush()
     { u | page: Some(p3), above: u.above + 1 }
@@ -136,19 +142,23 @@ pure func facts(u: Ui) -> Facts = { model: shown(u.model), place: u.launch.place
 -- ---- What a run says ----
 
 pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = match state {
-  (u, out) => match (getString(j, "text"), getString(j, "tool"), getString(j, "result"), getString(j, "note")) {
+  (u, out) => match (getString(j, "helper"), getString(j, "doing")) {
+    (Some(name), Some(doing)) => (helping(u, name, doing), out),
+    (Some(_), None) => ({ u | tokensIn: u.tokensIn + getOrElse(getInt(j, "in"), 0), tokensOut: u.tokensOut + getOrElse(getInt(j, "out"), 0) }, out),
+    _ => match (getString(j, "text"), getString(j, "tool"), getString(j, "result"), getString(j, "note")) {
     (Some(t), _, _, _) => (u, out ++ [Words(t)]),
     (_, Some(what), _, _) => (u, out ++ [Call(what, getOrElse(getString(j, "effects"), ""), getOrElse(getString(j, "change"), ""))]),
-    (_, _, Some(r), _) => (u, out ++ [Result(r, getOrElse(getInt(j, "lines"), 0))]),
+    (_, _, Some(r), _) => ({ u | helpers: [] }, out ++ [Result(r, getOrElse(getInt(j, "lines"), 0))]),
     (_, _, _, Some(n)) => (u, out ++ [Note(n)]),
     _ => match (getInt(j, "in"), getInt(j, "exit")) {
       (Some(n), _) => {
         let wrote = getOrElse(getInt(j, "out"), 0)
         ({ u | full: if n == 0 then u.full else n + wrote, tokensIn: u.tokensIn + n, tokensOut: u.tokensOut + wrote + getOrElse(getInt(j, "thinking"), 0) }, out)
       },
-      (_, Some(code)) => ({ u | run: None }, out ++ [Ended(code == 1, match u.run { Some(r) => (match word(r.began) { (_, done) => done }), None => "" }, seconds)]),
+      (_, Some(code)) => ({ u | run: None, helpers: [] }, out ++ [Ended(code == 1, match u.run { Some(r) => (match word(r.began) { (_, done) => done }), None => "" }, seconds)]),
       _ => state
     }
+  }
   }
 }
 
@@ -241,7 +251,7 @@ func stopRun(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match u.run {
     let _ = cancelProcessSource(r.source)
     let _ = removeFileResult("${u.session}.inbox")
     let waiting = join("\n", u.waiting)
-    draw({ u2 | run: None, waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
+    draw({ u2 | run: None, helpers: [], waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
   }
 }
 
@@ -330,7 +340,7 @@ func history(path: string) -> [Piece] ! {FS} = match load(path) {
 
 export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let size = match info() { Ok(i) => getOrElse(i.size, { columns: 80, rows: 24 }), Err(_) => { columns: 80, rows: 24 } }
-  let u = { launch: launch, session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, waiting: [], past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
+  let u = { launch: launch, session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], waiting: [], past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
   let loaded = changes([], reload(launch.host, []))
   let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session)
   let end = sessions(draw(if launch.logo == "" then u else onTern(u), opening))

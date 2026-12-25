@@ -23,9 +23,10 @@ def stub_env(stub):
 def oma(tmp_path):
     work, home = tmp_path / "work", tmp_path / "home"
     work.mkdir(), home.mkdir(), (work / ".git").mkdir()
-    packages = pathlib.Path.home() / ".ailang/cache/registry"  # shared, or every test would download them again
-    packages.mkdir(parents=True, exist_ok=True), (home / ".ailang/cache").mkdir(parents=True)
-    (home / ".ailang/cache/registry").symlink_to(packages)
+    for cache in (".ailang/cache/registry", ".cache/ailang/compile"):  # shared, or every test would download and compile everything again
+        real = pathlib.Path.home() / cache
+        real.mkdir(parents=True, exist_ok=True), (home / cache).parent.mkdir(parents=True)
+        (home / cache).symlink_to(real)
 
     class Run:
         dir, exe = work, OMA
@@ -76,7 +77,7 @@ def test_system_prompt_has_project_instructions(oma):
     first = oma.stub.seen[0]["messages"]
     assert first[0]["role"] == "system" and "Always use tabs." in first[0]["content"]
     assert first[1]["content"] == "hi"
-    assert {t["function"]["name"] for t in oma.stub.seen[0]["tools"]} == {"read", "write", "edit", "bash", "grep", "glob"}
+    assert {t["function"]["name"] for t in oma.stub.seen[0]["tools"]} == {"read", "write", "edit", "bash", "grep", "glob", "task"}
 
 
 def test_bad_calls_get_an_answer_the_model_can_use(oma):
