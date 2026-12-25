@@ -154,7 +154,7 @@ def test_runs_through_a_link(oma, tmp_path):
 
 def test_help_and_needs_a_model(oma):
     assert oma([], "--help") == 1 and "usage" in oma.err
-    assert oma([], "go", OMA_MODEL="") == 1 and "choose a model" in oma.err
+    assert oma([], "go", OMA_MODEL="") == 1 and "no model can run yet" in oma.err
     assert not oma.stub.seen
 
 
@@ -269,10 +269,10 @@ def test_a_session_can_change_provider(oma, old):
         path = oma.sessions()[0]
         path.write_text(path.read_text().replace('"by":"openai",', ""))
         assert '"native_for"' in path.read_text() and '"by"' not in path.read_text()
-    assert oma([reading, {"say": "ok"}], "--resume", "again", **CLAUDE, **{"OPENAI_API_KEY": "k"}) == 0, oma.err
+    assert oma([reading, {"say": "ok"}], "--resume", "-m", "claude-haiku-5-5", "again", ANTHROPIC_API_KEY="k") == 0, oma.err
     sent = oma.stub.seen[1]["messages"]
     assert [b["type"] for m in sent for b in m["content"]] == ["text", "tool_use", "tool_result", "text", "text", "thinking", "tool_use", "tool_result"]
-    assert oma([{"say": "ok"}], "--resume", "back", **GPT) == 0, oma.err
+    assert oma([{"say": "ok"}], "--resume", "-m", "gpt-6-luna", "back", OPENAI_API_KEY="k") == 0, oma.err
     assert [i["type"] for i in oma.stub.seen[0]["input"]].count("reasoning") == 1 and "signature" not in json.dumps(oma.stub.seen[0])
 
 

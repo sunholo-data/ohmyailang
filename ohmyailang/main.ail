@@ -5,9 +5,9 @@ module ohmyailang/main
 import std/clock (now)
 import std/env (getArgs, getEnvOr)
 import std/fs (readFileResult, fileExists)
-import std/io (eprint, eprintln, readLineOpt, exit)
+import std/io (print, println, eprint, eprintln, readLineOpt, exit)
 import std/list (reverse, drop, filter, flatMap)
-import std/option (Some, None)
+import std/option (Option, Some, None)
 import std/terminal (info)
 import std/result (Result, Ok, Err)
 import std/string (split, join, stringToInt, trim, endsWith, contains)
@@ -21,19 +21,24 @@ import pkg/sunholo/compaction/room (Wanted)
 import ohmyailang/loop (turns, host, room)
 import ohmyailang/model (Setup)
 import pkg/sunholo/compaction/log (message)
-import ohmyailang/session (append, create, folder, latest, load, provider)
+import ohmyailang/session (append, create, folder, latest, load, noteModel, provider)
+import ohmyailang/models (Choice, available, lacking, level, pick, refusal, rows, shown, usual)
 
-export type Options = { model: string, effort: string, edit: string, maxSteps: int, resume: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { model: "", effort: "", edit: "", maxSteps: 200, resume: false, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--plain] [--json] [--resume] [PROMPT]"
+pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--plain] [--json] [--resume] [PROMPT]"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(o),
   "--help" :: _ => Err(usage()),
+  "--models" :: rest => parseArgs(rest, { o | list: true }),
   "-m" :: m :: rest => parseArgs(rest, { o | model: m }),
-  "--effort" :: e :: rest => parseArgs(rest, { o | effort: e }),
+  "--effort" :: e :: rest => match level(e) {
+    Ok(_) => parseArgs(rest, { o | effort: e }),
+    Err(why) => Err(why)
+  },
   "--edit" :: e :: rest => if e == "text" || e == "lines" then parseArgs(rest, { o | edit: e }) else Err("--edit is text or lines"),
   "--max-steps" :: n :: rest => match stringToInt(n) {
     Some(k) if k > 0 => parseArgs(rest, { o | maxSteps: k }),
@@ -70,20 +75,43 @@ func system(cwd: string, extDir: string) -> string ! {FS} = "You are Oh My AILAN
 
 pure func extensionDir(o: Options, home: string) -> string = if o.extensions then "${home}/.oma/extensions" else ""
 
-func begin(o: Options, home: string, cwd: string) -> Result[(string, string, string), string] ! {FS, Clock} {
+func resumed(o: Options, home: string, cwd: string) -> Option[string] ! {FS} =
+  if o.session != "" then Some(o.session) else if o.resume then latest(folder(home, cwd), cwd) else None
+
+-- Which model: the one asked for, or the one the session used, or OMA_MODEL, or the last choice.
+func choose(o: Options, home: string, cwd: string) -> Result[Choice, string] ! {FS, Env} {
+  let env = getEnvOr("OMA_MODEL", "")
+  let old = match resumed(o, home, cwd) {
+    Some(path) => match load(path) { Ok(s) => if s.model == "" then None else Some({ model: s.model, effort: s.effort }), Err(_) => None },
+    None => None
+  }
+  let found = match (o.model, old) {
+    ("", Some(c)) => Ok(c),
+    ("", None) => if env == "" then usual(home) else pick(env, available(home)),
+    (m, _) => pick(m, available(home))
+  }
+  match (found, level(o.effort)) {
+    (Ok(c), Ok(e)) => Ok(if o.effort == "" then c else { c | effort: e }),
+    _ => found
+  }
+}
+
+func begin(o: Options, home: string, cwd: string, c: Choice) -> Result[(string, string), string] ! {FS, Clock} {
   let dir = folder(home, cwd)
-  if o.resume || o.session != "" then match if o.session != "" then Some(o.session) else latest(dir, cwd) {
+  if o.resume || o.session != "" then match resumed(o, home, cwd) {
     None => Err("there is no session to resume in ${cwd}"),
     Some(path) => match load(path) {
       Err(e) => Err(e),
-      Ok(s) => if o.edit != "" && o.edit != s.edit then Err("this session edits by ${s.edit}; start a new one to change that") else Ok((path, if o.model == "" then s.model else o.model, s.edit))
+      Ok(s) => if o.edit != "" && o.edit != s.edit then Err("this session edits by ${s.edit}; start a new one to change that") else {
+        let _ = if s.model == c.model && s.effort == c.effort then Ok(()) else noteModel(path, c.model, c.effort)
+        Ok((path, s.edit))
+      }
     }
-  } else if o.model == "" then Err("choose a model with -m or OMA_MODEL")
-  else match create(dir, now(), o.model, if o.edit == "" then "text" else o.edit, cwd) {
+  } else match create(dir, now(), c.model, c.effort, if o.edit == "" then "text" else o.edit, cwd) {
     Err(e) => Err(e),
     Ok(path) => match append(path, message("system", system(cwd, extensionDir(o, home)))) {
       Err(e) => Err(e),
-      Ok(_) => Ok((path, o.model, if o.edit == "" then "text" else o.edit))
+      Ok(_) => Ok((path, if o.edit == "" then "text" else o.edit))
     }
   }
 }
@@ -153,25 +181,44 @@ func tint() -> int ! {Env} {
 
 -- Flags a screen gives each run it starts.
 pure func passedOn(o: Options) -> [string] =
-  (if o.effort == "" then [] else ["--effort", o.effort]) ++ ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ flatMap(\f. ["-e", f], o.files)
+  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ flatMap(\f. ["-e", f], o.files)
 
 func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let home = getEnvOr("HOME", "")
-  match begin(o, home, getEnvOr("OMA_CWD", "")) {
+  match choose(o, home, getEnvOr("OMA_CWD", "")) {
     Err(e) => {
       note(o.json, e)
       1
     },
-    Ok((path, model, edit)) => {
-      let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: o.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
+    Ok(c) => {
+      -- The screen opens all the same, so that another model can be chosen there.
+      let screen = trim(o.prompt) == "" && hasScreen() && not o.plain && not o.json
+      let why = if screen then "" else refusal(home, c.model)
+      if why == "" then open(o, home, c, screen) else {
+        note(o.json, why)
+        1
+      }
+    }
+  }
+}
+
+func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, Env, Process, Stream, Clock} {
+  let model = c.model
+  match begin(o, home, getEnvOr("OMA_CWD", ""), c) {
+    Err(e) => {
+      note(o.json, e)
+      1
+    },
+    Ok((path, edit)) => {
+      let s = { home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         code
-      } else if hasScreen() && not o.plain && not o.json then openScreen({
-        oma: "${s.home}/bin/oma", session: path, model: model, flags: passedOn(o), cwd: getEnvOr("OMA_CWD", ""), host: host(s), context: o.context,
+      } else if screen then openScreen({
+        oma: "${s.home}/bin/oma", session: path, home: home, model: c, flags: passedOn(o), cwd: getEnvOr("OMA_CWD", ""), host: host(s), context: o.context,
         place: short(getEnvOr("OMA_CWD", ""), home), version: getEnvOr("OMA_AILANG_VERSION", "AILANG"), tint: tint(), logo: if getEnvOr("OMA_TERN", "") == "1" then "${s.home}/assets/logo.png.b64" else ""
       }) else {
-        eprintln("oma: chatting with ${model}. /help lists commands, Ctrl-D ends, --resume goes on later.")
+        eprintln("oma: chatting with ${shown(c)}. /help lists commands, Ctrl-D ends, --resume goes on later.")
         let exts = reload(host(s), [])
         notes(false, changes([], exts))
         chat(s, exts)
@@ -180,10 +227,22 @@ func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   }
 }
 
-export func main() -> () ! {IO, FS, Env, Process, Stream, Clock} = match parseArgs(getArgs(), { defaults() | model: getEnvOr("OMA_MODEL", "") }) {
+-- For bin/oma: the name of the key this run needs and doesn't have.
+export func needs() -> () ! {IO, FS, Env} = match parseArgs(getArgs(), defaults()) {
+  Err(_) => (),
+  Ok(o) => match choose(o, getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) { Ok(c) => print(lacking(c.model)), Err(_) => () }
+}
+
+func listModels(home: string, cwd: string) -> int ! {IO, FS, Env} {
+  let now = match choose(defaults(), home, cwd) { Ok(c) => c.model, Err(_) => "" }
+  println(join("\n", rows(available(home), now)))
+  0
+}
+
+export func main() -> () ! {IO, FS, Env, Process, Stream, Clock} = match parseArgs(getArgs(), defaults()) {
   Err(e) => {
     eprintln("oma: ${e}")
     exit(1)
   },
-  Ok(o) => exit(start(o))
+  Ok(o) => exit(if o.list then listModels(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) else start(o))
 }

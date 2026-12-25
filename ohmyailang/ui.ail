@@ -17,7 +17,8 @@ import std/string (split, join, length, substring, trim, startsWith)
 import std/terminal (withTerminal, readEvent, info, TerminalSession, TerminalEvent, Key, Resize, EndOfInput, Interrupted, Idle, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Home, End, Delete)
 import ohmyailang/extensions (Host, reload, changes, commandList)
 import pkg/sunholo/compaction/log (message)
-import ohmyailang/session (load, create, append)
+import ohmyailang/session (load, create, append, noteModel)
+import ohmyailang/models (Choice, available, level, pick, remember, rows as modelRows, shown)
 import ohmyailang/brand (orange, gold, red, rule, pulse, glow, word, called, footer, welcome, theme)
 import pkg/sunholo/terminal_ui/markdown (Held, start as plainStart, line, end, unfinished)
 import pkg/sunholo/terminal_ui/rows (wrap, hardWrap, plain, paint, dim, firstRows, bare)
@@ -28,11 +29,11 @@ import pkg/sunholo/tern_surface/surface (open, close, style, frame, picture)
 import ohmyailang/view (changeRows, short)
 
 -- How to start a run. `flags` are the person's own flags, passed on to it.
-export type Launch = { oma: string, session: string, model: string, flags: [string], cwd: string, host: Host, context: int, place: string, version: string, tint: int, logo: string }
+export type Launch = { oma: string, session: string, home: string, model: Choice, flags: [string], cwd: string, host: Host, context: int, place: string, version: string, tint: int, logo: string }
 
 type Run = { source: StreamSource, began: int }
 
-type Ui = { launch: Launch, session: string, model: string, columns: int, rows: int, above: int, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], waiting: [string], past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
+type Ui = { launch: Launch, session: string, model: Choice, columns: int, rows: int, above: int, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], waiting: [string], past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
 
 type Step = Again(Ui) | Leave(Ui)
 
@@ -65,7 +66,7 @@ func drawRows(u0: Ui, new: [Piece]) -> Ui ! {IO, Clock} {
   let b = box(u.input, "λ ", edge(u), if u.rows > 14 then 6 else 2)
   let line = rule(u.launch.tint, edge(u))
   let head = partial ++ statusRows(u) ++ [line]
-  let all = head ++ prompt(b.rows) ++ [line, footer(edge(u), firstRow(u.model, 60), u.full, u.launch.context, spent(u), plain(u.launch.place))]
+  let all = head ++ prompt(b.rows) ++ [line, footer(edge(u), firstRow(shown(u.model), 60), u.full, u.launch.context, spent(u), plain(u.launch.place))]
   let ink = \s. if u.launch.tint == 0 then bare(s) else s
   let row = listLength(head) + b.row
   let up = listLength(all) - 1 - row
@@ -112,7 +113,7 @@ pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [st
     Hint(ls) => also(state, map(\l. dim(firstRow(l, edge(u))), ls)),
     Ended(true, _, _) => also(state, [red("This run failed."), ""]),
     Ended(_, done, seconds) => also(state, if seconds < 3 then [""] else ["", dim("⬡ ${done} in ${show(seconds)} s"), ""]),
-    Welcome => also(state, welcome(u.launch.tint, edge(u), u.rows, plain(u.model), plain(u.launch.place), u.launch.version))
+    Welcome => also(state, welcome(u.launch.tint, edge(u), u.rows, plain(shown(u.model)), plain(u.launch.place), u.launch.version))
   }
 }
 
@@ -123,14 +124,14 @@ func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
   Some(p) => {
     let (p2, ops) = pieces(p, new, facts(u), now())
     let (began, doing) = match u.run { Some(r) => (r.began, match word(r.began) { (w, _) => w }), None => (0, "") }
-    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: u.model, tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, waiting: u.waiting })
+    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, waiting: u.waiting })
     print(frame(surface(), u.above + 1, ops ++ more))
     flush()
     { u | page: Some(p3), above: u.above + 1 }
   }
 }
 
-pure func facts(u: Ui) -> Facts = { model: u.model, place: u.launch.place, version: u.launch.version }
+pure func facts(u: Ui) -> Facts = { model: shown(u.model), place: u.launch.place, version: u.launch.version }
 
 -- ---- What a run says ----
 
@@ -180,7 +181,7 @@ func listen(u: Ui, r: Run) -> (Ui, [Piece]) ! {FS, Stream, Clock} {
 -- ---- Messages and commands ----
 
 func ask(u: Ui, message: string) -> Ui ! {IO, Process, Stream, Clock} {
-  let args = ["--json", "--session", u.session, "-m", u.model] ++ u.launch.flags ++ ["--", message]
+  let args = ["--json", "--session", u.session, "-m", u.model.model] ++ (if u.model.effort == "" then [] else ["--effort", u.model.effort]) ++ u.launch.flags ++ ["--", message]
   let u2 = draw(u, [Said(message)])
   draw({ u2 | run: Some({ source: asyncExecProcessLines(u.launch.oma, args, "run", 1), began: now() }) }, [])
 }
@@ -188,20 +189,40 @@ func ask(u: Ui, message: string) -> Ui ! {IO, Process, Stream, Clock} {
 -- A new session beside this one, with the same settings and system prompt.
 func another(u: Ui) -> Result[string, string] ! {FS, Clock} = match load(u.session) {
   Err(e) => Err(e),
-  Ok(old) => match create(join("/", reverse(drop(1, reverse(split(u.session, "/"))))), now(), u.model, old.edit, u.launch.cwd) {
+  Ok(old) => match create(join("/", reverse(drop(1, reverse(split(u.session, "/"))))), now(), u.model.model, u.model.effort, old.edit, u.launch.cwd) {
     Err(e) => Err(e),
     Ok(path) => match append(path, message("system", join("\n\n", map(\m. m.content, filter(\m. m.role == "system", old.messages))))) { Ok(_) => Ok(path), Err(e) => Err(e) }
   }
 }
 
-func submit(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} {
+-- From the next message on, here and in new sessions. What is already waiting goes to it too.
+func use(u: Ui, c: Choice) -> Ui ! {IO, FS, Env, Clock} {
+  let _ = noteModel(u.session, c.model, c.effort)
+  let _ = remember(u.launch.home, c)
+  let missing = match filter(\m. m.model == c.model, available(u.launch.home)) { m :: _ => m.missing, [] => "" }
+  draw({ u | model: c }, [Hint(["The next message goes to ${plain(shown(c))}.${if missing == "" then "" else " It needs ${missing}, which is not set."}", ""])])
+}
+
+func withEffort(u: Ui, c: Choice, said: string) -> Ui ! {IO, FS, Env, Clock} = match level(said) {
+  Ok(e) => use(u, { c | effort: e }),
+  Err(why) => draw(u, [Hint([why, ""])])
+}
+
+func submit(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} {
   let words = trim(u.input.text)
   let clear = { u | input: { text: "", at: 0 }, past: words :: u.past, back: 0 }
   match split(words, " ") {
     "" :: _ => u,
     "/quit" :: _ => { clear | quit: true },
-    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model NAME   Use another model.", "/new          Start a new session.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
-    "/model" :: name :: [] => draw({ clear | model: name }, [Hint(["The next message goes to ${plain(name)}.", ""])]),
+    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model        List the models; /model NAME uses that one.", "/effort LEVEL How hard the model thinks: low, medium, high.", "/new          Start a new session.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
+    "/model" :: [] => draw(clear, [Hint(map(plain, modelRows(available(u.launch.home), u.model.model)) ++ ["/model NAME or its number uses that one. ~/.oma/models adds your own.", ""])]),
+    "/model" :: name :: rest => match (pick(name, available(u.launch.home)), rest) {
+      (Err(e), _) => draw(clear, [Hint([plain(e), ""])]),
+      (Ok(c), []) => use(clear, c),
+      (Ok(c), e :: _) => withEffort(clear, c, e)
+    },
+    "/effort" :: e :: [] => withEffort(clear, u.model, e),
+    "/effort" :: _ => draw(clear, [Hint(["Now: ${if u.model.effort == "" then "the model's default" else plain(u.model.effort)}. /effort low, medium, high or default changes it.", ""])]),
     "/new" :: _ => if busy(u) then draw(u, [Hint(["Stop this run first, with Esc."])]) else {
       match another(u) {
         Ok(path) => draw({ clear | session: path, tokensIn: 0, tokensOut: 0, full: 0 }, [Hint(["A new session.", ""])]),
@@ -235,7 +256,7 @@ pure func recall(u: Ui, by: int) -> Ui {
   }
 }
 
-func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Process, Stream, Clock} =
+func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Env, Process, Stream, Clock} =
   if u.input.at > 0 && substring(u.input.text, u.input.at - 1, u.input.at) == "\\" then keys(s, { u | input: insert(erase(u.input), "\n") })
   else match readEvent(s, 5) {
     -- Text straight after Enter was pasted, not typed, so the message goes on.
@@ -245,7 +266,7 @@ func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Process, Stream, Clock}
     _ => Again(submit(u))
   }
 
-func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Process, Stream, Clock} = match e {
+func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, Process, Stream, Clock} = match e {
   Key(Text(t)) => keys(s, { u | input: insert(u.input, t) }),
   Key(Enter) => enter(s, u),
   Key(Backspace) => keys(s, { u | input: erase(u.input) }),
@@ -264,13 +285,13 @@ func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Proce
 }
 
 -- Take every key that is waiting before drawing once.
-func keys(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Process, Stream, Clock} = match readEvent(s, 0) {
+func keys(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Env, Process, Stream, Clock} = match readEvent(s, 0) {
   Ok(Idle) => Again(u),
   Ok(e) => press(s, u, e),
   Err(_) => Leave(u)
 }
 
-func loop(s: TerminalSession, u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = if u.quit then u else match u.run {
+func loop(s: TerminalSession, u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = if u.quit then u else match u.run {
   Some(r) => {
     let (heard, out) = listen(u, r)
     next(s, u, keys(s, heard), out)
@@ -284,14 +305,14 @@ func loop(s: TerminalSession, u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = 
   }
 }
 
-func next(s: TerminalSession, before: Ui, step: Step, out: [Piece]) -> Ui ! {IO, FS, Process, Stream, Clock} = match step {
+func next(s: TerminalSession, before: Ui, step: Step, out: [Piece]) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = match step {
   Leave(u) => draw(u, out),
   Again(u) => loop(s, draw(u, out))
 }
 
 -- AILANG can't get past a key it doesn't know, such as Ctrl-A, within one terminal session
 -- (sunholo-data/ailang#2947). Opening another one drops that key and goes on.
-func sessions(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. loop(s, u)) {
+func sessions(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. loop(s, u)) {
   Ok(u2) => if u2.quit then u2 else sessions(u2),
   Err(e) => {
     print("\r\noma: ${show(e)}\r\n")
@@ -307,7 +328,7 @@ func history(path: string) -> [Piece] ! {FS} = match load(path) {
   }
 }
 
-export func run(launch: Launch) -> int ! {IO, FS, Process, Stream, Clock} {
+export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let size = match info() { Ok(i) => getOrElse(i.size, { columns: 80, rows: 24 }), Err(_) => { columns: 80, rows: 24 } }
   let u = { launch: launch, session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, waiting: [], past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
   let loaded = changes([], reload(launch.host, []))

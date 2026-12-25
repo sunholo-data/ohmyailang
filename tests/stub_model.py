@@ -50,7 +50,7 @@ def claude(turn, i):
 
 class Stub:
     def __init__(self, script):
-        self.script, self.seen, self.sent, lock = script, [], 0, threading.Lock()
+        self.script, self.seen, self.keys, self.sent, lock = script, [], [], 0, threading.Lock()
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -65,6 +65,7 @@ class Stub:
                 with lock:
                     i = len(stub.seen)
                     stub.seen.append(body)
+                    stub.keys.append(self.headers["x-api-key"])
                 turn = stub.script[i] if i < len(stub.script) else {"say": "(script over)"}
                 time.sleep(turn.get("delay", 0))
                 status = turn.get("status", 200)

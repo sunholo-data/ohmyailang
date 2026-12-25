@@ -14,24 +14,41 @@ place to compare harness tactics, each with a switch. The command is `oma`.
 [design](design_docs/planned/m-ohmyailang.md) for what is next.
 
 ```sh
-export OMA_MODEL=...            # any model name AILANG knows; there is no default
 bin/oma                         # opens the screen
+bin/oma -m haiku                # with another model; oma --models lists them
 bin/oma "fix the failing test"  # one job
 bin/oma --resume "now add one for the empty case"
 ```
 
 To have `oma` in every folder: `ln -s "$PWD/bin/oma" ~/.local/bin/oma`, or any other folder on your `PATH`.
 
-Set the key for the provider you use:
+## Models
 
-| Model name | Key |
-|---|---|
-| `gpt-6-luna` | `OPENAI_API_KEY` |
-| `claude-haiku-5-5` | `ANTHROPIC_API_KEY` |
-| `openrouter:nvidia/nemotron-3.5-lightning:free` | `OPENROUTER_API_KEY` |
+| Name | Model | Key |
+|---|---|---|
+| `luna` | `gpt-6-luna` | `OPENAI_API_KEY` |
+| `haiku` | `claude-haiku-5-5` | `ANTHROPIC_API_KEY` |
+| `nemotron` | `openrouter:nvidia/nemotron-3.5-lightning:free` | `OPENROUTER_API_KEY` |
 
-`-m MODEL` overrides `OMA_MODEL`, `--effort LEVEL` sets the reasoning effort, and `--max-steps N` limits
-model calls (200 if left out). The answer goes to stdout; tool calls and token counts go to stderr. Exit
+On the screen, `/model` lists them, `/model haiku` or `/model 2` switches, and `/effort low` sets how hard the model thinks.
+You can switch in the middle of a conversation. On the command line, use `-m haiku` and `--effort low`. Any model name AILANG
+knows works in place of a short name.
+
+A resumed session goes on with the model it was using. A new one uses `OMA_MODEL` if you set it, or else your last `/model`
+choice, or else the first model on the list that has a key.
+
+To add your own, or to have a key fetched only when a model needs it, write `~/.oma/models`:
+
+```
+model deep  gpt-6-luna high
+model local ollama:my-model
+key ANTHROPIC_API_KEY op read -n "op://Vault/Item/credential"
+```
+
+A `key` line is a shell command that prints the key. `oma` runs it for each message to such a model, unless the key is already
+set, and keeps the key from the commands the model runs.
+
+`--max-steps N` limits model calls (200 if left out). The answer goes to stdout; tool calls and token counts go to stderr. Exit
 codes: 0 done, 1 failed, 2 stopped early.
 
 `--edit lines` edits by line number instead of exact text. It writes 16 to 19% less output, but didn't earn the
@@ -56,7 +73,7 @@ Set `NO_COLOR=1` for no colours, or `COLORTERM=truecolor` if your terminal has e
 | Up, Down | Earlier messages |
 | Ctrl-D | Leaves; `oma --resume` goes on later |
 
-Commands: `/help`, `/model NAME`, `/new`, `/compact`, `/quit`, and any from extensions.
+Commands: `/help`, `/model`, `/effort`, `/new`, `/compact`, `/quit`, and any from extensions.
 
 `--plain` chats line by line instead, as does a pipe. `--json` prints one JSON event per line, which is what the
 screen itself reads, so another program can show a run its own way.

@@ -33,6 +33,18 @@ if [ -n "$maybe" ] && [ "${TERN_TSP:-1}" != 0 ] && [ -z "$TMUX$STY$ZELLIJ" ] && 
   case $answer in *'_tsp;r;'*) OMA_TERN=1 ;; esac
 fi
 [ -d "$HOME/.oma" ] || mkdir -m 700 "$HOME/.oma" || exit 1
+# A key that isn't set can come from a command in ~/.oma/models: `key ANTHROPIC_API_KEY op read ...`. It is
+# run only when the model in use needs that key, and only this run of oma gets the value.
+if grep -q '^[[:space:]]*key[[:space:]]' "$HOME/.oma/models" 2>/dev/null; then
+  name=$("$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env --no-print --entry needs "$OMA_HOME/ohmyailang/main.ail" -- "$@" 2>/dev/null </dev/null)
+  fetch=
+  [ -z "$name" ] || fetch=$(awk -v name="$name" '$1 == "key" && $2 == name { sub(/^[ \t]*key[ \t]+[^ \t]+[ \t]+/, ""); print; exit }' "$HOME/.oma/models")
+  if [ -n "$fetch" ]; then
+    value=$(sh -c "$fetch" </dev/null)
+    [ -z "$value" ] || export "$name=$value"
+    unset value
+  fi
+fi
 exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,Clock \
   --process-allowlist "$OMA_AILANG,$OMA_HOME/bin/oma,sh,grep,find" --process-timeout 600s \
   --stream-allow-domains none.invalid --stream-idle-timeout 1h --stream-max-duration 2h --stream-max-message 16MB \

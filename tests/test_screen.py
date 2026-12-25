@@ -30,7 +30,8 @@ class Screen:
         self.stream = pyte.ByteStream(self.term)
         self.raw = b""
         env = {"PATH": os.environ["PATH"], "HOME": str(oma.dir.parent / "home"), "TERM": "xterm-256color", "OMA_MODEL": "ollama:stub",
-               "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", **env}
+               "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1",
+               "OMA_CLAUDE_URL": self.stub.url + "/v1", **env}
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
@@ -241,7 +242,7 @@ def test_commands_on_the_screen(oma, screen):
     assert s.all().count("extension c loaded") == 1
     other.unlink()
     s.type("/new").enter().wait("A new session.")
-    s.type("/model other").enter().wait("next message goes to other")
+    s.type("/model ollama:other").enter().wait("next message goes to ollama:other")
     s.type("/model ollama:stub").enter().rest()
     s.type("hi").enter().wait("fresh")
     assert users(s.stub) == ["hi"] and s.stub.seen[-1]["messages"][0]["role"] == "system" and len(oma.sessions()) == 2

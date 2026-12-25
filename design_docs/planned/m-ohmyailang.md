@@ -300,9 +300,9 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 2,200 lines of AILANG in 18 modules on five packages, plus a short start script. The screen is 641 of them. None of it
+- About 2,400 lines of AILANG in 19 modules on five packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
-- 141 end-to-end tests that run the real command, 33 of them in a real terminal, plus inline tests and proofs.
+- 149 end-to-end tests that run the real command, 36 of them in a real terminal, plus inline tests and proofs.
 
 Speed of the base agent with a scripted model on the Mac Studio, medians of 9 runs, before tactic 1:
 
