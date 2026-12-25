@@ -199,7 +199,8 @@ result gets one saying the run stopped, because providers reject a conversation 
 | 7 | Interactive screen | Nothing now: reopening the terminal gets past the input fault ([#2947](https://github.com/sunholo-data/ailang/pull/2947)) | **Built.** Still to do: a person uses it for an hour |
 | 8a | Compaction 1: leave out old tool results, `recall`, `on_compact` | Nothing | **Built.** Still to do: compare on long jobs |
 | 8b | Compaction 2: a handoff summary when that is not enough | Nothing | **Built.** Early facts came through three handoffs in 3 of 3 live jobs. Still to do: jobs longer than a model's real context |
-| 8c | Rewind, subagents | Nothing known | Not designed yet |
+| 8c | Helpers (subagents) | Nothing: probed on AILANG 1.6.3 | Designed below. Done when compared on jobs that split |
+| 8d | Rewind | Nothing known | Not designed yet |
 
 The screen came late: tactics can be compared without one. It draws like pi, in the normal terminal and not on a
 separate full-window page, so the terminal's own scrolling and copying work. Each message is answered by a separate
@@ -210,6 +211,41 @@ What a run says first becomes a list of pieces (`pieces.ail`): a reply, a call, 
 `ui.ail` writes rows for any terminal, in the colours of `brand.ail`. `tern.ail` describes the same pieces to
 [Tern](https://stencil.so/tern), which draws them with its own components, as it does for oh-my-pi.
 Markdown and Tern's protocol come from packages, so any harness can use them.
+
+## Helpers (subagents)
+
+The model can hand parts of a job to helpers. Each helper has its own conversation, so what it reads doesn't fill the
+main one: only its answer comes back.
+
+**One new tool, `task`:** a list of up to 8 items, each `{name, task, model?}`. Up to 4 run at once. The call ends when all
+have finished, and returns each one's final answer, or why it failed.
+
+**A helper is another `oma --json` process.** The screen already starts and stops runs this way, so helpers need no new kind
+of agent. `helpers.ail` starts them, listens to all of them, and collects the answers.
+
+| Question | Choice | Why |
+|---|---|---|
+| Files | Helpers work in the same folder. The tool tells the model to give each one different files | Separate copies and undo are World's job |
+| Tools | The same as the main agent, without `task` | Helpers of helpers multiply the cost, and nothing yet needs them |
+| Model | The main agent's, or a name from the person's list. A `model helper ...` line in `~/.oma/models` sets the usual one | The model can't pick something the person hasn't listed |
+| Limits | 50 steps each | A lost helper ends by itself |
+| Screen | One line per helper: its name and what it is doing. Its tokens count in the total | Several replies at once can't be read |
+| Stopping | Esc stops them all. Their sessions are kept | |
+| Session files | The main run names each helper's file, next to its own | See the second probe |
+
+**Unlike oh-my-pi**, the main agent waits. There, helpers run in the background and report later, which needs a way to wake the
+main agent. It also has kinds of agent (scout, reviewer), checked output formats and separate copies of the folder. Here the
+task text says what kind of helper is wanted. Add more only if a comparison shows the need.
+
+**Probed:**
+
+- Three helpers had their model calls open at the same time. Stopping the run ended every process within about a second.
+- Three started at the same moment took the same session file name, and their conversations were mixed. In a new home
+  folder, two of three failed, because each tried to create `~/.oma`. Both need fixing first.
+
+**How it is judged:** jobs that split (the same change in many files, questions about separate parts) and jobs that don't, with
+and without `task`. It becomes the default if as many jobs pass and either the time falls by 25% or the main conversation
+stays under half the size, for at most 1.5 times the cost. Until then `--helpers` turns it on.
 
 ## Compaction
 
