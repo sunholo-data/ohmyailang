@@ -22,7 +22,8 @@ import ohmyailang/loop (turns, host, room)
 import ohmyailang/model (Setup)
 import pkg/sunholo/compaction/log (message)
 import ohmyailang/session (append, create, createAt, folder, latest, load, noteModel, provider)
-import ohmyailang/models (Choice, available, lacking, level, pick, refusal, rows, shown, usual)
+import ohmyailang/models (available, lacking, refusal, usual)
+import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
 export type Options = { list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 

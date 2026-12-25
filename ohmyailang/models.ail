@@ -1,119 +1,25 @@
 module ohmyailang/models
 
--- Which model to use: short names, the person's own list, and the last choice.
--- ~/.oma/models has one line for each: `model NAME MODEL [EFFORT]`, or `key VARIABLE COMMAND`, which
--- bin/oma runs when a model needs that key and it is not set.
-import std/env (getEnvOr)
-import std/fs (readFileResult, writeFileResult)
-import std/list (map, filter, filterMap, flatMap, find, any, nth, length as listLength)
-import std/option (Option, Some, None, getOrElse)
+-- The models oma knows by a short name. The person's own list, the last choice and the keys are in ~/.oma, kept by
+-- sunholo/model_choice. bin/oma fetches a key, so that only the model worker gets it.
 import std/result (Result, Ok, Err)
-import std/string (split, trim, join, startsWith, contains, stringToInt, length, repeat)
-
-export type Choice = { model: string, effort: string } deriving (Eq)
-
--- `missing` is the key this model needs and does not have, or "".
-export type Listed = { name: string, model: string, effort: string, missing: string } deriving (Eq)
+import pkg/sunholo/model_choice/list (Choice, Listed, entry, keyName)
+import pkg/sunholo/model_choice/store as Store (Harness)
 
 -- The lightest models of each provider, and one that is free.
-pure func builtIn() -> [Listed] = [
-  { name: "luna", model: "gpt-6-luna", effort: "", missing: "" },
-  { name: "haiku", model: "claude-haiku-5-5", effort: "", missing: "" },
-  { name: "nemotron", model: "openrouter:nvidia/nemotron-3.5-lightning:free", effort: "", missing: "" }
-]
-
-pure func words(line: string) -> [string] = filter(\w. w != "", split(join(" ", split(trim(line), "\t")), " "))
-
-pure func own(text: string) -> [Listed] = filterMap(\l. match words(l) {
-  "model" :: name :: model :: rest => Some({ name: name, model: model, effort: match rest { e :: _ => e, [] => "" }, missing: "" }),
-  _ => None
-}, split(text, "\n"))
-
--- The person's list first; a name of theirs replaces the built-in one.
-export pure func listed(text: string) -> [Listed] = own(text) ++ filter(\b. not any(\m. m.name == b.name, own(text)), builtIn())
-
--- The keys this file says how to fetch.
-export pure func fetched(text: string) -> [string] tests [("key A_KEY op read x\n# key B y\nkey C", ["A_KEY"])] {
-  filterMap(\l. match words(l) { "key" :: name :: _ :: _ => Some(name), _ => None }, split(text, "\n"))
+pure func oma(home: string) -> Harness = {
+  dir: "${home}/.oma", keyOf: keyName,
+  builtIn: [entry("luna", "gpt-6-luna"), entry("haiku", "claude-haiku-5-5"), entry("nemotron", "openrouter:nvidia/nemotron-3.5-lightning:free")]
 }
 
-export pure func keyName(model: string) -> string tests [("gpt-6-luna", "OPENAI_API_KEY"), ("claude-haiku-4-5", "ANTHROPIC_API_KEY"), ("openrouter:a/b", "OPENROUTER_API_KEY"), ("ollama:x", "")] {
-  if startsWith(model, "gpt-") then "OPENAI_API_KEY" else if startsWith(model, "claude-") then "ANTHROPIC_API_KEY" else if startsWith(model, "openrouter:") then "OPENROUTER_API_KEY" else ""
-}
+export func named(home: string) -> [Listed] ! {FS} = Store.named(oma(home))
 
--- A number or name from the list, or any model name AILANG knows. Those have a "-" or ":" in them, so a plain word is a typing mistake.
-export pure func pick(said: string, list: [Listed]) -> Result[Choice, string] {
-  let byNumber = match stringToInt(said) { Some(n) => if n < 1 then None else nth(list, n - 1), None => None }
-  let known = match byNumber { Some(m) => Some(m), None => find(\m. m.name == said, list) }
-  match known {
-    Some(m) => Ok({ model: m.model, effort: m.effort }),
-    None => if contains(said, "-") || contains(said, ":") || any(\m. m.model == said, list) then Ok({ model: said, effort: "" }) else Err("there is no model called ${said}; the names are ${join(", ", map(\m. m.name, list))}")
-  }
-}
+export func available(home: string) -> [Listed] ! {FS, Env} = Store.available(oma(home))
 
--- "default" leaves the effort out of the request.
-@allow_empty_ok("empty means the model's own default")
-export pure func level(said: string) -> Result[string, string] {
-  if said == "default" then Ok("") else if any(\e. e == said, ["none", "minimal", "low", "medium", "high", "xhigh", "max"]) then Ok(said)
-  else Err("effort is none, minimal, low, medium, high, xhigh, max or default")
-}
+export func lacking(model: string) -> string ! {Env} = Store.lacking(oma(""), model)
 
-pure func padded(s: string, to: int) -> string = "${s}${repeat(" ", if length(s) < to then to - length(s) else 1)}"
+export func refusal(home: string, model: string) -> string ! {FS, Env} = Store.refusal(oma(home), model)
 
-export pure func shown(c: Choice) -> string tests [({ model: "m-1", effort: "" }, "m-1"), ({ model: "m-1", effort: "low" }, "m-1 · low")] {
-  if c.effort == "" then c.model else "${c.model} · ${c.effort}"
-}
+export func remember(home: string, c: Choice) -> Result[(), string] ! {FS} = Store.remember(oma(home), c)
 
--- One row for each model. `now` is the one in use, or "".
-export pure func rows(list: [Listed], now: string) -> [string] = numbered(list, now, 1)
-
-pure func numbered(list: [Listed], now: string, n: int) -> [string] = match list {
-  [] => [],
-  m :: rest => "${padded(show(n), 3)}${padded(m.name, 12)}${shown({ model: m.model, effort: m.effort })}${if m.model == now then "  (in use)" else if m.missing != "" then "  (no key)" else ""}" :: numbered(rest, now, n + 1)
-}
-
-pure func file(home: string) -> string = "${home}/.oma/models"
-
-func read(path: string) -> string ! {FS} = match readFileResult(path) { Ok(t) => t, Err(_) => "" }
-
--- The list as it stands, for choosing a name from.
-export func named(home: string) -> [Listed] ! {FS} = listed(read(file(home)))
-
--- The list, with what each model still needs.
-export func available(home: string) -> [Listed] ! {FS, Env} {
-  let text = read(file(home))
-  marked(listed(text), fetched(text))
-}
-
-func marked(list: [Listed], canFetch: [string]) -> [Listed] ! {Env} = match list {
-  [] => [],
-  m :: rest => { m | missing: if any(\k. k == keyName(m.model), canFetch) then "" else lacking(m.model) } :: marked(rest, canFetch)
-}
-
--- The key a model needs that is not set, or "".
-export func lacking(model: string) -> string ! {Env} {
-  let name = keyName(model)
-  if name == "" || getEnvOr(name, "") != "" then "" else name
-}
-
--- Why this model can't be called now, or "".
-export func refusal(home: string, model: string) -> string ! {FS, Env} {
-  let name = lacking(model)
-  if name == "" then "" else if any(\k. k == name, fetched(read(file(home)))) then "${model} needs ${name}, and the command for it in ~/.oma/models gave nothing"
-  else "${model} needs ${name}; set it, or say how to fetch it in ~/.oma/models"
-}
-
-export func remember(home: string, c: Choice) -> Result[(), string] ! {FS} = writeFileResult("${home}/.oma/last-model", "${c.model}\n${c.effort}\n")
-
-pure func parseLast(text: string) -> Option[Choice] tests [("m\nlow\n", Some({ model: "m", effort: "low" })), ("m\n\n", Some({ model: "m", effort: "" })), ("", None)] {
-  match split(text, "\n") { m :: e :: _ => if m == "" then None else Some({ model: m, effort: e }), _ => None }
-}
-
--- With nothing said: the last choice, or else the first on the list that could run.
-export func usual(home: string) -> Result[Choice, string] ! {FS, Env} = match parseLast(read("${home}/.oma/last-model")) {
-  Some(c) => Ok(c),
-  None => match find(\m. m.missing == "", available(home)) {
-    Some(m) => Ok({ model: m.model, effort: m.effort }),
-    None => Err("no model can run yet: set OPENAI_API_KEY, ANTHROPIC_API_KEY or OPENROUTER_API_KEY, or choose another model with -m")
-  }
-}
+export func usual(home: string) -> Result[Choice, string] ! {FS, Env} = match Store.usual(oma(home)) { Ok(c) => Ok(c), Err(e) => Err("${e}, or choose another model with -m") }
