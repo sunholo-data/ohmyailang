@@ -3,7 +3,7 @@ module ohmyailang/main
 -- The command line. With a prompt, oma does one job. Without one, it opens the screen, or chats
 -- line by line where there is no terminal to draw on.
 import std/clock (now)
-import std/env (getArgs, getEnvOr)
+import std/env (getArgs, getEnvOr, getPid)
 import std/fs (readFileResult, fileExists)
 import std/io (print, println, eprint, eprintln, readLineOpt, exit)
 import std/list (reverse, drop, filter, flatMap)
@@ -97,7 +97,7 @@ func choose(o: Options, home: string, cwd: string) -> Result[Choice, string] ! {
   }
 }
 
-func begin(o: Options, home: string, cwd: string, c: Choice) -> Result[(string, string), string] ! {FS, Clock} {
+func begin(o: Options, home: string, cwd: string, c: Choice) -> Result[(string, string), string] ! {FS, Env, Clock} {
   let dir = folder(home, cwd)
   let edit = if o.edit == "" then "text" else o.edit
   if o.resume || (o.session != "" && fileExists(o.session)) then match resumed(o, home, cwd) {
@@ -109,7 +109,7 @@ func begin(o: Options, home: string, cwd: string, c: Choice) -> Result[(string, 
         Ok((path, s.edit))
       }
     }
-  } else match if o.session != "" then createAt(o.session, c.model, c.effort, edit, cwd) else create(dir, now(), c.model, c.effort, edit, cwd) {
+  } else match if o.session != "" then createAt(o.session, c.model, c.effort, edit, cwd) else create(dir, now(), getPid(), c.model, c.effort, edit, cwd) {
     Err(e) => Err(e),
     Ok(path) => match append(path, message("system", system(cwd, extensionDir(o, home)))) {
       Err(e) => Err(e),

@@ -1,21 +1,19 @@
 module ohmyailang/session
 
--- A session is one JSONL file: a first line about the session, then one message per line.
+-- oma's sessions: one file for each conversation, kept by sunholo/sessions. This says what oma puts in it.
 -- The model worker reads the same file, so the conversation has a single copy.
 import std/ai (Message, ToolCall)
-import std/fs (appendFileResult, readFileResult, listDir, isDir, mkdirAll)
-import std/json (Json, decode, encode, getString, getArray, jo, ja, kv, js, jint)
-import std/list (map, filter, filterMap, maximumString, any, last)
+import std/json (Json, getString, jo, kv, js, jint)
+import std/list (map, any, last, filterMap)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
-import std/string (split, trim, startsWith, endsWith, contains, replace)
+import std/string (split, startsWith, contains)
 import pkg/sunholo/openai_responses/wire (Native)
-import pkg/sunholo/compaction/log (Entry, Said, message, toolResult, encode as line, decode as entry, sent)
+import pkg/sunholo/compaction/log (Entry, Said, message, toolResult, encode as line, decode as entry)
+import pkg/sunholo/sessions/file as File (parse, own)
+import pkg/sunholo/sessions/store as Store (folder as folderIn)
 
--- A step in the form of the provider that wrote it. Another provider would refuse it.
-type Kept = { by: string, step: Native }
-
-export type Session = { path: string, model: string, effort: string, edit: string, messages: [Message], native: [Kept] }
+export type Session = { path: string, model: string, effort: string, edit: string, messages: [Message], file: File.Session }
 
 -- Which of our own provider packages a model uses, or "" for std/ai. The Claude package needs 4.6 or later.
 export pure func provider(model: string) -> string tests [
@@ -27,33 +25,19 @@ export pure func provider(model: string) -> string tests [
   else ""
 }
 
-export pure func stepsBy(by: string, s: Session) -> [Native] = map(\k. k.step, filter(\k. k.by == by, s.native))
+-- Sessions from before Claude had a package don't say whose step it is: OpenAI's.
+export pure func stepsBy(by: string, s: Session) -> [Native] = (if by == "openai" then File.stepsBy("", s.file) else []) ++ File.stepsBy(by, s.file)
 
 export pure func encodeCall(c: ToolCall) -> Json = jo([kv("id", js(c.id)), kv("name", js(c.name)), kv("arguments", js(c.arguments))])
 
 export pure func decodeCall(j: Json) -> ToolCall = { id: getOrElse(getString(j, "id"), ""), name: getOrElse(getString(j, "name"), ""), arguments: getOrElse(getString(j, "arguments"), "{}") }
 
--- Sessions from before Claude had a package don't say whose step it is: OpenAI's.
-pure func decodeNative(j: Json) -> Option[Kept] = match (getString(j, "native_for"), getArray(j, "native")) {
-  (Some(call), Some(items)) => Some({ by: getOrElse(getString(j, "by"), "openai"), step: { call: call, items: items } }),
-  _ => None
-}
+pure func words(js: [Json]) -> [string] = filterMap(\j. match j { JString(s) => Some(s), _ => None }, js)
 
-export func noteNative(path: string, by: string, call: string, items: [Json]) -> Result[(), string] ! {FS} = appendFileResult(path, "${encode(jo([kv("native_for", js(call)), kv("by", js(by)), kv("native", ja(items))]))}\n")
-
-export pure func rowsOf(text: string) -> [Json] = filterMap(\l. match decode(l) { Ok(j) => Some(j), Err(_) => None }, filter(\l. trim(l) != "", split(text, "\n")))
+pure func fromFile(f: File.Session) -> Session = { path: f.path, model: f.about.model, effort: f.about.effort, edit: getOrElse(last(words(own("edit", f))), "text"), messages: File.messages(f), file: f }
 
 -- The conversation. Lines of our own, about the session or a provider, are passed over.
 export pure func entries(text: string) -> [Entry] = filterMap(entry, split(text, "\n"))
-
-export pure func parseSession(path: string, text: string) -> Session {
-  let rows = rowsOf(text)
-  -- The last model it used, which need not be the first.
-  let used = last(filter(\j. match getString(j, "model") { Some(_) => true, None => false }, rows))
-  let said = \k. match used { Some(j) => getOrElse(getString(j, k), ""), None => "" }
-  let edit = match filterMap(\j. getString(j, "edit"), rows) { e :: _ => e, [] => "text" }
-  { path: path, model: said("model"), effort: said("effort"), edit: edit, messages: sent(entries(text)), native: filterMap(decodeNative, rows) }
-}
 
 -- One round trip through text, including an open call: [roles joined].
 export pure func roundTrip(open: bool) -> string tests [(false, "user assistant tool "), (true, "user assistant tool ")] {
@@ -61,59 +45,38 @@ export pure func roundTrip(open: bool) -> string tests [(false, "user assistant 
   let base = [message("user", "hi"), { message("assistant", "") | tool_calls: [call] }]
   let ms = if open then base else base ++ [toolResult("c1", "ok")]
   let text = foldText(map(\m. line(Said(m)), ms))
-  foldRoles(parseSession("x", text).messages)
+  foldRoles(fromFile(parse("x", text)).messages)
 }
 pure func foldText(xs: [string]) -> string = match xs { [] => "", x :: r => "${x}\n${foldText(r)}" }
 pure func foldRoles(xs: [Message]) -> string = match xs { [] => "", x :: r => "${x.role} ${foldRoles(r)}" }
 
-export func load(path: string) -> Result[Session, string] ! {FS} = match readFileResult(path) {
-  Ok(t) => Ok(parseSession(path, t)),
-  Err(e) => Err(e)
-}
+export func load(path: string) -> Result[Session, string] ! {FS} = match Store.load(path) { Ok(f) => Ok(fromFile(f)), Err(e) => Err(e) }
 
-export func add(path: string, e: Entry) -> Result[(), string] ! {FS} = appendFileResult(path, "${line(e)}\n")
+export func add(path: string, e: Entry) -> Result[(), string] ! {FS} = Store.add(path, e)
 
-export func append(path: string, m: Message) -> Result[(), string] ! {FS} = add(path, Said(m))
+export func append(path: string, m: Message) -> Result[(), string] ! {FS} = Store.add(path, Said(m))
 
-export func noteModel(path: string, model: string, effort: string) -> Result[(), string] ! {FS} = appendFileResult(path, "${encode(jo([kv("model", js(model)), kv("effort", js(effort))]))}\n")
+export func noteNative(path: string, by: string, call: string, items: [Json]) -> Result[(), string] ! {FS} = Store.keepStep(path, { by: by, step: { call: call, items: items } })
+
+export func noteModel(path: string, model: string, effort: string) -> Result[(), string] ! {FS} = Store.useModel(path, model, effort)
 
 -- What a step used. It has no role, so it is never sent to the model.
 export func noteUsage(path: string, tokensIn: int, cached: int, thinking: int, tokensOut: int) -> Result[(), string] ! {FS} =
-  appendFileResult(path, "${encode(jo([kv("usage", jo([kv("in", jint(tokensIn)), kv("cached", jint(cached)), kv("thinking", jint(thinking)), kv("out", jint(tokensOut))]))]))}\n")
+  Store.note(path, "usage", jo([kv("in", jint(tokensIn)), kv("cached", jint(cached)), kv("thinking", jint(thinking)), kv("out", jint(tokensOut))]))
 
 -- Not `usage`: that says how full this conversation is, and helpers have their own.
 export func noteHelpers(path: string, n: int, tokensIn: int, cached: int, tokensOut: int) -> Result[(), string] ! {FS} =
-  appendFileResult(path, "${encode(jo([kv("helpers", jo([kv("n", jint(n)), kv("in", jint(tokensIn)), kv("cached", jint(cached)), kv("out", jint(tokensOut))]))]))}\n")
+  Store.note(path, "helpers", jo([kv("n", jint(n)), kv("in", jint(tokensIn)), kv("cached", jint(cached)), kv("out", jint(tokensOut))]))
 
 -- A reply stopped part-way is billed, but the provider never says for how much.
-export func noteStopped(path: string, why: string) -> Result[(), string] ! {FS} = appendFileResult(path, "${encode(jo([kv("stopped", js(why))]))}\n")
+export func noteStopped(path: string, why: string) -> Result[(), string] ! {FS} = Store.note(path, "stopped", js(why))
 
-export func create(dir: string, stamp: int, model: string, effort: string, edit: string, cwd: string) -> Result[string, string] ! {FS} {
-  mkdirAll(dir)
-  createAt("${dir}/${show(stamp)}.jsonl", model, effort, edit, cwd)
-}
+pure func more(edit: string) -> [{ key: string, value: Json }] = [kv("oma", jint(1)), kv("edit", js(edit))]
 
-export func createAt(path: string, model: string, effort: string, edit: string, cwd: string) -> Result[string, string] ! {FS} {
-  match appendFileResult(path, "${encode(jo([kv("oma", jint(1)), kv("model", js(model)), kv("effort", js(effort)), kv("edit", js(edit)), kv("cwd", js(cwd))]))}\n") {
-    Ok(_) => Ok(path),
-    Err(e) => Err(e)
-  }
-}
+export func create(dir: string, stamp: int, id: int, model: string, effort: string, edit: string, cwd: string) -> Result[string, string] ! {FS} = Store.create(dir, stamp, id, { model: model, effort: effort, cwd: cwd }, more(edit))
 
-export pure func folder(home: string, cwd: string) -> string tests [(("/h", "/a/b"), "/h/.oma/sessions/-a-b")] {
-  "${home}/.oma/sessions/${replace(cwd, "/", "-")}"
-}
+export func createAt(path: string, model: string, effort: string, edit: string, cwd: string) -> Result[string, string] ! {FS} = Store.createAt(path, { model: model, effort: effort, cwd: cwd }, more(edit))
 
--- Two folders can share a directory name (/a/b-c and /a-b/c), so the session itself says where it was.
-export func latest(dir: string, cwd: string) -> Option[string] ! {FS} =
-  if not isDir(dir) then None else newest(dir, cwd, filter(\f. endsWith(f, ".jsonl"), listDir(dir)))
+export pure func folder(home: string, cwd: string) -> string tests [(("/h", "/a/b"), "/h/.oma/sessions/-a-b")] { folderIn("${home}/.oma/sessions", cwd) }
 
-func newest(dir: string, cwd: string, files: [string]) -> Option[string] ! {FS} = match maximumString(files) {
-  None => None,
-  Some(f) => if startedIn("${dir}/${f}") == Some(cwd) then Some("${dir}/${f}") else newest(dir, cwd, filter(\g. g != f, files))
-}
-
-func startedIn(path: string) -> Option[string] ! {FS} = match readFileResult(path) {
-  Ok(t) => match split(t, "\n") { l :: _ => (match decode(l) { Ok(j) => getString(j, "cwd"), Err(_) => None }), [] => None },
-  Err(_) => None
-}
+export func latest(dir: string, cwd: string) -> Option[string] ! {FS} = Store.latest(dir, cwd)

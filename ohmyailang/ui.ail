@@ -6,6 +6,7 @@ module ohmyailang/ui
 -- the model is busy, and stopping a reply is stopping that process.
 -- What a run says becomes a list of pieces. In a Tern pane tern.ail draws them; elsewhere this does.
 import std/clock (now)
+import std/env (getPid)
 import std/fs (readFileResult, appendFileResult, removeFileResult)
 import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, jo, kv, jint)
@@ -197,9 +198,9 @@ func ask(u: Ui, message: string) -> Ui ! {IO, Process, Stream, Clock} {
 }
 
 -- A new session beside this one, with the same settings and system prompt.
-func another(u: Ui) -> Result[string, string] ! {FS, Clock} = match load(u.session) {
+func another(u: Ui) -> Result[string, string] ! {FS, Env, Clock} = match load(u.session) {
   Err(e) => Err(e),
-  Ok(old) => match create(join("/", reverse(drop(1, reverse(split(u.session, "/"))))), now(), u.model.model, u.model.effort, old.edit, u.launch.cwd) {
+  Ok(old) => match create(join("/", reverse(drop(1, reverse(split(u.session, "/"))))), now(), getPid(), u.model.model, u.model.effort, old.edit, u.launch.cwd) {
     Err(e) => Err(e),
     Ok(path) => match append(path, message("system", join("\n\n", map(\m. m.content, filter(\m. m.role == "system", old.messages))))) { Ok(_) => Ok(path), Err(e) => Err(e) }
   }

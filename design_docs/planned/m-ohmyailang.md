@@ -330,12 +330,13 @@ change only when it can't, or when every harness would need the same workaround.
 
 | Piece | Where | Why |
 |---|---|---|
-| Loop, tools, sessions, prompts, screen layout | This package | Ordinary AILANG |
+| Saving and resuming conversations | `sunholo/sessions` | `session.ail` says what `oma` adds to the file. The starter uses it too |
+| Loop, tools, prompts, screen layout | This package | Ordinary AILANG |
 | Markdown, wrapping, colours, message box | `sunholo/terminal_ui` 0.4.0 | Taken from `oma`; any terminal program can use them |
 | Tern's protocol | `sunholo/tern_surface` | Taken from `oma` |
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
 | Claude's Messages API | `sunholo/anthropic_messages` | Same shape as the OpenAI one, so a harness can use both |
-| A small harness to copy | `sunholo/harness_starter` | About 170 lines on five of these packages. It shows what is still missing: it has no sessions |
+| A small harness to copy | `sunholo/harness_starter` | About 200 lines on six of these packages |
 | Helpers | `sunholo/subagents` | Made as a package from the start. A helper can be any program |
 | Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |
 | Sessions | This package, for now | Extract when a second harness needs them |
@@ -346,7 +347,7 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 2,600 lines of AILANG in 20 modules on six packages, plus a short start script. The screen is 641 of them. None of it
+- About 2,500 lines of AILANG in 20 modules on seven packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
 - 162 end-to-end tests that run the real command, 39 of them in a real terminal, plus inline tests and proofs.
 

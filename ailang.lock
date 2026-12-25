@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.6.3-2-gd6f4bf7b1e-dirty",
-  "generated_at": "2026-12-25T09:16:52.83824Z",
+  "generated_at": "2026-12-25T14:17:02.255148Z",
   "generator": "ailang lock v1.6.3-2-gd6f4bf7b1e-dirty",
   "packages": [
     {
@@ -52,6 +52,22 @@
       ],
       "interface_hash": "sha256:1dbb04d81b63d9e78320ef37a3bfb08a342ee62fd57d2cec4dabecf837c0fe5a",
       "name": "sunholo/openai_responses",
+      "source": "registry",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.3.0",
+      "content_hash": "sha256:9d9835265bc04040ad066d5124d1b52d52977a3f86edc6ffef492fd21c51f910",
+      "effects": [
+        "FS",
+        "IO"
+      ],
+      "exports": [
+        "sunholo/sessions/file",
+        "sunholo/sessions/store"
+      ],
+      "interface_hash": "sha256:4b53ffb30baed4be40fd2e171e626dfda440eca2c2ed69226236042f42524f03",
+      "name": "sunholo/sessions",
       "source": "registry",
       "version": "0.1.0"
     },
