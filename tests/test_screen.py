@@ -249,6 +249,16 @@ def test_commands_on_the_screen(oma, screen):
     assert s.type("/quit").enter().close() == 0
 
 
+def test_tab_goes_to_the_next_model(oma, screen):
+    (oma.home / ".oma").mkdir(exist_ok=True)
+    (oma.home / ".oma/models").write_text("model one ollama:stub\nmodel two ollama:other\nmodel closed gpt-6-luna\n")
+    s = screen([{"say": "from the other"}])
+    s.wait("Tab changes the model").type("\t").wait("ollama:other").type("\t").rest().type("x\t").wait("λ x").rest()
+    assert "ollama:other" not in s.now()  # round the list, past those without a key, and not while there is text
+    s.type("\x7f\t").wait("ollama:other").type("hi").enter().wait("from the other")
+    assert s.stub.seen[-1]["model"] == "other" and "next message goes" not in s.all()
+
+
 def test_resume_shows_the_conversation(oma, screen):
     assert oma([{"say": "old answer"}], "old question") == 0
     s = screen([{"say": "fresh reply"}], "--resume").wait("old answer")

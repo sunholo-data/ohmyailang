@@ -10,12 +10,12 @@ import std/env (getPid)
 import std/fs (readFileResult, appendFileResult, removeFileResult)
 import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, jo, kv, jint)
-import std/list (any, map, flatMap, filter, foldl, length as listLength, reverse, take, drop, nth, last)
+import std/list (any, map, dropWhile, flatMap, filter, foldl, length as listLength, reverse, take, drop, nth, last)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamSource, StreamEvent, SourceText, ProcessExited)
 import std/string (split, join, length, substring, trim, startsWith)
-import std/terminal (withTerminal, readEvent, info, TerminalSession, TerminalEvent, Key, Resize, EndOfInput, Interrupted, Idle, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Home, End, Delete)
+import std/terminal (withTerminal, readEvent, info, TerminalSession, TerminalEvent, Key, Resize, EndOfInput, Interrupted, Idle, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Tab, Home, End, Delete)
 import pkg/sunholo/extensions/file (changes, commandList)
 import pkg/sunholo/extensions/load (Host, reload)
 import pkg/sunholo/compaction/log (message)
@@ -23,7 +23,7 @@ import pkg/sunholo/questions/ask (shown as questionsShown)
 import pkg/sunholo/todo/list (Item, few, parse, rows, unfinished as somethingLeft)
 import ohmyailang/session (load, create, append, noteModel, todos, unanswered)
 import ohmyailang/models (available, remember)
-import pkg/sunholo/model_choice/list (Choice, level, pick, rows as modelRows, shown)
+import pkg/sunholo/model_choice/list (Choice, Listed, level, pick, rows as modelRows, shown)
 import ohmyailang/brand (orange, gold, red, rule, pulse, glow, word, called, footer, welcome, theme)
 import pkg/sunholo/terminal_ui/markdown (Held, start as plainStart, line, end, unfinished)
 import pkg/sunholo/terminal_ui/rows (wrap, hardWrap, plain, paint, dim, firstRows, bare)
@@ -222,6 +222,27 @@ func use(u: Ui, c: Choice) -> Ui ! {IO, FS, Env, Clock} {
   draw({ u | model: c }, [Hint(["The next message goes to ${plain(shown(c))}.${if missing == "" then "" else " It needs ${missing}, which is not set."}", ""])])
 }
 
+-- The model after this one in the list, round and round, leaving out those without a key.
+pure func after(list: [Listed], now: string) -> Option[Choice] tests [
+  (([{ name: "a", model: "a", effort: "", missing: "" }, { name: "b", model: "b", effort: "", missing: "K" }, { name: "c", model: "c", effort: "low", missing: "" }], "a"), Some({ model: "c", effort: "low" })),
+  (([{ name: "a", model: "a", effort: "", missing: "" }, { name: "c", model: "c", effort: "", missing: "" }], "c"), Some({ model: "a", effort: "" })),
+  (([{ name: "a", model: "a", effort: "", missing: "" }], "a"), None), (([{ name: "a", model: "a", effort: "", missing: "" }], "other"), Some({ model: "a", effort: "" }))
+] {
+  let ready = filter(\m. m.missing == "" || m.model == now, list)
+  let later = drop(1, dropWhile(\m. m.model != now, ready))
+  match filter(\m. m.model != now, later ++ ready) { m :: _ => Some({ model: m.model, effort: m.effort }), [] => None }
+}
+
+-- Only the name below the box changes, so that a few presses leave nothing behind.
+func nextModel(u: Ui) -> Ui ! {IO, FS, Env, Clock} = match after(available(u.launch.home), u.model.model) {
+  None => draw(u, [Hint(["There is no other model with a key. /model lists them all.", ""])]),
+  Some(c) => {
+    let _ = noteModel(u.session, c.model, c.effort)
+    let _ = remember(u.launch.home, c)
+    { u | model: c }
+  }
+}
+
 func withEffort(u: Ui, c: Choice, said: string) -> Ui ! {IO, FS, Env, Clock} = match level(said) {
   Ok(e) => use(u, { c | effort: e }),
   Err(why) => draw(u, [Hint([why, ""])])
@@ -233,8 +254,8 @@ func submit(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} {
   match split(words, " ") {
     "" :: _ => u,
     "/quit" :: _ => { clear | quit: true },
-    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model        List the models; /model NAME uses that one.", "/effort LEVEL How hard the model thinks: low, medium, high.", "/new          Start a new session.", "/skills       List the skills; /NAME and what to do uses one.", "/todo         Show the model's to-do list.", "/mcp          List the MCP servers, asking each what it offers.", "/undo         Put back the files changed for your last message; /redo brings the changes back.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
-    "/model" :: [] => draw(clear, [Hint(map(plain, modelRows(available(u.launch.home), u.model.model)) ++ ["/model NAME or its number uses that one. ~/.oma/models adds your own.", ""])]),
+    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model        List the models; /model NAME uses that one, Tab the next.", "/effort LEVEL How hard the model thinks: low, medium, high.", "/new          Start a new session.", "/skills       List the skills; /NAME and what to do uses one.", "/todo         Show the model's to-do list.", "/mcp          List the MCP servers, asking each what it offers.", "/undo         Put back the files changed for your last message; /redo brings the changes back.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
+    "/model" :: [] => draw(clear, [Hint(map(plain, modelRows(available(u.launch.home), u.model.model)) ++ ["/model NAME or its number uses that one; Tab on an empty line goes to the next. ~/.oma/models adds your own.", ""])]),
     "/model" :: name :: rest => match (pick(name, available(u.launch.home)), rest) {
       (Err(e), _) => draw(clear, [Hint([plain(e), ""])]),
       (Ok(c), []) => use(clear, c),
@@ -294,6 +315,7 @@ func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, 
   Key(Right) => keys(s, { u | input: move(u.input, 1) }),
   Key(Home) => keys(s, { u | input: { u.input | at: 0 } }),
   Key(End) => keys(s, { u | input: { u.input | at: length(u.input.text) } }),
+  Key(Tab) => keys(s, if u.input.text == "" then nextModel(u) else u),
   Key(Up) => keys(s, recall(u, 1)),
   Key(Down) => keys(s, recall(u, 0 - 1)),
   Key(Escape) => if busy(u) then Again(stopRun(u)) else keys(s, { u | input: { text: "", at: 0 } }),

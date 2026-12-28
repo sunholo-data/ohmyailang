@@ -86,9 +86,9 @@ pure func cut(s: string, columns: int) -> string = match hardWrap(s, if columns 
 -- What the screen opens with: the logo beside a few facts, or one line where there is little room.
 export pure func welcome(tint: int, columns: int, rows: int, model: string, place: string, version: string) -> [string] {
   let line = \name value. "${dim(name)} ${cut(value, columns - 36)}"
-  if columns < 66 || rows < 22 then ["${orange("⬢")} ${glowing(tint, "1;", "Oh My AILANG")}", dim("λ ${cut(model, columns - 3)}"), dim("/help lists commands"), ""]
+  if columns < 66 || rows < 22 then ["${orange("⬢")} ${glowing(tint, "1;", "Oh My AILANG")}", dim("λ ${cut(model, columns - 3)}"), dim("Tab changes the model · /help"), ""]
   else {
-    let beside = ["", glowing(tint, "1;", "Oh My AILANG"), dim("A coding agent written in AILANG"), "", line("model   ", model), line("folder  ", tail(place, columns - 36)), line("language", version), "", dim("Enter sends · Esc stops · /help lists commands")]
+    let beside = ["", glowing(tint, "1;", "Oh My AILANG"), dim("A coding agent written in AILANG"), "", line("model   ", model), line("folder  ", tail(place, columns - 36)), line("language", version), "", dim("Tab changes the model · Esc stops · /help")]
     "" :: map(\i. "  ${getOrElse(nth(logo(tint), i), "")}   ${getOrElse(nth(beside, i), "")}", range(0, 9)) ++ [""]
   }
 }

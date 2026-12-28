@@ -30,7 +30,7 @@ To have `oma` in every folder: `ln -s "$PWD/bin/oma" ~/.local/bin/oma`, or any o
 | `haiku` | `claude-haiku-5-5` | `ANTHROPIC_API_KEY` |
 | `nemotron` | `openrouter:nvidia/nemotron-3.5-lightning:free` | `OPENROUTER_API_KEY` |
 
-On the screen, `/model` lists them, `/model haiku` or `/model 2` switches, and `/effort low` sets how hard the model thinks.
+On the screen, Tab on an empty line goes to the next model you have a key for. `/model` lists them, `/model haiku` or `/model 2` switches, and `/effort low` sets how hard the model thinks.
 You can switch in the middle of a conversation. On the command line, use `-m haiku` and `--effort low`. Any model name AILANG
 knows works in place of a short name.
 
