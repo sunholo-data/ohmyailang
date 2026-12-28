@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-28T19:34:53.662705Z",
+  "generated_at": "2026-12-28T19:44:37.855125Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -382,8 +382,7 @@
       ],
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
-      "path": "../pub/packages/new-harness",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
