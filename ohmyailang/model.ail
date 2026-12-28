@@ -19,6 +19,7 @@ import pkg/sunholo/mcp_servers/pool as Pool (find)
 import pkg/sunholo/web_pages/web (Search)
 import pkg/sunholo/extensions/file (Extension)
 import pkg/sunholo/extensions/load (Host)
+import pkg/sunholo/background_jobs/run as Jobs (jobs)
 import pkg/sunholo/extensions/run (objection as ruled, watches)
 import ohmyailang/report (piece)
 import ohmyailang/session (decodeCall, provider)
@@ -33,10 +34,12 @@ export type Failure = { why: string, retryable: bool }
 -- The MCP servers: how to run them, all that are set up, and what each offers.
 export type Mcp = { place: Pool.Place, servers: [Server], found: [Found] }
 
+-- `jobs` is where background jobs run, if the program the person sees can be told when they end.
+
 -- Whether pages may be read, what searches the web, and the flags that say so to a helper.
 export type Web = { on: bool, search: Option[Search], flags: [string] }
 
-export type Setup = { user: string, undo: Place, skills: [Skill], mcp: Mcp, mcpFlags: [string], web: Web, helpers: bool, asks: bool, helper: bool, home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, url: string, extFiles: [string], extDir: string, json: bool, context: int }
+export type Setup = { user: string, undo: Place, skills: [Skill], mcp: Mcp, mcpFlags: [string], web: Web, jobs: Option[Jobs.Place], helpers: bool, asks: bool, helper: bool, home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, url: string, extFiles: [string], extDir: string, json: bool, context: int }
 
 func removeFolder(dir: string) -> Result[(), string] ! {FS} {
   forEachE(\f. ignore(removeFileResult("${dir}/${f}")), listDir(dir))

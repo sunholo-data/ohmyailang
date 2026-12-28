@@ -122,6 +122,15 @@ them ("hand the folders out to helpers") or let the model decide. They cost more
 They use the same model, or the one a `model helper ...` line in `~/.oma/models` names. The model can also pick another name from
 your list for one of them. `--no-helpers` turns them off.
 
+## Background jobs
+
+A long test, a server or a helper can run while you and the model go on. The model starts it with its `background` tool, and it stays in
+sight above the input box. When it ends, the model hears how, with the end of its output, and answers even if you haven't written anything.
+
+`/jobs` lists them and `/jobs stop NAME` stops one. Esc stops the model's turn, not the jobs. They all stop when you leave
+`oma`, also if it is killed. A background helper's tokens are not in the totals `oma` shows. `--no-background` turns this off, and
+`oma "do this"` doesn't have it, since nobody would be there when a job ends.
+
 ## The screen
 
 Finished text goes into your terminal's own history, so scrolling, searching and copying work as usual. The input
@@ -255,7 +264,7 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 saved in `~/.oma/sessions`. Commands don't see the model and search API keys in your environment.
 
 The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `mcp_servers`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.

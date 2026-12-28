@@ -233,8 +233,9 @@ of agent. `sunholo/subagents` has the tool and runs them; `helpers.ail` says wha
 | Stopping | Esc stops them all. Their sessions are kept | |
 | Session files | The main run names each helper's file, next to its own | See the second probe |
 
-**Unlike oh-my-pi**, the main agent waits. There, helpers run in the background and report later, which needs a way to wake the
-main agent. It also has kinds of agent (scout, reviewer), checked output formats and separate copies of the folder. Here the
+**In the background**, a helper or a command goes on while the main agent does something else (`sunholo/background_jobs`). Each
+message is a process of its own, so a job is a folder with its output and a shell that watches it. The screen looks at the folders
+once a second, and starts a turn when a job ends. Oh-my-pi has this too. It also has kinds of agent (scout, reviewer), checked output formats and separate copies of the folder. Here the
 task text says what kind of helper is wanted. Add more only if a comparison shows the need.
 
 **Found while probing:**
