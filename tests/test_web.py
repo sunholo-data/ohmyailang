@@ -18,7 +18,8 @@ def web():
 
         def do_GET(self):
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
-            seen.append(self.headers.get("Authorization"))
+            if self.headers.get("User-Agent") != "SunholoHome/1.0":  # a page on our own machine that visits every local server
+                seen.append(self.headers.get("Authorization"))
             page = "<title>Home</title><nav>menu</nav><h1>Hi</h1><p><a href='/next'>next</a></p>" if self.command == "GET" else json.dumps({"results": [{"title": "T", "url": "https://a.b", "content": "words"}]})
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream" if "." in self.path else "text/html")
