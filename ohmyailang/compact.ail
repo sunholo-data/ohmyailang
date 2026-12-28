@@ -14,7 +14,7 @@ import pkg/sunholo/compaction/log (encode, leftOut, messages)
 import pkg/sunholo/compaction/room as Room (Answer, Ask, Choice, Older, Summary, Why, Full, makeRoom)
 import ohmyailang/extensions (Extension, Host, choose, summarise)
 import ohmyailang/session (entries)
-import ohmyailang/text (clip)
+import pkg/sunholo/coding_tools/text (clip)
 
 -- What an extension's on_compact gets: one result per line, oldest first.
 pure func listing(c: Choice) -> string = join("\n", map(\i. print(jo([kv("n", jint(i.n)), kv("tool", js(i.tool)), kv("arguments", js(clip(i.arguments, 2000))), kv("size", jint(i.size))])), c.items))

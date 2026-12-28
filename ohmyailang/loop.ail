@@ -17,8 +17,9 @@ import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/report (endOfText, note, notes, started, finished, used)
 import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider)
-import ohmyailang/text (clip)
-import ohmyailang/tools (decodeAction, describe, effectsOf, change, run, schemas)
+import pkg/sunholo/coding_tools/text (clip)
+import ohmyailang/tools (effectsOf, run)
+import pkg/sunholo/coding_tools/calls (decodeAction, describe, change, schemas)
 
 export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
 

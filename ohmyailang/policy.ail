@@ -32,10 +32,3 @@ ensures { result == (stops < 2) }
 {
   stops < 2
 }
-
--- A command's time limit in milliseconds: 2 minutes unless asked, never above 10.
-export pure func commandLimitMs(seconds: int) -> int ! {}
-ensures { result >= 1000, result <= 600000 }
-{
-  if seconds <= 0 then 120000 else if seconds > 600 then 600000 else seconds * 1000
-}

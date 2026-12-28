@@ -6,7 +6,8 @@ import std/io (print, println, eprintln, flush)
 import std/json (Json, encode, jo, kv, js, jint)
 import std/list (forEachE, length as listLength)
 import std/string (split)
-import ohmyailang/text (clip, printable)
+import ohmyailang/text (printable)
+import pkg/sunholo/coding_tools/text (clip)
 
 func event(j: Json) -> () ! {IO} {
   println(encode(j))

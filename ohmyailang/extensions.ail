@@ -15,7 +15,8 @@ import std/option (Option, Some, None, getOrElse)
 import std/process (execWith, ProcessEnvVar, Timeout)
 import std/result (Result, Ok, Err)
 import std/string (split, join, trim, startsWith, endsWith, contains, substring, length, compare)
-import ohmyailang/text (clip, printable)
+import ohmyailang/text (printable)
+import pkg/sunholo/coding_tools/text (clip)
 
 export type Tool = { file: string, schema: ToolSchema, takesNothing: bool, effects: [string] }
 
