@@ -333,12 +333,13 @@ change only when it can't, or when every harness would need the same workaround.
 | Saving and resuming conversations | `sunholo/sessions` | `session.ail` says what `oma` adds to the file. The starter uses it too |
 | Choosing a model, and its key | `sunholo/model_choice` | `models.ail` has the built-in list. `bin/oma` fetches keys itself, so that only the model worker gets them |
 | Reading, editing, searching, running commands | `sunholo/coding_tools` | Both ways to edit. The check after each save is a function: `oma` passes AILANG's compiler and prover |
+| Tools and hooks the model writes | `sunholo/extensions` | A harness says which hooks it runs. `oma` runs them all, the starter two |
 | Loop, prompts, screen layout | This package | Ordinary AILANG |
 | Markdown, wrapping, colours, message box | `sunholo/terminal_ui` 0.4.0 | Taken from `oma`; any terminal program can use them |
 | Tern's protocol | `sunholo/tern_surface` | Taken from `oma` |
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
 | Claude's Messages API | `sunholo/anthropic_messages` | Same shape as the OpenAI one, so a harness can use both |
-| A small harness to copy | `sunholo/harness_starter` | About 230 lines on eight of these packages |
+| A small harness to copy | `sunholo/harness_starter` | About 260 lines on nine of these packages |
 | Helpers | `sunholo/subagents` | Made as a package from the start. A helper can be any program |
 | Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |
 | Sessions | This package, for now | Extract when a second harness needs them |
@@ -349,7 +350,7 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 2,100 lines of AILANG in 19 modules on nine packages, plus a short start script. The screen is 641 of them. None of it
+- About 1,800 lines of AILANG in 18 modules on ten packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
 - 162 end-to-end tests that run the real command, 39 of them in a real terminal, plus inline tests and proofs.
 

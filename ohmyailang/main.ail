@@ -16,7 +16,11 @@ import ohmyailang/brand (short)
 import ohmyailang/report (done, note, notes)
 import ohmyailang/ui (run as openScreen)
 
-import ohmyailang/extensions (Extension, reload, changes, guide, commandOf, findCommand, commandList, call)
+import pkg/sunholo/extensions/file (Extension, changes, commandOf, findCommand, commandList)
+import pkg/sunholo/extensions/guide (guide)
+import pkg/sunholo/extensions/hook (all as allHooks)
+import pkg/sunholo/extensions/load (reload)
+import pkg/sunholo/extensions/run (call)
 import pkg/sunholo/compaction/room (Wanted)
 import ohmyailang/loop (turns, host, room)
 import ohmyailang/model (Setup)
@@ -73,7 +77,7 @@ func instructions(dir: string) -> string ! {FS} {
   if dir == "" || fileExists("${dir}/.git") then here else "${instructions(parent(dir))}${here}"
 }
 
-func system(cwd: string, extDir: string) -> string ! {FS} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${if extDir == "" then "" else guide(extDir)}${instructions(cwd)}"
+func system(cwd: string, extDir: string) -> string ! {FS} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${if extDir == "" then "" else guide(extDir, allHooks())}${instructions(cwd)}"
 
 pure func extensionDir(o: Options, home: string) -> string = if o.extensions then "${home}/.oma/extensions" else ""
 

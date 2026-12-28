@@ -11,7 +11,11 @@ import std/string (join, trim)
 import pkg/sunholo/compaction/log (message, toolResult)
 import pkg/sunholo/compaction/room (Why, Full, Refused, goOn, recallTool, tooLong)
 import ohmyailang/compact as Compact (onlyNotes, recall)
-import ohmyailang/extensions (Extension, Host, reload, changes, findTool, withBuiltIns, call, refusal, rewrite)
+import pkg/sunholo/extensions/file (Extension, changes, findTool, withBuiltIns)
+import pkg/sunholo/extensions/hook (all as allHooks)
+import pkg/sunholo/extensions/load (Host, reload)
+import pkg/sunholo/extensions/run (call, refusal, rewrite)
+import pkg/sunholo/coding_tools/run (modelKeys)
 import ohmyailang/helpers (help, helperTools)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
@@ -55,7 +59,7 @@ func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[R
   }
 }
 
-export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles, dir: s.extDir, scratch: s.session }
+export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles, dir: s.extDir, scratch: s.session, hidden: modelKeys(), hooks: allHooks() }
 
 func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Process, Stream, Clock} = match findTool(exts, c.name) {
   Some(t) => {

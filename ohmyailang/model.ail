@@ -4,16 +4,19 @@ module ohmyailang/model
 -- Stream rules can stop a reply part-way.
 import std/ai (ToolCall, ToolSchema)
 import std/fs (readFileResult, writeFileResult, appendFileResult, removeFileResult, mkdirAllResult, removeDirResult, listDir)
+import std/io (eprintln)
 import std/json (Json, decode, encode, getString, getInt, getBool, getArray, jo, kv, js)
 import std/list (map, forEachE)
 import std/option (Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamEvent, SourceText, ProcessExited)
 import std/string (startsWith, contains, split, join)
-import ohmyailang/extensions (Extension, Host, objection, watches)
+import pkg/sunholo/extensions/file (Extension)
+import pkg/sunholo/extensions/load (Host)
+import pkg/sunholo/extensions/run (objection as ruled, watches)
 import ohmyailang/report (piece)
 import ohmyailang/session (decodeCall, provider)
-import ohmyailang/text (unescaped)
+import ohmyailang/text (printable, unescaped)
 import ohmyailang/tools (encodeSchemas)
 
 -- `objection` says why a stream rule stopped the reply; then nothing else in it counts.
@@ -29,6 +32,13 @@ func removeFolder(dir: string) -> Result[(), string] ! {FS} {
 }
 
 pure func ignore(r: Result[(), string]) -> () = ()
+
+-- Why the reply should stop, or "". A rule that crashes stops nothing, but the person is told.
+func objection(h: Host, exts: [Extension], tool: string, text: string) -> string ! {IO, FS, Process} {
+  let o = ruled(h, exts, tool, text)
+  forEachE(\f. eprintln(printable("\noma: ${f}")), o.failed)
+  o.why
+}
 
 type Watch = { host: Host, exts: [Extension], dir: string, on: bool, json: bool }
 
