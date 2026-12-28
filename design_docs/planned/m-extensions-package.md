@@ -1,6 +1,13 @@
 # Extensions as a package
 
-**Status:** agreed, 28 December 2026. Being built.
+**Status:** built, 28 December 2026.
+
+**Tried with real models in the starter:** GPT-6 Luna and Claude Haiku 5.5 each wrote a word-counting tool and used it, in about 20 seconds.
+Luna's first two versions did not compile; it fixed them from the compiler's messages. `extensions/look.ail` works in both harnesses.
+`extensions/keep_edits.ail` is not loaded by the starter, which says that it doesn't run `on_compact`.
+
+**Found on the way:** after an extension ran out of time, `oma` finished its job but exited as failed
+([AILANG #3008](https://github.com/sunholo-data/ailang/issues/3008)). The package works round it.
 
 ## Why
 
