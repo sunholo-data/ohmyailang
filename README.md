@@ -54,6 +54,15 @@ codes: 0 done, 1 failed, 2 stopped early.
 `--edit lines` edits by line number instead of exact text. It writes 16 to 19% less output, but didn't earn the
 default; see [what each tactic did](docs/TACTICS.md).
 
+## Skills
+
+A skill is a folder with a `SKILL.md`: instructions for one kind of job. The model is told the names and descriptions, and opens one when
+a job matches. `/skills` lists them, and `/name what to do` uses one directly. The files are the same as Claude Code's.
+
+`oma` reads `~/.oma/skills`, `~/.agents/skills` and `~/.claude/skills`, then `.agents/skills` and `.claude/skills` in the project. Yours come
+first, so a project can't replace one of them. The descriptions go to the model's provider with every message; many skills add
+some thousands of tokens. `--no-skills` leaves them out.
+
 ## Undo
 
 `/undo` puts back the files changed for your last message, helpers' changes included. Use it again to go one message further back;
@@ -204,7 +213,7 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 saved in `~/.oma/sessions`. Commands don't see the model API keys in your environment.
 
 The first start downloads the ten AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `subagents`, `tern_surface` and `undo`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `subagents`, `tern_surface` and `undo`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.

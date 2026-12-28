@@ -29,7 +29,7 @@ def oma(tmp_path):
         (home / cache).symlink_to(real)
 
     class Run:
-        dir, exe = work, OMA
+        dir, exe, home = work, OMA, tmp_path / "home"
 
         def start(self, script, *args, **env):
             self.stub = Stub(script)

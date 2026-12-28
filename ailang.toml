@@ -18,6 +18,7 @@ modules = ["ohmyailang/text"]
 "sunholo/model_choice" = "0.1.0"
 "sunholo/openai_responses" = "0.1.0"
 "sunholo/sessions" = "0.1.1"
+"sunholo/skills" = { path = "../pub/packages/skills" }
 "sunholo/subagents" = "0.1.0"
 "sunholo/tern_surface" = "0.1.0"
 "sunholo/undo" = "0.1.0"

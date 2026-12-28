@@ -235,7 +235,7 @@ def test_commands(oma):
     p = oma.start([{"say": "a"}, {"say": "b"}])
     _, err = p.communicate("/review the parser\n/review\n/nope\n/help\n/usr/bin/x fails\n", timeout=60)
     assert [m["content"] for m in oma.stub.seen[-1]["messages"] if m["role"] == "user"] == ["Review the parser closely", "/usr/bin/x fails"]
-    assert "there is no command /nope" in err and "/review  Review some code." in err
+    assert "there is no command or skill /nope" in err and "/review  Review some code." in err
     assert "cmd_review" not in tools(oma)
 
 

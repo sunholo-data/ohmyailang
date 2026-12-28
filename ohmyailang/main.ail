@@ -6,7 +6,7 @@ import std/clock (now)
 import std/env (getArgs, getEnvOr, getPid)
 import std/fs (readFileResult, fileExists)
 import std/io (print, println, eprint, eprintln, readLineOpt, exit)
-import std/list (reverse, drop, filter, flatMap)
+import std/list (reverse, drop, filter, flatMap, length as listLength)
 import std/option (Option, Some, None)
 import std/terminal (info)
 import std/result (Result, Ok, Err)
@@ -25,17 +25,19 @@ import pkg/sunholo/compaction/room (Wanted)
 import ohmyailang/loop (turns, host, room)
 import ohmyailang/model (Setup)
 import pkg/sunholo/compaction/log (fromHarness, message)
+import pkg/sunholo/skills/file (Skill, catalog, rows as skillRows)
+import pkg/sunholo/skills/folder as SkillFolder (find, asked)
 import pkg/sunholo/undo/journal (Report, news, rows as undoRows)
 import pkg/sunholo/undo/store as Undo (undo, redo)
 import ohmyailang/session (append, create, createAt, folder, latest, load, noteModel, provider)
 import ohmyailang/models (available, lacking, refusal, usual)
 import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
-export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, skills: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, skills: true, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--plain] [--json] [--resume] [PROMPT]"
+pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--no-skills] [--plain] [--json] [--resume] [PROMPT]"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(o),
@@ -57,6 +59,7 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   },
   "-e" :: f :: rest => if endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
   "--no-extensions" :: rest => parseArgs(rest, { o | extensions: false }),
+  "--no-skills" :: rest => parseArgs(rest, { o | skills: false }),
   "--no-helpers" :: rest => parseArgs(rest, { o | helpers: false }),
   "--json" :: rest => parseArgs(rest, { o | json: true }),
   "--plain" :: rest => parseArgs(rest, { o | plain: true }),
@@ -81,7 +84,15 @@ func instructions(dir: string) -> string ! {FS} {
   if dir == "" || fileExists("${dir}/.git") then here else "${instructions(parent(dir))}${here}"
 }
 
-func system(cwd: string, extDir: string) -> string ! {FS} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${if extDir == "" then "" else guide(extDir, allHooks())}${instructions(cwd)}"
+-- Skills for this project, from the working folder up to the repository root.
+func projectSkills(dir: string) -> [string] ! {FS} =
+  "${dir}/.agents/skills" :: "${dir}/.claude/skills" :: (if dir == "" || fileExists("${dir}/.git") then [] else projectSkills(parent(dir)))
+
+-- The person's own come first, so a project can't put another in place of one of them.
+func skillsFor(o: Options, home: string, cwd: string) -> [Skill] ! {FS} =
+  if o.skills then SkillFolder.find(["${home}/.oma/skills", "${home}/.agents/skills", "${home}/.claude/skills"] ++ projectSkills(cwd)) else []
+
+func system(cwd: string, extDir: string, skills: [Skill]) -> string ! {FS} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${if extDir == "" then "" else guide(extDir, allHooks())}${catalog(skills, 600)}${instructions(cwd)}"
 
 pure func extensionDir(o: Options, home: string) -> string = if o.extensions then "${home}/.oma/extensions" else ""
 
@@ -106,7 +117,7 @@ func choose(o: Options, home: string, cwd: string) -> Result[Choice, string] ! {
   }
 }
 
-func begin(o: Options, home: string, cwd: string, c: Choice) -> Result[(string, string), string] ! {FS, Env, Clock} {
+func begin(o: Options, home: string, cwd: string, c: Choice, skills: [Skill]) -> Result[(string, string), string] ! {FS, Env, Clock} {
   let dir = folder(home, cwd)
   let edit = if o.edit == "" then "text" else o.edit
   if o.resume || (o.session != "" && fileExists(o.session)) then match resumed(o, home, cwd) {
@@ -120,7 +131,7 @@ func begin(o: Options, home: string, cwd: string, c: Choice) -> Result[(string, 
     }
   } else match if o.session != "" then createAt(o.session, c.model, c.effort, edit, cwd) else create(dir, now(), getPid(), c.model, c.effort, edit, cwd) {
     Err(e) => Err(e),
-    Ok(path) => match append(path, message("system", system(cwd, extensionDir(o, home)))) {
+    Ok(path) => match append(path, message("system", system(cwd, extensionDir(o, home), skills))) {
       Err(e) => Err(e),
       Ok(_) => Ok((path, edit))
     }
@@ -133,9 +144,13 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
   -- The screen has already said what is loaded.
   notes(s.json, filter(\l. not s.json || contains(l, "was not loaded"), changes(old, exts)))
   match commandOf(line) {
-    None => answer(s, exts, line),
+    None => answer(s, exts, line, line),
+    Some(("skills", _)) => {
+      notes(s.json, if listLength(s.skills) == 0 then ["There are no skills. Put one in ~/.oma/skills/NAME/SKILL.md."] else skillRows(s.skills, 100))
+      (0, exts)
+    },
     Some(("help", _)) => {
-      notes(s.json, "/help  List the commands." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
+      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
       (0, exts)
     },
     Some(("undo", _)) => turnedBack(s, exts, undo(s.undo)),
@@ -146,16 +161,23 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
       (0, exts)
     },
     Some((name, text)) => match findCommand(exts, name) {
-      None => {
-        note(s.json, "there is no command /${name}; /help lists them")
-        (1, exts)
+      None => match SkillFolder.asked(s.skills, name, text) {
+        Some(Ok(prompt)) => answer(s, exts, line, prompt),
+        Some(Err(e)) => {
+          note(s.json, e)
+          (1, exts)
+        },
+        None => {
+          note(s.json, "there is no command or skill /${name}; /help and /skills list them")
+          (1, exts)
+        }
       },
       Some(t) => match call(host(s), t, encode(jo([kv("text", js(text))])), 120000) {
         Err(e) => {
           note(s.json, "/${name} failed: ${e}")
           (1, exts)
         },
-        Ok(prompt) => if trim(prompt) == "" then (0, exts) else answer(s, exts, prompt)
+        Ok(prompt) => if trim(prompt) == "" then (0, exts) else answer(s, exts, line, prompt)
       }
     }
   }
@@ -179,9 +201,10 @@ func turnedBack(s: Setup, exts: [Extension], r: Result[Report, string]) -> (int,
   }
 }
 
-func answer(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} {
+-- `line` is what the person typed, and `prompt` what the model gets.
+func answer(s: Setup, exts: [Extension], line: string, prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} {
   -- A helper's changes belong to the message its main run is working on.
-  let _ = if s.undo.dir == "${s.session}.undo" then Undo.begin(s.undo, prompt) else Ok(())
+  let _ = if s.undo.dir == "${s.session}.undo" then Undo.begin(s.undo, line) else Ok(())
   work(s, exts, prompt)
 }
 
@@ -218,7 +241,7 @@ func tint() -> int ! {Env} {
 
 -- Flags a screen gives each run it starts.
 pure func passedOn(o: Options) -> [string] =
-  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.helpers then [] else ["--no-helpers"]) ++ flatMap(\f. ["-e", f], o.files)
+  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.helpers then [] else ["--no-helpers"]) ++ (if o.skills then [] else ["--no-skills"]) ++ flatMap(\f. ["-e", f], o.files)
 
 func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let home = getEnvOr("HOME", "")
@@ -241,13 +264,14 @@ func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
 
 func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let model = c.model
-  match begin(o, home, getEnvOr("OMA_CWD", ""), c) {
+  let skills = skillsFor(o, home, getEnvOr("OMA_CWD", ""))
+  match begin(o, home, getEnvOr("OMA_CWD", ""), c, skills) {
     Err(e) => {
       note(o.json, e)
       1
     },
     Ok((path, edit)) => {
-      let s = { user: home, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
+      let s = { user: home, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         done(o.json, code)
