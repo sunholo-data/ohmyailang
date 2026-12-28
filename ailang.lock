@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-28T18:02:43.229648Z",
+  "generated_at": "2026-12-28T18:36:21.616929Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -185,8 +185,7 @@
       ],
       "interface_hash": "sha256:0716b23a4e962a6fa236df11987e7fdfd664a17d632ee73c60c18d3722efd5a3",
       "name": "sunholo/background_jobs",
-      "path": "../pub/packages/background-jobs",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
