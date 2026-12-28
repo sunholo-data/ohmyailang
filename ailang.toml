@@ -11,17 +11,17 @@ license = "Apache-2.0"
 modules = ["ohmyailang/text"]
 
 [dependencies]
-"sunholo/anthropic_messages" = { path = "../pub/packages/anthropic-messages" }
+"sunholo/anthropic_messages" = "0.2.0"
 "sunholo/coding_tools" = "0.1.1"
 "sunholo/compaction" = "0.2.0"
 "sunholo/extensions" = "0.1.0"
-"sunholo/mcp_servers" = { path = "../pub/packages/mcp-servers" }
+"sunholo/mcp_servers" = "0.2.0"
 "sunholo/model_choice" = "0.1.0"
-"sunholo/openai_responses" = { path = "../pub/packages/openai-responses" }
+"sunholo/openai_responses" = "0.2.0"
 "sunholo/questions" = "0.1.0"
 "sunholo/sessions" = "0.2.0"
 "sunholo/skills" = "0.1.0"
-"sunholo/subagents" = { path = "../pub/packages/subagents" }
+"sunholo/subagents" = "0.2.0"
 "sunholo/tern_surface" = "0.1.0"
 "sunholo/todo" = "0.1.0"
 "sunholo/undo" = "0.2.0"

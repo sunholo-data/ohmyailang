@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-28T19:15:58.148159Z",
+  "generated_at": "2026-12-28T19:23:19.814157Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -165,8 +165,7 @@
       ],
       "interface_hash": "sha256:5387fc754b80a0cc5de878aecdcf033e83f88901eea766a70e23100f8073e94a",
       "name": "sunholo/anthropic_messages",
-      "path": "../pub/packages/anthropic-messages",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
@@ -345,8 +344,7 @@
       ],
       "interface_hash": "sha256:1bb92e4e6a2088ffd8cc88354bec4c93239e1cf9e4972fc1334c91dc52192a39",
       "name": "sunholo/mcp_servers",
-      "path": "../pub/packages/mcp-servers",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
@@ -382,8 +380,7 @@
       ],
       "interface_hash": "sha256:604f6fabfabf0b3c9a2fe6cd3e6371514b89e440fab5d998d5e83463dc84e3c1",
       "name": "sunholo/openai_responses",
-      "path": "../pub/packages/openai-responses",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
@@ -446,8 +443,7 @@
       ],
       "interface_hash": "sha256:65cb277b456d102d1e3375fb2efc8aa6d9efcfaf21d54dcc879ca5a6943c2655",
       "name": "sunholo/subagents",
-      "path": "../pub/packages/subagents",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
