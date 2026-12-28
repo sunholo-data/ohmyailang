@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.6.4-71-g1e96f960ac-dirty",
-  "generated_at": "2026-12-28T11:14:45.046619Z",
+  "generated_at": "2026-12-28T11:20:34.849324Z",
   "generator": "ailang lock v1.6.4-71-g1e96f960ac-dirty",
   "packages": [
     {
@@ -38,8 +38,7 @@
       ],
       "interface_hash": "sha256:eda76cfdd9919c5bfba6d0e530eda0b2fc49de30b129ca4dc260f0e9c349a7b9",
       "name": "sunholo/coding_tools",
-      "path": "../pub/packages/coding-tools",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.1"
     },
     {
@@ -75,8 +74,7 @@
       ],
       "interface_hash": "sha256:75fcb0dfa60d879f2625eef2599949e3da13ebbd50b2020b05f7b28bbc3416e5",
       "name": "sunholo/extensions",
-      "path": "../pub/packages/extensions",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
