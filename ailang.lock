@@ -1,7 +1,7 @@
 {
-  "ailang_version": "v1.6.4-88-g979db9b7b",
-  "generated_at": "2026-12-28T13:08:29.329128Z",
-  "generator": "ailang lock v1.6.4-88-g979db9b7b",
+  "ailang_version": "v1.6.4-71-g1e96f960ac-dirty",
+  "generated_at": "2026-12-28T13:22:26.708231Z",
+  "generator": "ailang lock v1.6.4-71-g1e96f960ac-dirty",
   "packages": [
     {
       "ailang": ">=1.3.0",
@@ -54,8 +54,7 @@
       ],
       "interface_hash": "sha256:3aada14c95a8332696c8a979923f09bbb0e40447d73c1129bc2d66d9e373f322",
       "name": "sunholo/compaction",
-      "path": "../pub/packages/compaction",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
@@ -128,8 +127,7 @@
       ],
       "interface_hash": "sha256:4b53ffb30baed4be40fd2e171e626dfda440eca2c2ed69226236042f42524f03",
       "name": "sunholo/sessions",
-      "path": "../pub/packages/sessions",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.1"
     },
     {
