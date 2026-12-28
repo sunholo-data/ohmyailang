@@ -63,6 +63,24 @@ a job matches. `/skills` lists them, and `/name what to do` uses one directly. T
 first, so a project can't replace one of them. The descriptions go to the model's provider with every message; many skills add
 some thousands of tokens. `--no-skills` leaves them out.
 
+## MCP servers
+
+`oma` can use the tools of [MCP](https://modelcontextprotocol.io) servers. List them in `~/.oma/mcp.json`, in the format other agents use:
+
+```json
+{ "mcpServers": {
+  "files": { "command": "npx", "args": ["-y", "some-server"], "env": { "TOKEN": "${MY_TOKEN}" } },
+  "web":   { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer ${WEB_TOKEN}" } }
+} }
+```
+
+`/mcp` asks each server what it offers. A local server is started when one of its tools is first called, and again for each message, so it
+doesn't remember the last one. One with more than 12 tools is shown to the model as a single tool. `--mcp FILE.json` adds a file, and
+`--no-mcp` turns servers off. Signing in through a browser is not supported yet; remote servers need a token.
+
+A server is a program someone else wrote, and it runs as you. A project's own `.mcp.json` is used only if you name it: `--mcp .mcp.json`.
+Servers don't get your model keys unless `env` names them.
+
 ## The to-do list and questions
 
 On a longer job the model keeps a to-do list. The screen shows it while the job runs, and `/todo` shows it at any time.
@@ -221,7 +239,7 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 saved in `~/.oma/sessions`. Commands don't see the model API keys in your environment.
 
 The first start downloads the ten AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `questions`, `todo`, `subagents`, `tern_surface` and `undo`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `mcp_servers`, `questions`, `todo`, `subagents`, `tern_surface` and `undo`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.

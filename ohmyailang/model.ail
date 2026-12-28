@@ -13,6 +13,9 @@ import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith,
 import std/string (startsWith, contains, split, join)
 import pkg/sunholo/undo/store (Place)
 import pkg/sunholo/skills/file (Skill)
+import pkg/sunholo/mcp_servers/config (Server)
+import pkg/sunholo/mcp_servers/offer (Found)
+import pkg/sunholo/mcp_servers/pool as Pool (find)
 import pkg/sunholo/extensions/file (Extension)
 import pkg/sunholo/extensions/load (Host)
 import pkg/sunholo/extensions/run (objection as ruled, watches)
@@ -26,7 +29,10 @@ export type Reply = { objection: string, content: string, calls: [ToolCall], fin
 
 export type Failure = { why: string, retryable: bool }
 
-export type Setup = { user: string, undo: Place, skills: [Skill], helpers: bool, asks: bool, helper: bool, home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, url: string, extFiles: [string], extDir: string, json: bool, context: int }
+-- The MCP servers: how to run them, all that are set up, and what each offers.
+export type Mcp = { place: Pool.Place, servers: [Server], found: [Found] }
+
+export type Setup = { user: string, undo: Place, skills: [Skill], mcp: Mcp, mcpFlags: [string], helpers: bool, asks: bool, helper: bool, home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, url: string, extFiles: [string], extDir: string, json: bool, context: int }
 
 func removeFolder(dir: string) -> Result[(), string] ! {FS} {
   forEachE(\f. ignore(removeFileResult("${dir}/${f}")), listDir(dir))

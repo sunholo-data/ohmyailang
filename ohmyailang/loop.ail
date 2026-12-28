@@ -27,6 +27,8 @@ import pkg/sunholo/undo/store (saving)
 import pkg/sunholo/questions/ask as Ask (shown, take, tool)
 import pkg/sunholo/todo/list as Todo (parse, progress, take, tool)
 import pkg/sunholo/skills/file as Skills (tool)
+import pkg/sunholo/mcp_servers/offer as Offer (Found)
+import pkg/sunholo/mcp_servers/pool as Pool (find)
 import pkg/sunholo/skills/folder as SkillFolder (open)
 import pkg/sunholo/coding_tools/calls (decodeAction, describe, change, schemas)
 
@@ -44,9 +46,9 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
   }
 }
 
-func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Process, Stream, Clock} {
+func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   let (trimmed, _) = room(s, exts, Full)
-  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(schemas(s.edit) ++ helperTools(s) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ (if trimmed then [recallTool()] else []), exts)) {
+  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(schemas(s.edit) ++ helperTools(s) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools()) ++ (if trimmed then [recallTool()] else []), exts)) {
   Ok(r) => Ok(r),
   Err(f) => if tooLong(f.why) then {
     note(s.json, f.why)
@@ -64,9 +66,12 @@ func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[R
   }
 }
 
+-- A server with more tools than this is offered as one.
+export pure func mostTools() -> int = 12
+
 export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles, dir: s.extDir, scratch: s.session, hidden: modelKeys(), hooks: allHooks() }
 
-func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Process, Stream, Clock} = match findTool(exts, c.name) {
+func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match findTool(exts, c.name) {
   Some(t) => {
     started(s.json, "${c.name} ${clip(c.arguments, 200)}", join(", ", t.effects), "")
     match call(host(s), t, if trim(c.arguments) == "" then "{}" else c.arguments, 120000) { Ok(out) => clip(out, 60000), Err(e) => "error: ${clip(e, 4000)}" }
@@ -89,6 +94,9 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Proc
   } else if c.name == "skill" then {
     started(s.json, "skill ${clip(c.arguments, 200)}", "FS", "")
     SkillFolder.open(s.skills, c.arguments)
+  } else if startsWith(c.name, "mcp__") then {
+    started(s.json, "${c.name} ${clip(c.arguments, 200)}", "Process, Net", "")
+    match Pool.call(s.mcp.place, s.mcp.found, mostTools(), c.name, c.arguments) { Some(out) => clip(out, 60000), None => "error: there is no tool ${c.name}" }
   } else {
     let action = decodeAction(c.name, c.arguments)
     started(s.json, describe(action), effectsOf(action), change(action))
@@ -102,7 +110,7 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Proc
 pure func saysItAll(exts: [Extension], name: string) -> bool = (name == "todo" || name == "ask") && not isSome(findTool(exts, name))
 
 -- Extensions are read again after each call, so a new one is ready for the model's next step.
-func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extension], string] ! {IO, FS, Process, Stream, Clock} = match calls {
+func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extension], string] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match calls {
   [] => Ok(exts),
   c :: rest => {
     let no = refusal(host(s), exts, c.name, c.arguments)
@@ -119,7 +127,7 @@ func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extensi
 }
 
 -- A stream rule stopped the reply. It is dropped, and the model hears why before it tries again.
-func again(s: Setup, exts: [Extension], t: Totals, r: Reply) -> (int, Totals, [Extension]) ! {IO, FS, Process, Stream, Clock} {
+func again(s: Setup, exts: [Extension], t: Totals, r: Reply) -> (int, Totals, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   endOfText(s.json)
   note(s.json, "reply stopped by ${r.objection}")
   let _ = if r.tokensIn == 0 then noteStopped(s.session, r.objection) else noteUsage(s.session, r.tokensIn, r.cached, r.thinking, r.tokensOut)
@@ -137,7 +145,7 @@ func again(s: Setup, exts: [Extension], t: Totals, r: Reply) -> (int, Totals, [E
 }
 
 -- Exit codes: 0 done, 1 failed, 2 stopped early.
-export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) ! {IO, FS, Process, Stream, Clock} = match askAgain(s, exts, t.stops, 0) {
+export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match askAgain(s, exts, t.stops, 0) {
   Err(f) => {
     note(s.json, "${f.why}")
     (1, t, exts)

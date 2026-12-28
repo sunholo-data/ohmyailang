@@ -6,7 +6,7 @@ import std/clock (now)
 import std/env (getArgs, getEnvOr, getPid)
 import std/fs (readFileResult, fileExists)
 import std/io (print, println, eprint, eprintln, readLineOpt, exit)
-import std/list (reverse, drop, filter, flatMap, length as listLength)
+import std/list (reverse, drop, filter, flatMap, forEachE, length as listLength)
 import std/option (Option, Some, None)
 import std/terminal (info)
 import std/result (Result, Ok, Err)
@@ -29,6 +29,8 @@ import pkg/sunholo/skills/file (Skill, catalog, rows as skillRows)
 import pkg/sunholo/skills/folder as SkillFolder (find, asked)
 import pkg/sunholo/questions/ask as Ask (shown)
 import pkg/sunholo/todo/list as Todo (Item)
+import pkg/sunholo/coding_tools/run (modelKeys)
+import pkg/sunholo/mcp_servers/pool as Pool (read)
 import pkg/sunholo/undo/journal (Report, news, rows as undoRows)
 import pkg/sunholo/undo/store as Undo (undo, redo)
 import ohmyailang/text (printable)
@@ -36,11 +38,11 @@ import ohmyailang/session (append, create, createAt, folder, latest, load, noteM
 import ohmyailang/models (available, lacking, refusal, usual)
 import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
-export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, mcp: bool, mcpFiles: [string], extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, mcp: true, mcpFiles: [], extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--no-skills] [--no-questions] [--plain] [--json] [--resume] [PROMPT]"
+pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--no-skills] [--no-questions] [--mcp FILE.json] [--no-mcp] [--plain] [--json] [--resume] [PROMPT]"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(o),
@@ -62,6 +64,8 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   },
   "-e" :: f :: rest => if endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
   "--no-extensions" :: rest => parseArgs(rest, { o | extensions: false }),
+  "--mcp" :: f :: rest => parseArgs(rest, { o | mcpFiles: o.mcpFiles ++ [f] }),
+  "--no-mcp" :: rest => parseArgs(rest, { o | mcp: false }),
   "--no-questions" :: rest => parseArgs(rest, { o | questions: false }),
   -- For runs that another run starts: nobody is there to answer or to follow a list.
   "--helper" :: rest => parseArgs(rest, { o | helper: true, questions: false }),
@@ -145,12 +149,18 @@ func begin(o: Options, home: string, cwd: string, c: Choice, skills: [Skill]) ->
 }
 
 -- One line from the person: a command, or a message for the model.
-func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} {
+func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   let exts = reload(host(s), old)
   -- The screen has already said what is loaded.
   notes(s.json, filter(\l. not s.json || contains(l, "was not loaded"), changes(old, exts)))
   match commandOf(line) {
     None => answer(s, exts, line, Ask.answer(unanswered(s.session), line)),
+    Some(("mcp", _)) => {
+      forEachE(\m. note(s.json, match Pool.refresh(s.mcp.place, m) { Ok(f) => "${m.name}  ${show(listLength(f.tools))} tools", Err(e) => "${m.name}  ${e}" }), s.mcp.servers)
+      if listLength(s.mcp.servers) == 0 then note(s.json, "There are no MCP servers. Put them in ~/.oma/mcp.json.") else ()
+      if fileExists("${s.undo.cwd}/.mcp.json") then note(s.json, "This project has its own .mcp.json. If you trust it, --mcp .mcp.json uses it.") else ()
+      (0, exts)
+    },
     Some(("todo", _)) => {
       let items = todos(s.session)
       notes(s.json, if listLength(items) == 0 then ["There is no to-do list."] else Todo.rows(items))
@@ -161,7 +171,7 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
       (0, exts)
     },
     Some(("help", _)) => {
-      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
+      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/mcp  List the MCP servers, asking each what it offers." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
       (0, exts)
     },
     Some(("undo", _)) => turnedBack(s, exts, undo(s.undo)),
@@ -213,13 +223,13 @@ func turnedBack(s: Setup, exts: [Extension], r: Result[Report, string]) -> (int,
 }
 
 -- `line` is what the person typed, and `prompt` what the model gets.
-func answer(s: Setup, exts: [Extension], line: string, prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} {
+func answer(s: Setup, exts: [Extension], line: string, prompt: string) -> (int, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   -- A helper's changes belong to the message its main run is working on.
   let _ = if s.undo.dir == "${s.session}.undo" then Undo.begin(s.undo, line) else Ok(())
   work(s, exts, prompt)
 }
 
-func work(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} = match append(s.session, message("user", prompt)) {
+func work(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match append(s.session, message("user", prompt)) {
   Err(e) => {
     note(s.json, e)
     (1, exts)
@@ -231,7 +241,7 @@ func work(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {
   }
 }
 
-func chat(s: Setup, exts: [Extension]) -> int ! {IO, FS, Process, Stream, Clock} {
+func chat(s: Setup, exts: [Extension]) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   eprint("\n> ")
   match readLineOpt() {
     None => 0,
@@ -253,11 +263,13 @@ func tint() -> int ! {Env} {
   if getEnvOr("NO_COLOR", "") != "" then 0 else if has == "truecolor" || has == "24bit" then 2 else 1
 }
 
+pure func mcpFlags(o: Options) -> [string] = (if o.mcp then [] else ["--no-mcp"]) ++ flatMap(\f. ["--mcp", f], o.mcpFiles)
+
 -- Flags a screen gives each run it starts.
 pure func passedOn(o: Options) -> [string] =
-  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.helpers then [] else ["--no-helpers"]) ++ (if o.skills then [] else ["--no-skills"]) ++ (if o.questions then [] else ["--no-questions"]) ++ flatMap(\f. ["-e", f], o.files)
+  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.helpers then [] else ["--no-helpers"]) ++ (if o.skills then [] else ["--no-skills"]) ++ (if o.questions then [] else ["--no-questions"]) ++ mcpFlags(o) ++ flatMap(\f. ["-e", f], o.files)
 
-func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
+func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   let home = getEnvOr("HOME", "")
   match choose(o, home, getEnvOr("OMA_CWD", "")) {
     Err(e) => {
@@ -276,7 +288,7 @@ func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   }
 }
 
-func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, Env, Process, Stream, Clock} {
+func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   let model = c.model
   let skills = skillsFor(o, home, getEnvOr("OMA_CWD", ""))
   match begin(o, home, getEnvOr("OMA_CWD", ""), c, skills) {
@@ -285,9 +297,15 @@ func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, E
       1
     },
     Ok((path, edit)) => {
-      let s = { user: home, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
+      -- A project's own .mcp.json could start any program, so it is read only if the person names it.
+      let place = { dir: "${home}/.oma/mcp", id: show(getPid()), hidden: modelKeys(), client: "oma" }
+      let (servers, wrong) = if o.mcp && not screen then Pool.read(o.mcpFiles ++ ["${home}/.oma/mcp.json"]) else ([], [])
+      let (found, bad) = Pool.find(place, servers)
+      notes(o.json, wrong ++ bad)
+      let s = { user: home, mcp: { place: place, servers: servers, found: found }, mcpFlags: mcpFlags(o), skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
+        Pool.stop(place, servers)
         done(o.json, code)
         code
       } else if screen then openScreen({
@@ -298,7 +316,9 @@ func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, E
         let exts = reload(host(s), [])
         notes(false, changes([], exts))
         match unanswered(s.session) { [] => (), qs => eprintln("\n${printable(Ask.shown(qs))}") }
-        chat(s, exts)
+        let code = chat(s, exts)
+        Pool.stop(place, servers)
+        code
       }
     }
   }
@@ -316,7 +336,7 @@ func listModels(home: string, cwd: string) -> int ! {IO, FS, Env} {
   0
 }
 
-export func main() -> () ! {IO, FS, Env, Process, Stream, Clock} = match parseArgs(getArgs(), defaults()) {
+export func main() -> () ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match parseArgs(getArgs(), defaults()) {
   Err(e) => {
     eprintln("oma: ${e}")
     exit(1)

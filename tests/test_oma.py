@@ -313,7 +313,7 @@ def test_openrouter_knows_the_app_and_sees_one_session(oma, tmp_path):
     assert oma([{"tools": [["bash", {"command": "true"}]]}, {"say": "ok"}], "hi", OMA_AILANG=str(fake)) == 0, oma.err
     calls = [l for l in log.read_text().splitlines() if "worker.ail" in l]
     main = next(l for l in log.read_text().splitlines() if "main.ail" in l)
-    assert "--caps IO,FS,Env,Process,Stream,Clock " in main and "--stream-allow-domains none.invalid " in main  # no way out to the network
+    assert "--caps IO,FS,Env,Process,Stream,SharedMem,Clock,Net " in main and "--stream-allow-domains none.invalid " in main  # no way out to the network
     assert len(calls) == 2 and len({c.split()[0] for c in calls}) == 1 and calls[0].startswith("oma-")
     for part in ("--openrouter-referer https://github.com/sunholo-data/ohmyailang", "--openrouter-title Oh My AILANG", "--openrouter-categories cli-agent"):
         assert part in calls[0]

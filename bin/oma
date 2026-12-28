@@ -45,7 +45,8 @@ if grep -q '^[[:space:]]*key[[:space:]]' "$HOME/.oma/models" 2>/dev/null; then
     unset value
   fi
 fi
-exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,Clock \
+exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,SharedMem,Clock,Net \
+  --net-allow-http --net-allow-localhost --net-timeout 300s \
   --process-allowlist "$OMA_AILANG,$OMA_HOME/bin/oma,sh,grep,find" --process-timeout 600s \
   --stream-allow-domains none.invalid --stream-idle-timeout 1h --stream-max-duration 2h --stream-max-message 16MB \
   --no-print --entry main "$OMA_HOME/ohmyailang/main.ail" -- "$@"

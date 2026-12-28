@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.6.4-90-g2f0a3f479",
-  "generated_at": "2026-12-28T14:09:18.05974Z",
+  "generated_at": "2026-12-28T14:16:02.276489Z",
   "generator": "ailang lock v1.6.4-90-g2f0a3f479",
   "packages": [
     {
@@ -75,6 +75,49 @@
       "interface_hash": "sha256:75fcb0dfa60d879f2625eef2599949e3da13ebbd50b2020b05f7b28bbc3416e5",
       "name": "sunholo/extensions",
       "source": "registry",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.0.0-rc.4",
+      "content_hash": "sha256:3fd173e0c328f9e040b8dd97d845577883adbc6c31f4c67dd1e9592239a1ff22",
+      "effects": [
+        "Env",
+        "IO",
+        "Net"
+      ],
+      "exports": [
+        "sunholo/mcp_client/client",
+        "sunholo/mcp_client/jsonrpc",
+        "sunholo/mcp_client/sse"
+      ],
+      "interface_hash": "sha256:94861610ad7bf0e45066718a865b0bcc988e1efb33b8d384a73b98ce5264bb05",
+      "name": "sunholo/mcp_client",
+      "source": "registry",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.3.0",
+      "content_hash": "sha256:96acced05e30043682ea07d4cbb493c0e6d6306a0f0f85764d9c9a15182e33ad",
+      "effects": [
+        "Clock",
+        "Env",
+        "FS",
+        "IO",
+        "Net",
+        "Process",
+        "SharedMem",
+        "Stream"
+      ],
+      "exports": [
+        "sunholo/mcp_servers/config",
+        "sunholo/mcp_servers/offer",
+        "sunholo/mcp_servers/pipe",
+        "sunholo/mcp_servers/pool"
+      ],
+      "interface_hash": "sha256:be435c2e1523d6e855dd49430ea30309df80b789b764fd7fdba7f677d7d8e191",
+      "name": "sunholo/mcp_servers",
+      "path": "../pub/packages/mcp-servers",
+      "source": "path",
       "version": "0.1.0"
     },
     {
