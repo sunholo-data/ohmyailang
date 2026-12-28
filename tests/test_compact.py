@@ -68,16 +68,31 @@ def test_nothing_happens_below_the_limit(oma):
     assert left_out(oma.results()) == [False, False] and "recall" not in tools(oma) and "room" not in oma.err
 
 
-def test_results_the_model_has_not_seen_always_stay(oma):
+def test_new_results_too_big_to_fit_are_shortened_and_the_rest_can_be_had(oma):
     big(oma, "a", "b", "c", lines=900)
-    assert oma([{"tools": [["read", {"path": n}] for n in "abc"]}, {"say": "ok"}], *LIMIT, "go") == 0
-    assert left_out(oma.results()) == [False] * 3
+    (oma.dir / "small").write_text("tiny")
+    script = [{"tools": [["read", {"path": n}] for n in ["a", "small", "b", "c"]]}, {"tools": [["recall", {"n": 3, "from": 4000}]]}, {"say": "ok"}]
+    assert oma(script, *LIMIT, "go") == 0, oma.err
+    a, small, b, c = oma.results(1)
+    assert "tiny" in small and "not shown" not in small
+    assert all(f"{n} line 0\n" in t and f"{n} line 899" in t and f"{n} line 450\n" not in t for n, t in zip("abc", (a, b, c)))
+    assert 9000 < sum(map(len, oma.results(1))) <= 12000 and "3 new tool results were too long to fit" in oma.err
+    assert "recall" in tools(oma, 1) and "b line 899" in oma.results(2)[4] and "b line 0\n" not in oma.results(2)[4]
+    assert "b line 450" in oma.sessions()[0].read_text()  # the session lost nothing
+
+
+def test_a_refusal_caused_by_new_results_is_recovered(oma):
+    big(oma, "a", "b", lines=3000)
+    no = {"status": 400, "why": "prompt is too long: 210000 tokens > 200000 maximum"}
+    assert oma([{"tools": [["read", {"path": n}] for n in "ab"]}, no, no, {"say": "ok"}], "go") == 0, oma.err
+    sizes = [sum(map(len, oma.results(i))) for i in (1, 2, 3)]
+    assert sizes[1] <= sizes[0] / 2 + 10 and sizes[2] <= sizes[1] / 2 + 10
 
 
 def test_a_small_saving_is_not_worth_it(oma):
     (oma.dir / "a").write_text("x" * 1200)
     big(oma, "b")
-    assert oma([read("a"), read("b", **{"in": 9000}), {"say": "ok"}], *LIMIT, "go") == 0
+    assert oma([read("a"), read("b", **{"in": 3000}), {"say": "ok"}], *LIMIT, "go") == 0
     assert left_out(oma.results()) == [False, False] and ASK not in json.dumps(oma.stub.seen) and "made room" not in oma.err
 
 

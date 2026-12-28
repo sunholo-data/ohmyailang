@@ -66,6 +66,9 @@ Costs are the most each run can have cost. One Haiku run was stopped at the mone
 
 **The limit was not held.** With a limit of 24,000, the largest request in each run alone was 35,000 to 68,000 tokens. A result the model has not seen yet is never
 left out, and both models read many files in one step. At a model's real limit such a request would be refused, and nothing could be
-left out to save it. This needs fixing before the small limit can be called tested.
+left out to save it.
+
+**Changed since:** new results that take a conversation more than a quarter over the limit are now shortened. The model gets the start and
+end of each and can ask for the rest. This is tested with a scripted model; the runs above were not repeated.
 
 Again: `python3 bench/long_bench.py`. The data is in `bench/results/long-*.jsonl`.
