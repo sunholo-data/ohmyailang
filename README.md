@@ -79,7 +79,16 @@ doesn't remember the last one. One with more than 12 tools is shown to the model
 `--no-mcp` turns servers off. Signing in through a browser is not supported yet; remote servers need a token.
 
 A server is a program someone else wrote, and it runs as you. A project's own `.mcp.json` is used only if you name it: `--mcp .mcp.json`.
-Servers don't get your model keys unless `env` names them.
+Servers don't get your model or search keys unless `env` names them.
+
+## The web
+
+The model can read a web page: `web_fetch` gives it the main part as Markdown. With a key for [Ollama](https://ollama.com), Brave, Exa or Tavily
+in `OLLAMA_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY` or `TAVILY_API_KEY`, it can search too. The first key it finds is used; `--search exa`
+or `WEB_SEARCH=exa` chooses, and `off` turns searching off. `--no-web` turns off both.
+
+A page can try to talk the model into something. The model is told that others wrote it, but nothing enforces that. Searches go to the
+service you chose. Pages that a browser must draw first, PDFs and pages behind a sign-in can't be read this way.
 
 ## The to-do list and questions
 
@@ -236,10 +245,10 @@ The model can `read`, `write`, `edit`, `bash`, `grep` and `glob`. After it chang
 result includes what `ailang check` says, and `ailang verify` if the file has contracts.
 
 `AGENTS.md`, or else `CLAUDE.md`, is read from the current folder up to the repository root. Sessions are
-saved in `~/.oma/sessions`. Commands don't see the model API keys in your environment.
+saved in `~/.oma/sessions`. Commands don't see the model and search API keys in your environment.
 
-The first start downloads the ten AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `mcp_servers`, `questions`, `todo`, `subagents`, `tern_surface` and `undo`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `mcp_servers`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.

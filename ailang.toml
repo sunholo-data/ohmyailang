@@ -25,6 +25,7 @@ modules = ["ohmyailang/text"]
 "sunholo/tern_surface" = "0.1.0"
 "sunholo/todo" = "0.1.0"
 "sunholo/undo" = "0.1.0"
+"sunholo/web_pages" = { path = "../pub/packages/web-pages" }
 "sunholo/terminal_ui" = "0.4.1"
 
 [effects]

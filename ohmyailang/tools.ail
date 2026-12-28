@@ -12,12 +12,16 @@ import std/string (endsWith, startsWith)
 import pkg/sunholo/coding_tools/calls (Action, Read, Write, Edit, EditLines, Bash, Bad)
 import pkg/sunholo/coding_tools/check (ailangCheck)
 import pkg/sunholo/coding_tools/run (modelKeys, run as runTool)
+import pkg/sunholo/web_pages/web (keyNames)
 
 -- Files in `ext` are checked by the extension loader, not here.
 export type Place = { ailang: string, edit: string, seen: string, ext: string }
 
+-- The keys that commands, extensions and MCP servers don't get to see.
+export pure func hiddenKeys() -> [string] = modelKeys() ++ keyNames()
+
 export func run(a: Action, at: Place) -> string ! {FS, Process} =
-  runTool(a, { edit: at.edit, seen: at.seen, hidden: modelKeys() }, \path text. if at.ext != "" && startsWith(path, "${at.ext}/") then "" else ailangCheck(at.ailang, path, text))
+  runTool(a, { edit: at.edit, seen: at.seen, hidden: hiddenKeys() }, \path text. if at.ext != "" && startsWith(path, "${at.ext}/") then "" else ailangCheck(at.ailang, path, text))
 
 export pure func encodeSchemas(ts: [ToolSchema]) -> string = encode(ja(map(\t. jo([kv("name", js(t.name)), kv("description", js(t.description)), kv("parameters", js(t.parameters))]), ts)))
 

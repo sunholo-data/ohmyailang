@@ -15,20 +15,20 @@ import pkg/sunholo/extensions/file (Extension, changes, findTool, withBuiltIns)
 import pkg/sunholo/extensions/hook (all as allHooks)
 import pkg/sunholo/extensions/load (Host, reload)
 import pkg/sunholo/extensions/run (call, refusal, rewrite)
-import pkg/sunholo/coding_tools/run (modelKeys)
 import ohmyailang/helpers (help, helperTools)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/report (endOfText, listed, note, notes, piece, started, finished, used)
 import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider, unanswered)
 import pkg/sunholo/coding_tools/text (clip)
-import ohmyailang/tools (effectsOf, fileOf, run)
+import ohmyailang/tools (effectsOf, fileOf, hiddenKeys, run)
 import pkg/sunholo/undo/store (saving)
 import pkg/sunholo/questions/ask as Ask (shown, take, tool)
 import pkg/sunholo/todo/list as Todo (parse, progress, take, tool)
 import pkg/sunholo/skills/file as Skills (tool)
 import pkg/sunholo/mcp_servers/offer as Offer (Found)
 import pkg/sunholo/mcp_servers/pool as Pool (find)
+import pkg/sunholo/web_pages/web as WebTools (keyNames)
 import pkg/sunholo/skills/folder as SkillFolder (open)
 import pkg/sunholo/coding_tools/calls (decodeAction, describe, change, schemas)
 
@@ -48,7 +48,7 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
 
 func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   let (trimmed, _) = room(s, exts, Full)
-  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(schemas(s.edit) ++ helperTools(s) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools()) ++ (if trimmed then [recallTool()] else []), exts)) {
+  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(schemas(s.edit) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools()) ++ (if trimmed then [recallTool()] else []), exts)) {
   Ok(r) => Ok(r),
   Err(f) => if tooLong(f.why) then {
     note(s.json, f.why)
@@ -69,7 +69,7 @@ func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[R
 -- A server with more tools than this is offered as one.
 export pure func mostTools() -> int = 12
 
-export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles, dir: s.extDir, scratch: s.session, hidden: modelKeys(), hooks: allHooks() }
+export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles, dir: s.extDir, scratch: s.session, hidden: hiddenKeys(), hooks: allHooks() }
 
 func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match findTool(exts, c.name) {
   Some(t) => {
@@ -94,6 +94,9 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env,
   } else if c.name == "skill" then {
     started(s.json, "skill ${clip(c.arguments, 200)}", "FS", "")
     SkillFolder.open(s.skills, c.arguments)
+  } else if s.web.on && (c.name == "web_fetch" || c.name == "web_search") then {
+    started(s.json, "${c.name} ${clip(c.arguments, 200)}", "Net", "")
+    match WebTools.call(s.web.search, c.name, c.arguments) { Some(out) => out, None => "error: there is nothing to search the web with" }
   } else if startsWith(c.name, "mcp__") then {
     started(s.json, "${c.name} ${clip(c.arguments, 200)}", "Process, Net", "")
     match Pool.call(s.mcp.place, s.mcp.found, mostTools(), c.name, c.arguments) { Some(out) => clip(out, 60000), None => "error: there is no tool ${c.name}" }
