@@ -341,7 +341,8 @@ change only when it can't, or when every harness would need the same workaround.
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
 | Claude's Messages API | `sunholo/anthropic_messages` | Same shape as the OpenAI one, so a harness can use both |
 | Skills | `sunholo/skills` | `/skills`, `/name` and the `skill` tool. Unlike oh-my-pi, `oma` also reads your own Claude Code skills. The starter uses it too |
-| MCP servers | `sunholo/mcp_servers` | On `sunholo/mcp_client`, with local servers added. AILANG starts a program with its input or its output open, not both, so a named pipe carries the input. oh-my-pi keeps servers alive between messages and can sign in; this can't yet |
+| MCP servers | `sunholo/mcp_servers` | On `sunholo/mcp_client`, with local servers added. AILANG starts a program with its input or its output open, not both, so a named pipe carries the input. oh-my-pi keeps servers alive between messages |
+| Signing in to MCP servers | `sunholo/mcp_login` | `/login` opens the browser, and AILANG's own web server catches the answer; or the address is pasted, for a browser on another machine. Tested with a strict service of our own, not yet with a real one |
 | Web pages and search | `sunholo/web_pages` | `web_fetch` and `web_search`. HTML, PDFs and Office files become Markdown in `sunholo/ailang_parse`. oh-my-pi reads addresses with its `read` tool, knows some thirty search services, and has a browser |
 | To-do list | `sunholo/todo` | The model sends the whole list; the newest call is the list, so nothing else is stored. oh-my-pi has phases and seven operations |
 | Questions | `sunholo/questions` | A question ends the turn, and the next message is the answer, so no run waits. oh-my-pi keeps the run open and draws HTML forms |

@@ -78,7 +78,12 @@ some thousands of tokens. `--no-skills` leaves them out.
 
 `/mcp` asks each server what it offers. A local server is started when one of its tools is first called, and again for each message, so it
 doesn't remember the last one. One with more than 12 tools is shown to the model as a single tool. `--mcp FILE.json` adds a file, and
-`--no-mcp` turns servers off. Signing in through a browser is not supported yet; remote servers need a token.
+`--no-mcp` turns servers off.
+
+`/login NAME` signs in to a remote server through your browser, and `/logout NAME` forgets it. If your browser is on another machine, as
+over `ssh`, the page you end on doesn't load. Copy its address and type `/login NAME ADDRESS`. Logins are kept in `~/.oma/mcp/logins`, in
+files only you can read, and renewed as needed. A service that knows only programs registered by hand, such as GitHub's, needs an id from it:
+`"oauth": { "clientId": "...", "clientSecret": "${SECRET}", "callbackPort": 8765 }` beside `url`.
 
 A server is a program someone else wrote, and it runs as you. A project's own `.mcp.json` is used only if you name it: `--mcp .mcp.json`.
 Servers don't get your model or search keys unless `env` names them.

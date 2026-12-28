@@ -1,0 +1,19 @@
+{
+  "client_id": "https://www.sunholo.com/ohmyailang/client.json",
+  "client_name": "Oh My AILANG",
+  "client_uri": "https://www.sunholo.com/ohmyailang/",
+  "logo_uri": "https://www.sunholo.com/ohmyailang/logo.svg",
+  "redirect_uris": [
+    "http://127.0.0.1/callback",
+    "http://localhost/callback"
+  ],
+  "application_type": "native",
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}

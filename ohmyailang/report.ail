@@ -25,6 +25,9 @@ export func endOfText(json: bool) -> () ! {IO} = if json then event(jo([kv("text
 
 export func note(json: bool, line: string) -> () ! {IO} = if json then event(jo([kv("note", js(line))])) else eprintln("oma: ${printable(line)}")
 
+-- An address to open. It is never broken into lines, so that it can be clicked or copied.
+export func address(json: bool, url: string) -> () ! {IO} = if json then event(jo([kv("open", js(url))])) else eprintln(printable(url))
+
 export func notes(json: bool, lines: [string]) -> () ! {IO} = forEachE(\l. note(json, l), lines)
 
 -- `effects` are what the call may touch; `change` is what an edit takes out and puts in.

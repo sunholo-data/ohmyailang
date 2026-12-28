@@ -48,7 +48,7 @@ fi
 # The most a web page or file may hold.
 AILANG_NET_MAX_BYTES=${AILANG_NET_MAX_BYTES:-50MB}
 export AILANG_NET_MAX_BYTES
-exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,SharedMem,Clock,Net \
+exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,SharedMem,Clock,Net,Rand \
   --net-allow-http --net-allow-localhost --net-timeout 300s \
   --process-allowlist "$OMA_AILANG,$OMA_HOME/bin/oma,sh,grep,find,mktemp,pdftotext,pdftohtml,pdftoppm,pdfinfo,pdfimages" --process-timeout 600s \
   --stream-allow-domains none.invalid --stream-idle-timeout 1h --stream-max-duration 2h --stream-max-message 16MB \

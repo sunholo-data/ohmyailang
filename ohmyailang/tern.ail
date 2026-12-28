@@ -7,7 +7,7 @@ import std/list (map, foldl, filter, last)
 import std/math (intToFloat)
 import std/option (Some, None, getOrElse)
 import std/string (split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
-import ohmyailang/pieces (Piece, Words, Said, Call, Result, Note, Hint, Ended, Welcome, Facts, Bottom)
+import ohmyailang/pieces (Piece, Words, Said, Call, Result, Note, Hint, Link, Ended, Welcome, Facts, Bottom)
 import pkg/sunholo/tern_surface/surface (node, add, set, append, focus)
 
 -- `n` numbers the nodes, `text` and `tool` are the open ones, `dock` what the bottom last said.
@@ -113,6 +113,7 @@ export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Jso
     ({ p | tool: "" }, set(p.tool, state) :: (if trim(text) == "" || (p.changed && not failed && lines < 2) then [] else [add(p.tool, "${p.tool}o", node("${p.tool}o", "ansi", [kv("text", js(text))], []))]))
   },
   Note(t) => block(p, "text", [kv("spans", ja([span(t, "muted")])), kv("chatPart", js("notice"))], []),
+  Link(url) => block(p, "text", [kv("text", js(url)), kv("chatPart", js("notice"))], []),
   Hint(ls) => block(p, "ansi", [kv("text", js(join("\n", filter(\l. l != "", ls)))), kv("chatPart", js("notice"))], []),
   Ended(failed, word, seconds) => {
     let (q, ops) = settled(p)
