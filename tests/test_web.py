@@ -21,7 +21,7 @@ def web():
             seen.append(self.headers.get("Authorization"))
             page = "<title>Home</title><nav>menu</nav><h1>Hi</h1><p><a href='/next'>next</a></p>" if self.command == "GET" else json.dumps({"results": [{"title": "T", "url": "https://a.b", "content": "words"}]})
             self.send_response(200)
-            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Type", "application/octet-stream" if "." in self.path else "text/html")
             self.end_headers()
             self.wfile.write(page.encode())
 
@@ -46,6 +46,12 @@ def test_a_page_and_a_search(oma, web):
     page, found, key = oma.results()
     assert page.endswith(f"Title: Home\n\n# Hi\n\n[next]({url}/next)") and found.endswith("[1] T\nhttps://a.b\nwords") and "key:." in key
     assert seen == [None, "Bearer fake"] and "> web_fetch" in oma.err and "Bearer" not in oma.err
+
+
+def test_a_file_is_read_with_the_programs_oma_allows(oma, web):
+    assert oma([{"tools": [["web_fetch", {"url": f"{web[0]}/letter.odt"}], ["web_fetch", {"url": f"{web[0]}/paper.pdf"}]]}, {"say": "ok"}], "hi", TMPDIR=str(oma.dir)) == 0, oma.err
+    letter, paper = oma.results()
+    assert "as odt" in letter and "as pdf" in paper and "allow" not in (letter + paper).lower()  # neither is a real file, but each was tried
 
 
 def test_what_is_offered(oma):

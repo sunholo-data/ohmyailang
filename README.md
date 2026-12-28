@@ -83,12 +83,13 @@ Servers don't get your model or search keys unless `env` names them.
 
 ## The web
 
-The model can read a web page: `web_fetch` gives it the main part as Markdown. With a key for [Ollama](https://ollama.com), Brave, Exa or Tavily
+The model can read a web page: `web_fetch` gives it the main part as Markdown. It reads PDFs (with `pdftotext` and
+`pdftohtml` from poppler), Office files and e-books the same way, on your machine. With a key for [Ollama](https://ollama.com), Brave, Exa or Tavily
 in `OLLAMA_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY` or `TAVILY_API_KEY`, it can search too. The first key it finds is used; `--search exa`
 or `WEB_SEARCH=exa` chooses, and `off` turns searching off. `--no-web` turns off both.
 
 A page can try to talk the model into something. The model is told that others wrote it, but nothing enforces that. Searches go to the
-service you chose. Pages that a browser must draw first, PDFs and pages behind a sign-in can't be read this way.
+service you chose. Pages that a browser must draw first, scanned PDFs and pages behind a sign-in can't be read this way.
 
 ## The to-do list and questions
 
