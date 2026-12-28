@@ -31,7 +31,7 @@ export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBe
     node("help", "ansi", [kv("hidden", jb(true)), kv("role", js("oma.run"))], []),
     node("next", "text", [kv("hidden", jb(true)), kv("chatPart", js("queue")), kv("role", js("oma.run"))], []),
     node("box", "col", [kv("composerPart", js("composer"))], [
-      node("ed", "editor", [kv("placeholder", js("Ask for a change, or /help")), kv("prompt", ja([span("λ ", "accent")])), kv("maxLines", jint(10)), kv("markdown", jb(true))], []),
+      node("ed", "editor", [kv("placeholder", js("Ask for a change. Tab changes the model, /help lists commands")), kv("prompt", ja([span("λ ", "accent")])), kv("maxLines", jint(10)), kv("markdown", jb(true))], []),
       node("bar", "row", [kv("composerPart", js("bar")), kv("gap", js("md"))], [
         node("bar.m", "text", [kv("composerPart", js("model"))], []), node("bar.c", "meter", [kv("composerPart", js("usage"))], []), node("bar.u", "text", [kv("composerPart", js("extras"))], [])
       ])

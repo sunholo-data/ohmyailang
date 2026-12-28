@@ -157,7 +157,7 @@ In [Tern](https://stencil.so/tern), `oma` hands the drawing over: Tern shows the
 tool cards that open and close, highlighted code, and tables. It is on by itself, over `ssh` too; `TERN_TSP=0` turns it off. Inside
 tmux, screen or zellij you get the usual screen.
 
-![A bug fixed in Tern](assets/tern.png)
+![An answer in Tern, with a flow chart, a formula, a tip and a table](docs/demo/tern-rich.png)
 
 ## Extensions
 
@@ -259,6 +259,15 @@ The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`,
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
+
+## Build your own harness
+
+We are making AILANG a kit for harnesses: each part is a [package](https://github.com/sunholo-data/ailang-packages#harness-packages)
+that plugs in and out. `oma` is made of them, and none of them knows about `oma`. To start your own, copy
+[`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter), a whole coding agent in one file.
+
+[Motoko](https://github.com/arniwesth/motoko_agent) is another harness written in AILANG. It is a separate project with
+its own extensions, and its session driver runs against a simulated world, so that failures can be replayed and checked.
 
 ## Work on it
 

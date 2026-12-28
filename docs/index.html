@@ -55,11 +55,13 @@ nav img{width:34px;height:30px}
 .does p{color:var(--soft);margin:0}
 .tern{background:#f4ede2;color:#1c1410}
 .tern .two{display:grid;grid-template-columns:1fr 1.5fr;gap:44px;align-items:center}
+.tern h2+p+p+img{margin-top:26px}
 .tern img{width:100%;height:auto;border-radius:12px;box-shadow:0 14px 40px #1c141040;display:block}
 .parts{list-style:none;padding:0;margin:30px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 44px}
 .parts li{border-top:1px solid #ffffff26;padding:12px 0 14px}
 .parts a{font:700 15px 'JetBrains Mono',ui-monospace,monospace;color:var(--gold)}
 .parts span{display:block;color:var(--soft);font-size:15px;line-height:1.4;margin-top:3px}
+.next{margin-top:clamp(36px,5vw,64px)}
 .install{background:linear-gradient(160deg,var(--red),#c9560f);color:#fff}
 .install .two{display:grid;grid-template-columns:1fr 1.35fr;gap:28px 48px;align-items:start}
 pre{background:var(--night);color:#e8e6e1;padding:18px 20px;border-radius:10px;overflow-x:auto;margin:0 0 12px;line-height:1.7}
@@ -72,7 +74,7 @@ footer p{max-width:none}
 </head>
 <body>
 <header class="band top">
-  <nav><a href="#top"><img src="logo.svg" alt="">oma</a><a href="#does">What it does</a><a href="#packages">Packages</a><a href="#install">Install</a><a href="https://github.com/sunholo-data/ohmyailang">GitHub</a></nav>
+  <nav><a href="#top"><img src="logo.svg" alt="">oma</a><a href="#does">What it does</a><a href="#packages">Build a harness</a><a href="#install">Install</a><a href="https://github.com/sunholo-data/ohmyailang">GitHub</a></nav>
   <div class="hero" id="top">
     <h1>A coding agent that writes its own tools</h1>
     <p>Oh My AILANG runs in your terminal and is written only in <a href="https://ailang.sunholo.com">AILANG</a>. When it needs a tool it doesn't have, it writes one, the compiler checks it, and the next step uses it.</p>
@@ -103,15 +105,22 @@ footer p{max-width:none}
 
 <section class="band tern">
   <div class="two">
-    <div><h2>At home in Tern</h2><p>In the <a href="https://stencil.so/tern">Tern</a> terminal, <code>oma</code> hands the drawing over. You get real tables, highlighted code and tool cards that open and close, over <code>ssh</code> too. Any other terminal gets the screen above.</p></div>
-    <img src="demo/tern.png" width="1300" height="975" loading="lazy" alt="The same bug fix in Tern, with a table, a checklist and highlighted code">
+    <div><h2>At home in Tern</h2><p>In the <a href="https://stencil.so/tern">Tern</a> terminal, <code>oma</code> hands the drawing over. Diagrams, formulas and tables are drawn as such, code is highlighted, and tool cards open and close. It works over <code>ssh</code> too.</p><p>Any other terminal gets the screen above.</p><img src="demo/tern-intro.png" width="1400" height="784" loading="lazy" alt="Oh My AILANG just opened in Tern"></div>
+    <img src="demo/tern-rich.png" width="1400" height="1204" loading="lazy" alt="An answer in Tern with a flow chart, a formula, a tip and a table">
   </div>
 </section>
 
 <section class="band" id="packages">
-  <h2>Take it apart and build your own</h2>
-  <p class="wide"><span>Nearly everything in <code>oma</code> is a package that knows nothing about <code>oma</code>. Swap one, or start from <a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter"><code>harness_starter</code></a>: a whole coding agent in one file of about 340 lines.</span></p>
+  <h2>AILANG is becoming a kit for harnesses</h2>
+  <p class="wide"><span>A harness is everything around the model: the loop, the tools, the memory, the screen. We are turning each part into an AILANG package that plugs in and out. <code>oma</code> is made of them, and none of them knows about <code>oma</code>.</span></p>
+  <p class="wide"><span>Each package's types say what it may touch, so you can see what a part could do before you plug it in.</span></p>
   <ul class="parts" id="parts"></ul>
+  <h2 class="next">Three harnesses to look at</h2>
+  <div class="does">
+    <div><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to copy. A whole coding agent in one file of about 340 lines, on the packages above. Change the prompt, the tools or the screen.</p></div>
+    <div><h3><a href="https://github.com/sunholo-data/ohmyailang">Oh My AILANG</a></h3><p>The one for trying tactics, in the style of oh-my-pi. Most have a switch, so you can measure a job with and without them.</p></div>
+    <div><h3><a href="https://github.com/arniwesth/motoko_agent">Motoko</a></h3><p>A separate project, also in AILANG, with its own extensions. Its session driver runs against a simulated world, so failures can be replayed and checked. Its code is written by agents.</p></div>
+  </div>
 </section>
 
 <section class="band install" id="install">
