@@ -4,12 +4,14 @@ module ohmyailang/session
 -- The model worker reads the same file, so the conversation has a single copy.
 import std/ai (Message, ToolCall)
 import std/json (Json, getString, jo, kv, js, jint)
-import std/list (map, any, last, filterMap)
+import std/list (map, any, last, filter, filterMap)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/string (split, startsWith, contains)
 import pkg/sunholo/openai_responses/wire (Native)
-import pkg/sunholo/compaction/log (Entry, Said, message, toolResult, encode as line, decode as entry)
+import pkg/sunholo/compaction/log (Entry, Said, isPerson, message, toolResult, encode as line, decode as entry)
+import pkg/sunholo/questions/ask (Question, waiting)
+import pkg/sunholo/todo/list as Todo (Item, current)
 import pkg/sunholo/sessions/file as File (parse, own)
 import pkg/sunholo/sessions/store as Store (folder as folderIn)
 
@@ -51,6 +53,11 @@ pure func foldText(xs: [string]) -> string = match xs { [] => "", x :: r => "${x
 pure func foldRoles(xs: [Message]) -> string = match xs { [] => "", x :: r => "${x.role} ${foldRoles(r)}" }
 
 export func load(path: string) -> Result[Session, string] ! {FS} = match Store.load(path) { Ok(f) => Ok(fromFile(f)), Err(e) => Err(e) }
+
+-- What the model asked and nobody answered yet, and its to-do list. Both are in the calls it made.
+export func unanswered(path: string) -> [Question] ! {FS} = match load(path) { Ok(s) => waiting(filter(\m. m.role != "user" || isPerson(m), s.messages)), Err(_) => [] }
+
+export func todos(path: string) -> [Item] ! {FS} = match load(path) { Ok(s) => current(s.messages), Err(_) => [] }
 
 export func add(path: string, e: Entry) -> Result[(), string] ! {FS} = Store.add(path, e)
 

@@ -63,6 +63,14 @@ a job matches. `/skills` lists them, and `/name what to do` uses one directly. T
 first, so a project can't replace one of them. The descriptions go to the model's provider with every message; many skills add
 some thousands of tokens. `--no-skills` leaves them out.
 
+## The to-do list and questions
+
+On a longer job the model keeps a to-do list. The screen shows it while the job runs, and `/todo` shows it at any time.
+
+When a decision is yours, the model can ask. The question ends its turn: type the number of your choice, or answer in your own words. You
+can leave and answer later with `oma --resume`. A command in a script, where nobody could answer, is never asked, and neither are helpers.
+`--no-questions` turns them off.
+
 ## Undo
 
 `/undo` puts back the files changed for your last message, helpers' changes included. Use it again to go one message further back;
@@ -213,7 +221,7 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 saved in `~/.oma/sessions`. Commands don't see the model API keys in your environment.
 
 The first start downloads the ten AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `subagents`, `tern_surface` and `undo`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `questions`, `todo`, `subagents`, `tern_surface` and `undo`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.

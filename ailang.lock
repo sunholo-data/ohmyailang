@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.6.4-89-gc0044db1b",
-  "generated_at": "2026-12-28T13:57:24.261573Z",
+  "generated_at": "2026-12-28T14:00:53.361926Z",
   "generator": "ailang lock v1.6.4-89-gc0044db1b",
   "packages": [
     {
@@ -116,6 +116,21 @@
     },
     {
       "ailang": ">=1.3.0",
+      "content_hash": "sha256:e8b0ffcc65b90aa710d709e4ecf2c997132ac67d71efec689b2912a57fa8fc43",
+      "effects": [
+        "IO"
+      ],
+      "exports": [
+        "sunholo/questions/ask"
+      ],
+      "interface_hash": "sha256:f5a77f6e5d6ad480b99932b0b9d513398827aead9a4e2cfb8066ca0beb22cf7f",
+      "name": "sunholo/questions",
+      "path": "../pub/packages/questions",
+      "source": "path",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.3.0",
       "content_hash": "sha256:9d9835265bc04040ad066d5124d1b52d52977a3f86edc6ffef492fd21c51f910",
       "effects": [
         "FS",
@@ -201,6 +216,21 @@
       "interface_hash": "sha256:a0081a4c9612dff4e2d97687556fd933e04803f865ccb855fb278f11233d29ef",
       "name": "sunholo/tern_surface",
       "source": "registry",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.3.0",
+      "content_hash": "sha256:fa79b145d266d75b67c61ee056c54d3bdd72a2bc67f52fafb6cd098b756b4bc5",
+      "effects": [
+        "IO"
+      ],
+      "exports": [
+        "sunholo/todo/list"
+      ],
+      "interface_hash": "sha256:6f9565d6d2f8a6aa9f6cc89f5a1da156a9f1328c4cc01c835f7d5aa182342bc6",
+      "name": "sunholo/todo",
+      "path": "../pub/packages/todo",
+      "source": "path",
       "version": "0.1.0"
     },
     {

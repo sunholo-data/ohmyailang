@@ -27,17 +27,20 @@ import ohmyailang/model (Setup)
 import pkg/sunholo/compaction/log (fromHarness, message)
 import pkg/sunholo/skills/file (Skill, catalog, rows as skillRows)
 import pkg/sunholo/skills/folder as SkillFolder (find, asked)
+import pkg/sunholo/questions/ask as Ask (shown)
+import pkg/sunholo/todo/list as Todo (Item)
 import pkg/sunholo/undo/journal (Report, news, rows as undoRows)
 import pkg/sunholo/undo/store as Undo (undo, redo)
-import ohmyailang/session (append, create, createAt, folder, latest, load, noteModel, provider)
+import ohmyailang/text (printable)
+import ohmyailang/session (append, create, createAt, folder, latest, load, noteModel, provider, unanswered, todos)
 import ohmyailang/models (available, lacking, refusal, usual)
 import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
-export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, skills: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, skills: true, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--no-skills] [--plain] [--json] [--resume] [PROMPT]"
+pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--no-skills] [--no-questions] [--plain] [--json] [--resume] [PROMPT]"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(o),
@@ -59,6 +62,9 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   },
   "-e" :: f :: rest => if endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
   "--no-extensions" :: rest => parseArgs(rest, { o | extensions: false }),
+  "--no-questions" :: rest => parseArgs(rest, { o | questions: false }),
+  -- For runs that another run starts: nobody is there to answer or to follow a list.
+  "--helper" :: rest => parseArgs(rest, { o | helper: true, questions: false }),
   "--no-skills" :: rest => parseArgs(rest, { o | skills: false }),
   "--no-helpers" :: rest => parseArgs(rest, { o | helpers: false }),
   "--json" :: rest => parseArgs(rest, { o | json: true }),
@@ -144,13 +150,18 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
   -- The screen has already said what is loaded.
   notes(s.json, filter(\l. not s.json || contains(l, "was not loaded"), changes(old, exts)))
   match commandOf(line) {
-    None => answer(s, exts, line, line),
+    None => answer(s, exts, line, Ask.answer(unanswered(s.session), line)),
+    Some(("todo", _)) => {
+      let items = todos(s.session)
+      notes(s.json, if listLength(items) == 0 then ["There is no to-do list."] else Todo.rows(items))
+      (0, exts)
+    },
     Some(("skills", _)) => {
       notes(s.json, if listLength(s.skills) == 0 then ["There are no skills. Put one in ~/.oma/skills/NAME/SKILL.md."] else skillRows(s.skills, 100))
       (0, exts)
     },
     Some(("help", _)) => {
-      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
+      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
       (0, exts)
     },
     Some(("undo", _)) => turnedBack(s, exts, undo(s.undo)),
@@ -231,6 +242,9 @@ func chat(s: Setup, exts: [Extension]) -> int ! {IO, FS, Process, Stream, Clock}
   }
 }
 
+-- `oma "do this"` in a script has nobody to answer a question.
+func atKeyboard() -> bool ! {IO} = match info() { Ok(i) => i.input_tty, Err(_) => false }
+
 func hasScreen() -> bool ! {IO, Env} = getEnvOr("TERM", "dumb") != "dumb" && (match info() { Ok(i) => i.input_tty && i.output_tty && i.raw_supported, Err(_) => false })
 
 -- Colours: none if the person asked for that (no-color.org), exact ones where the terminal says it has them.
@@ -241,7 +255,7 @@ func tint() -> int ! {Env} {
 
 -- Flags a screen gives each run it starts.
 pure func passedOn(o: Options) -> [string] =
-  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.helpers then [] else ["--no-helpers"]) ++ (if o.skills then [] else ["--no-skills"]) ++ flatMap(\f. ["-e", f], o.files)
+  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.helpers then [] else ["--no-helpers"]) ++ (if o.skills then [] else ["--no-skills"]) ++ (if o.questions then [] else ["--no-questions"]) ++ flatMap(\f. ["-e", f], o.files)
 
 func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let home = getEnvOr("HOME", "")
@@ -271,7 +285,7 @@ func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, E
       1
     },
     Ok((path, edit)) => {
-      let s = { user: home, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
+      let s = { user: home, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         done(o.json, code)
@@ -283,6 +297,7 @@ func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, E
         eprintln("oma: chatting with ${shown(c)}. /help lists commands, Ctrl-D ends, --resume goes on later.")
         let exts = reload(host(s), [])
         notes(false, changes([], exts))
+        match unanswered(s.session) { [] => (), qs => eprintln("\n${printable(Ask.shown(qs))}") }
         chat(s, exts)
       }
     }

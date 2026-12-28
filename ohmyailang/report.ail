@@ -6,6 +6,8 @@ import std/io (print, println, eprintln, flush)
 import std/json (Json, encode, jo, kv, js, jint)
 import std/list (forEachE, length as listLength)
 import std/string (split)
+import std/result (Ok, Err)
+import pkg/sunholo/todo/list (parse, rows)
 import ohmyailang/text (printable)
 import pkg/sunholo/coding_tools/text (clip)
 
@@ -34,6 +36,9 @@ export func finished(json: bool, result: string) -> () ! {IO} = if json then eve
 export func helperDid(json: bool, name: string, what: string) -> () ! {IO} = if json then event(jo([kv("helper", js(name)), kv("doing", js(clip(what, 200)))])) else eprintln("  ${printable(name)} > ${printable(what)}")
 
 export func helperUsed(json: bool, name: string, tokensIn: int, tokensOut: int) -> () ! {IO} = if json then event(jo([kv("helper", js(name)), kv("in", jint(tokensIn)), kv("out", jint(tokensOut))])) else ()
+
+-- The to-do list, as the model sent it. The screen keeps it in sight; elsewhere it is printed.
+export func listed(json: bool, arguments: string) -> () ! {IO} = if json then event(jo([kv("todo", js(arguments))])) else match parse(arguments) { Ok(items) => forEachE(\r. eprintln("  ${printable(r)}"), rows(items)), Err(_) => () }
 
 export func done(json: bool, code: int) -> () ! {IO} = if json then event(jo([kv("done", jint(code))])) else ()
 

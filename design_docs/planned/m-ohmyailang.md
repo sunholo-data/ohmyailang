@@ -340,8 +340,10 @@ change only when it can't, or when every harness would need the same workaround.
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
 | Claude's Messages API | `sunholo/anthropic_messages` | Same shape as the OpenAI one, so a harness can use both |
 | Skills | `sunholo/skills` | `/skills`, `/name` and the `skill` tool. Unlike oh-my-pi, `oma` also reads your own Claude Code skills. The starter uses it too |
+| To-do list | `sunholo/todo` | The model sends the whole list; the newest call is the list, so nothing else is stored. oh-my-pi has phases and seven operations |
+| Questions | `sunholo/questions` | A question ends the turn, and the next message is the answer, so no run waits. oh-my-pi keeps the run open and draws HTML forms |
 | Taking back file changes | `sunholo/undo` | `/undo` and `/redo`, one message at a time. oh-my-pi has no undo for files. The starter uses it too |
-| A small harness to copy | `sunholo/harness_starter` | About 300 lines on eleven of these packages |
+| A small harness to copy | `sunholo/harness_starter` | About 330 lines on thirteen of these packages |
 | Helpers | `sunholo/subagents` | Made as a package from the start. A helper can be any program |
 | Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |
 | Sessions | This package, for now | Extract when a second harness needs them |
@@ -352,7 +354,7 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 1,900 lines of AILANG in 18 modules on twelve packages, plus a short start script. The screen is 641 of them. None of it
+- About 1,900 lines of AILANG in 18 modules on fourteen packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
 - 162 end-to-end tests that run the real command, 39 of them in a real terminal, plus inline tests and proofs.
 

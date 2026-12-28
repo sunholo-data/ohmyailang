@@ -77,7 +77,7 @@ def test_system_prompt_has_project_instructions(oma):
     first = oma.stub.seen[0]["messages"]
     assert first[0]["role"] == "system" and "Always use tabs." in first[0]["content"]
     assert first[1]["content"] == "hi"
-    assert {t["function"]["name"] for t in oma.stub.seen[0]["tools"]} == {"read", "write", "edit", "bash", "grep", "glob", "task"}
+    assert {t["function"]["name"] for t in oma.stub.seen[0]["tools"]} == {"read", "write", "edit", "bash", "grep", "glob", "task", "todo"}
 
 
 def test_bad_calls_get_an_answer_the_model_can_use(oma):
