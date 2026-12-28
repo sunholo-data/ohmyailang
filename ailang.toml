@@ -17,12 +17,12 @@ modules = ["ohmyailang/text"]
 "sunholo/extensions" = "0.1.0"
 "sunholo/model_choice" = "0.1.0"
 "sunholo/openai_responses" = "0.1.0"
-"sunholo/questions" = { path = "../pub/packages/questions" }
+"sunholo/questions" = "0.1.0"
 "sunholo/sessions" = "0.1.1"
 "sunholo/skills" = "0.1.0"
 "sunholo/subagents" = "0.1.0"
 "sunholo/tern_surface" = "0.1.0"
-"sunholo/todo" = { path = "../pub/packages/todo" }
+"sunholo/todo" = "0.1.0"
 "sunholo/undo" = "0.1.0"
 "sunholo/terminal_ui" = "0.4.1"
 
