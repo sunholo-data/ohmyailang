@@ -19,12 +19,12 @@ modules = ["ohmyailang/text"]
 "sunholo/model_choice" = "0.1.0"
 "sunholo/openai_responses" = "0.1.0"
 "sunholo/questions" = "0.1.0"
-"sunholo/sessions" = { path = "../pub/packages/sessions" }
+"sunholo/sessions" = "0.2.0"
 "sunholo/skills" = "0.1.0"
 "sunholo/subagents" = "0.1.0"
 "sunholo/tern_surface" = "0.1.0"
 "sunholo/todo" = "0.1.0"
-"sunholo/undo" = { path = "../pub/packages/undo" }
+"sunholo/undo" = "0.2.0"
 "sunholo/web_pages" = "0.1.0"
 "sunholo/background_jobs" = "0.1.0"
 "sunholo/terminal_ui" = "0.4.1"

@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-28T18:49:52.102019Z",
+  "generated_at": "2026-12-28T19:03:08.386491Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -412,8 +412,7 @@
       ],
       "interface_hash": "sha256:4b53ffb30baed4be40fd2e171e626dfda440eca2c2ed69226236042f42524f03",
       "name": "sunholo/sessions",
-      "path": "../pub/packages/sessions",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
@@ -516,8 +515,7 @@
       ],
       "interface_hash": "sha256:02cd7353eb4feba5bf45e4a8638ffb939f10e55246f55b68262d459f8cf4a957",
       "name": "sunholo/undo",
-      "path": "../pub/packages/undo",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
