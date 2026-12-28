@@ -1,0 +1,8 @@
+module ohmyailang/new_harness
+
+-- `oma new-harness`: makes a harness of your own from the packages.
+import std/env (getArgs, getEnvOr)
+import std/io (exit)
+import pkg/sunholo/new_harness/cli (start)
+
+export func main() -> () ! {IO, FS, Env, Process} = exit(start(getArgs(), getEnvOr("OMA_AILANG", "ailang")))

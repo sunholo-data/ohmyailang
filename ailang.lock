@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-28T19:23:19.814157Z",
+  "generated_at": "2026-12-28T19:34:53.662705Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -364,6 +364,26 @@
       "interface_hash": "sha256:cd300ac0f44ea563601dec0371e891ee1db4082ede7e775998f02a17026633ec",
       "name": "sunholo/model_choice",
       "source": "registry",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:feac781d375333b8e0322d2ef515b7dafc523159e3d3db24d9a903e2c67537c6",
+      "effects": [
+        "Env",
+        "FS",
+        "IO",
+        "Process"
+      ],
+      "exports": [
+        "sunholo/new_harness/cli",
+        "sunholo/new_harness/make",
+        "sunholo/new_harness/plan"
+      ],
+      "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
+      "name": "sunholo/new_harness",
+      "path": "../pub/packages/new-harness",
+      "source": "path",
       "version": "0.1.0"
     },
     {

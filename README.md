@@ -267,16 +267,25 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 saved in `~/.oma/sessions`. Commands don't see the model and search API keys in your environment.
 
 The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
-[`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
 
 Needs AILANG 1.7 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 
 ## Build your own harness
 
 We are making AILANG a kit for harnesses: each part is a [package](https://github.com/sunholo-data/ailang-packages#harness-packages)
-that plugs in and out. `oma` is made of them, and none of them knows about `oma`. To start your own, copy
-[`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter), a whole coding agent in one file.
+that plugs in and out. `oma` is made of them, and none of them knows about `oma`. To have one of your own:
+
+```sh
+oma new-harness                  # asks for a name, what it is for, and which parts to have
+oma new-harness tidy --about "You tidy folders." --without web,mcp
+./tidy/tidy                      # start it
+```
+
+You get a folder with one AILANG file of 250 to 380 lines that is yours to change, and only the packages you chose. It is a
+smaller agent than `oma`, made from [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter),
+without the full screen. The command is a package too:
+[`new_harness`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/new-harness).
 
 [Motoko](https://github.com/arniwesth/motoko_agent) is another harness written in AILANG. It is a separate project with
 its own extensions, and its session driver runs against a simulated world, so that failures can be replayed and checked.
