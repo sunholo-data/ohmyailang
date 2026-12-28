@@ -395,25 +395,26 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 
 | Gap | State | Workaround here |
 |---|---|---|
-| One unsupported key breaks all later input | Design proposed: [#2947](https://github.com/sunholo-data/ailang/pull/2947) | Open a new terminal session; only what was read with that key is lost |
+| One unsupported key breaks all later input | **Fixed**, seen with 1.7.0 | None since 28 December |
 | A function kept in a program's state can make the type checker give up ("information-flow analysis limit exceeded") | Seen 23 December | Keep plain data instead |
 | A program can't read a terminal's answer to a question, such as whether it is Tern | Reported: [#2983](https://github.com/sunholo-data/ailang/issues/2983) | The start script asks before `oma` starts, and Tern is told to send nothing back |
 | Model calls can't be cancelled | Planned: M-AI-CALL-CONTEXT (#231, #578); `ssePost` reported | Worker process |
 | The terminal can't join `selectEvents` | Reported | Poll every 30–50 ms |
-| A `selectEvents` handler can't carry state between events | Reported | Worker leaves its result in a file |
+| A `selectEvents` handler can't carry state between events | **Fixed** in 1.7.0: `selectEventsFold` | None since 28 December: files and shared memory were replaced in seven places |
 | Streaming processes drop stderr and take no folder | Reported | `exec 2>&1` in the shell |
-| Event loops can't run on the strict VM | Design proposed: [#2946](https://github.com/sunholo-data/ailang/pull/2946) | Run without the flag |
+| Event loops can't run on the strict VM | **Fixed** by 1.7.0 | None |
 | `verify` can report a false counterexample (Z3 4.16.0 returns an invalid model) | Reported 23 December | State the promise another way |
 | No event for tool arguments as they stream | Marked as future work in `std/ai`; reported | Our own providers see them; for other models, check the finished call |
 | Tools don't work with OpenAI's light models | Reported 23 December | `sunholo/openai_responses` |
-| Finished replies leave out hidden reasoning tokens, which are billed | Reported 23 December | Take them from the streaming callback |
+| Finished replies leave out hidden reasoning tokens, which are billed | **Fixed**: `reasoning_tokens` in the result | None since 28 December |
 | `openrouter:` is sent as part of the model name in step calls | Reported 23 December | The worker removes it |
 | Launch time | [#2935](https://github.com/sunholo-data/ailang/issues/2935) | None |
 | No single-file programs | Reported | Install AILANG |
 
 ## Risks
 
-- **No real model has run it.** Tool descriptions and the system prompt are guesses until then.
+- **Little use with real models.** The basic tools, helpers and compaction ran with GPT-6 Luna and Claude Haiku 5.5. The to-do list, questions,
+  skills, MCP servers, web pages, background jobs and `/rewind` have only been tested with a scripted model.
 - **One model.** A tactic that helps DeepSeek V4.1 Flash may not help another. Results name the model.
 - **Not contained.** `bash` runs as the user. World's sandboxed execution is the likely answer, later.
 - **Tag collisions.** Tags have 65,536 values. Within a session `oma` also compares the full text it

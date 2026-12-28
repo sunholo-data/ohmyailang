@@ -161,8 +161,7 @@ screen itself reads, so another program can show a run its own way.
 
 Making the window narrower can leave a piece of the old input box in the history above.
 
-A key AILANG doesn't know, such as Ctrl-A, is ignored, and anything typed in the same instant can be lost with it
-([sunholo-data/ailang#2947](https://github.com/sunholo-data/ailang/pull/2947)).
+A key AILANG doesn't know, such as Ctrl-A, is ignored.
 
 ### In Tern
 
@@ -271,7 +270,7 @@ The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`,
 `anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
-Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
+Needs AILANG 1.7 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 
 ## Build your own harness
 

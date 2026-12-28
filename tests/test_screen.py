@@ -175,11 +175,12 @@ def test_a_key_ailang_does_not_know_is_only_itself_lost(oma, screen):
         s.type("a").rest(0.05)
         os.write(s.fd, key.encode())
         s.rest(0.1)
+    os.write(s.fd, b"x\x01y")  # in the same instant, nothing is lost
     s.type("b").enter().wait(" s · Esc stops")
     os.write(s.fd, b"\x0f")
     s.rest(0.2)
     s.type("c").wait("ok").rest()
-    assert users(s.stub) == ["aaaaab"] and "λ c" in s.now()
+    assert users(s.stub) == ["aaaaaxyb"] and "λ c" in s.now()
 
 
 def test_editing_keys_and_history(oma, screen):

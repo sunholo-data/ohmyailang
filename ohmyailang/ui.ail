@@ -7,15 +7,15 @@ module ohmyailang/ui
 -- What a run says becomes a list of pieces. In a Tern pane tern.ail draws them; elsewhere this does.
 import std/clock (now)
 import std/env (getPid)
-import std/fs (readFileResult, appendFileResult, removeFileResult)
+import std/fs (readFileResult)
 import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, jo, kv, jint)
 import std/list (any, map, dropWhile, flatMap, filter, foldl, length as listLength, reverse, take, drop, nth, last)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
-import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsWith, StreamSource, StreamEvent, SourceText, ProcessExited)
+import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsFold, StreamSource, StreamEvent, SourceText, ProcessExited)
 import std/string (split, join, length, substring, trim, startsWith)
-import std/terminal (withTerminal, readEvent, info, TerminalSession, TerminalEvent, Key, Resize, EndOfInput, Interrupted, Idle, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Tab, Home, End, Delete)
+import std/terminal (TerminalError, withTerminal, readEvent, info, TerminalSession, TerminalEvent, InputFailure, Key, Resize, EndOfInput, Interrupted, Idle, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Tab, Home, End, Delete)
 import pkg/sunholo/extensions/file (changes, commandList)
 import pkg/sunholo/extensions/load (Host, reload)
 import pkg/sunholo/compaction/log (message)
@@ -187,30 +187,21 @@ pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = m
   }
 }
 
--- A stream handler can't keep state, so what arrives waits in a file until the handler returns.
-func keep(inbox: string, e: StreamEvent) -> bool ! {FS} = match e {
-  SourceText(_, line) => {
-    let _ = appendFileResult(inbox, "${line}\n")
-    true
-  },
-  ProcessExited(_, code) => {
-    let _ = appendFileResult(inbox, "${encode(jo([kv("exit", jint(code))]))}\n")
-    false
-  },
-  _ => true
+pure func hearLine(state: (Ui, [Piece]), seconds: int, line: string) -> (Ui, [Piece]) = match decode(line) {
+  Ok(j) => hear(state, seconds, j),
+  Err(_) => if trim(line) == "" then state else match state { (u, out) => (u, out ++ [Hint([line])]) }
 }
 
-func listen(u: Ui, r: Run) -> (Ui, [Piece]) ! {FS, Stream, Clock} {
-  let inbox = "${u.session}.inbox"
-  let _ = selectEventsWith([r.source], { idleTimeoutMs: 30, maxDurationMs: 50 }, \e. keep(inbox, e))
-  match readFileResult(inbox) {
-    Err(_) => (u, []),
-    Ok(t) => {
-      let _ = removeFileResult(inbox)
-      let seconds = (now() - r.began) / 1000
-      foldl(\s l. match decode(l) { Ok(j) => hear(s, seconds, j), Err(_) => if trim(l) == "" then s else match s { (v, out) => (v, out ++ [Hint([l])]) } }, (u, []), split(t, "\n"))
-    }
-  }
+pure func heard(state: (Ui, [Piece]), seconds: int, e: StreamEvent) -> ((Ui, [Piece]), bool) = match e {
+  SourceText(_, line) => (hearLine(state, seconds, line), true),
+  ProcessExited(_, code) => (hear(state, seconds, jo([kv("exit", jint(code))])), false),
+  _ => (state, true)
+}
+
+func listen(u: Ui, r: Run) -> (Ui, [Piece]) ! {Stream, Clock} {
+  let seconds = (now() - r.began) / 1000
+  let (state, _) = selectEventsFold([r.source], { idleTimeoutMs: 30, maxDurationMs: 50 }, (u, []), \so e. heard(so, seconds, e))
+  state
 }
 
 -- ---- Messages and commands ----
@@ -319,7 +310,6 @@ func stopRun(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match u.run {
   Some(r) => {
     let (u2, out) = listen(u, r)
     let _ = cancelProcessSource(r.source)
-    let _ = removeFileResult("${u.session}.inbox")
     let waiting = join("\n", u.waiting)
     draw({ u2 | run: None, helpers: [], waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
   }
@@ -365,11 +355,14 @@ func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, 
   _ => Again(u)
 }
 
+-- A key AILANG doesn't know, such as Ctrl-A. It is dropped, and the next one can be read.
+pure func unknownKey(e: TerminalError) -> bool = match e { InputFailure(why) => startsWith(why, "unsupported"), _ => false }
+
 -- Take every key that is waiting before drawing once.
 func keys(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Env, Process, Stream, Clock} = match readEvent(s, 0) {
   Ok(Idle) => Again(u),
   Ok(e) => press(s, u, e),
-  Err(_) => Leave(u)
+  Err(why) => if unknownKey(why) then keys(s, u) else Leave(u)
 }
 
 func loop(s: TerminalSession, u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = if u.quit then u else match u.run {
@@ -386,7 +379,7 @@ func loop(s: TerminalSession, u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Cloc
       match readEvent(s, if w.jobs == [] then 0 - 1 else 1000) {
         Ok(Idle) => loop(s, tellNews(w)),
         Ok(e) => next(s, w, press(s, w, e), []),
-        Err(_) => w
+        Err(why) => if unknownKey(why) then loop(s, w) else w
       }
     }
   }
@@ -403,8 +396,7 @@ func next(s: TerminalSession, before: Ui, step: Step, out: [Piece]) -> Ui ! {IO,
   Again(u) => loop(s, draw(u, out))
 }
 
--- AILANG can't get past a key it doesn't know, such as Ctrl-A, within one terminal session
--- (sunholo-data/ailang#2947). Opening another one drops that key and goes on.
+-- If reading fails some other way, another terminal session may still work.
 func sessions(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. loop(s, u)) {
   Ok(u2) => if u2.quit then u2 else sessions(u2),
   Err(e) => {
@@ -429,7 +421,6 @@ export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session) ++ (match unanswered(launch.session) { [] => [], qs => [Words("${questionsShown(qs)}\n"), Ended(false, "", 0)] })
   let end = sessions(draw(if launch.logo == "" then u else onTern(u), opening))
   let _ = match end.run { Some(r) => cancelProcessSource(r.source), None => Ok(()) }
-  let _ = removeFileResult("${end.session}.inbox")
   print(match end.page { Some(_) => close(surface()), None => "${if end.above > 0 then "\u{1B}[${show(end.above)}A" else ""}\r\u{1B}[J" })
   let ended = clearJobs(jobsOf(end.session))
   if ended > 0 then print("Stopped ${show(ended)} background job${if ended == 1 then "" else "s"}.\n") else ()

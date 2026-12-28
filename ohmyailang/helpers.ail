@@ -111,7 +111,7 @@ export func help(s: Setup, arguments: string) -> string ! {IO, FS, Process, Stre
       let stamp = now()
       -- Named here: helpers that start together would all pick the same name.
       let sessions = map(\n. "${dir}/${show(stamp)}-${show(n)}.jsonl", numbers(1, ts))
-      let es = runAll(jobs(s, ts, sessions, list), atOnce(), "${dir}/inbox", \name line. heard(s.json, name, line))
+      let es = runAll(jobs(s, ts, sessions, list), atOnce(), \name line. heard(s.json, name, line))
       let (tokensIn, cached, tokensOut) = (sum(es, "in"), sum(es, "cached"), sum(es, "out") + sum(es, "thinking"))
       let _ = noteHelpers(s.session, listLength(es), tokensIn, cached, tokensOut)
       if s.json then () else note(false, "${show(listLength(es))} helpers used ${show(tokensIn)} tokens in (${show(cached)} cached), ${show(tokensOut)} out")
