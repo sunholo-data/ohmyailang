@@ -20,7 +20,7 @@ modules = ["ohmyailang/text"]
 "sunholo/sessions" = "0.1.1"
 "sunholo/subagents" = "0.1.0"
 "sunholo/tern_surface" = "0.1.0"
-"sunholo/undo" = { path = "../pub/packages/undo" }
+"sunholo/undo" = "0.1.0"
 "sunholo/terminal_ui" = "0.4.1"
 
 [effects]
