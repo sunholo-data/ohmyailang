@@ -346,6 +346,7 @@ change only when it can't, or when every harness would need the same workaround.
 | To-do list | `sunholo/todo` | The model sends the whole list; the newest call is the list, so nothing else is stored. oh-my-pi has phases and seven operations |
 | Questions | `sunholo/questions` | A question ends the turn, and the next message is the answer, so no run waits. oh-my-pi keeps the run open and draws HTML forms |
 | Taking back file changes | `sunholo/undo` | `/undo` and `/redo`, one message at a time. oh-my-pi has no undo for files. The starter uses it too |
+| Going back to a message | `sunholo/sessions`, `sunholo/undo` | `/rewind` starts a new session from before the message and takes the files back too. The session file only grows, so going back is a copy of its first lines, and the old one can still be resumed |
 | A small harness to copy | `sunholo/harness_starter` | About 340 lines on fifteen of these packages |
 | Helpers | `sunholo/subagents` | Made as a package from the start. A helper can be any program |
 | Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |

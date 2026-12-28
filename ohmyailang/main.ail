@@ -10,7 +10,7 @@ import std/list (reverse, drop, filter, flatMap, forEachE, length as listLength)
 import std/option (Option, Some, None, getOrElse)
 import std/terminal (info)
 import std/result (Result, Ok, Err)
-import std/string (split, join, stringToInt, trim, endsWith, contains)
+import std/string (startsWith, split, join, stringToInt, trim, endsWith, contains)
 import std/json (encode, jo, kv, js)
 import ohmyailang/brand (short)
 import ohmyailang/report (done, note, notes)
@@ -34,7 +34,9 @@ import pkg/sunholo/todo/list as Todo (Item)
 import pkg/sunholo/mcp_servers/pool as Pool (read)
 import pkg/sunholo/web_pages/web as WebTools (keyNames)
 import pkg/sunholo/undo/journal (Report, news, rows as undoRows)
-import pkg/sunholo/undo/store as Undo (undo, redo)
+import pkg/sunholo/undo/store as Undo (undo, redo, depth)
+import pkg/sunholo/sessions/store as Store (turn)
+import ohmyailang/rewind (Back, rewind)
 import ohmyailang/text (printable)
 import ohmyailang/session (append, create, createAt, folder, latest, load, noteModel, provider, unanswered, todos)
 import ohmyailang/models (available, lacking, refusal, usual)
@@ -178,11 +180,16 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
       (0, exts)
     },
     Some(("help", _)) => {
-      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/mcp  List the MCP servers, asking each what it offers." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
+      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/mcp  List the MCP servers, asking each what it offers." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/rewind  List your messages; /rewind N goes back to before one, with the files." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
       (0, exts)
     },
     Some(("undo", _)) => turnedBack(s, exts, undo(s.undo)),
     Some(("redo", _)) => turnedBack(s, exts, redo(s.undo)),
+    -- For `oma --resume "/rewind 2"`. The new session is the newest, so the next --resume finds it.
+    Some(("rewind", text)) => {
+      let b = goBack(s, text)
+      (if b.session == "" && trim(text) != "" then 1 else 0, exts)
+    },
     Some(("compact", _)) => {
       let (_, saved) = room(s, exts, Wanted)
       if saved == 0 then note(s.json, "there is nothing to leave out") else ()
@@ -232,7 +239,11 @@ func turnedBack(s: Setup, exts: [Extension], r: Result[Report, string]) -> (int,
 -- `line` is what the person typed, and `prompt` what the model gets.
 func answer(s: Setup, exts: [Extension], line: string, prompt: string) -> (int, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   -- A helper's changes belong to the message its main run is working on.
-  let _ = if s.undo.dir == "${s.session}.undo" then Undo.begin(s.undo, line) else Ok(())
+  let _ = if s.undo.dir == "${s.session}.undo" then {
+    let _ = Undo.begin(s.undo, line)
+    -- For /rewind. A turn that oma started itself is not one to go back to.
+    if startsWith(line, "<harness>") then Ok(()) else turn(s.session, line, depth(s.undo))
+  } else Ok(())
   work(s, exts, prompt)
 }
 
@@ -248,13 +259,30 @@ func work(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {
   }
 }
 
+func goBack(s: Setup, text: string) -> Back ! {IO, FS, Env, Clock} {
+  let b = rewind(s.session, s.undo, text)
+  notes(s.json, b.said)
+  if b.session == "" then () else note(s.json, "Your message was: ${b.typed}")
+  b
+}
+
 func chat(s: Setup, exts: [Extension]) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   eprint("\n> ")
   match readLineOpt() {
     None => 0,
-    Some(line) => if trim(line) == "" then chat(s, exts) else {
-      let (_, exts2) = reply(s, exts, line)
-      chat(s, exts2)
+    Some(line) => if trim(line) == "" then chat(s, exts) else match commandOf(line) {
+      Some(("rewind", text)) => {
+        let b = goBack(s, text)
+        if b.session == "" then chat(s, exts) else {
+          -- The model no longer knows of the jobs it started.
+          let _ = match s.jobs { Some(j) => clear(j.dir), None => 0 }
+          chat({ s | session: b.session, undo: { s.undo | dir: "${b.session}.undo" } }, exts)
+        }
+      },
+      _ => {
+        let (_, exts2) = reply(s, exts, line)
+        chat(s, exts2)
+      }
     }
   }
 }

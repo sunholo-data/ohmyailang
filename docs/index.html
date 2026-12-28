@@ -94,7 +94,7 @@ footer p{max-width:none}
     <div><h3>Writes its own tools</h3><p>An extension is one AILANG file. Its type says what it may touch, and code that touches anything else doesn't compile.</p></div>
     <div><h3>Shares out the work</h3><p>Helpers take parts of a job at the same time, each with a conversation of its own. Helpers and long commands can also run in the background, and report back.</p></div>
     <div><h3>Reads the web</h3><p>Web pages, PDFs and Office files become Markdown. With a key for Ollama, Brave, Exa or Tavily it searches too.</p></div>
-    <div><h3>Takes changes back</h3><p><code>/undo</code> puts back the files from your last message, the helpers' changes included. <code>/redo</code> brings them again.</p></div>
+    <div><h3>Takes changes back</h3><p><code>/undo</code> puts back the files from your last message, the helpers' changes included. <code>/redo</code> brings them again. <code>/rewind</code> goes back to an earlier message, files and all.</p></div>
     <div><h3>Knows your skills and servers</h3><p>It opens the same <code>SKILL.md</code> folders as Claude Code, and uses MCP servers from the usual <code>mcp.json</code>.</p></div>
     <div><h3>Keeps going</h3><p>Long conversations are cut down to what still matters. Every session is saved, and <code style="white-space:nowrap">--resume</code> goes on with it.</p></div>
     <div><h3>Asks when it's your call</h3><p>A question ends its turn. Type a number, or answer in your own words, now or tomorrow.</p></div>
@@ -137,7 +137,7 @@ oma</pre><button class="copy" id="copy">Copy</button></div>
 {
   const parts = [
     ['extensions', 'Tools and hooks the model writes itself'], ['coding_tools', 'Read, write, edit, bash, grep and glob'], ['subagents', 'Helpers that work at the same time'],
-    ['background_jobs', 'Long commands and helpers that report back'], ['compaction', 'Keeps long conversations inside the limit'], ['sessions', 'Saves a conversation and goes on with it'], ['undo', 'Takes back file changes, and redoes them'],
+    ['background_jobs', 'Long commands and helpers that report back'], ['compaction', 'Keeps long conversations inside the limit'], ['sessions', 'Saves a conversation, goes on with it, or goes back'], ['undo', 'Takes back file changes, and redoes them'],
     ['web_pages', 'Web pages, PDFs, Office files, and search'], ['mcp_servers', 'MCP servers, local and remote'], ['skills', 'Instructions opened only when needed'],
     ['todo', 'A to-do list the agent keeps'], ['questions', 'Asks the person to choose'], ['model_choice', 'Short names for models, and their keys'],
     ['openai_responses', "OpenAI's API, streaming"], ['anthropic_messages', "Claude's API, streaming"], ['terminal_ui', 'Layout, Markdown and input boxes'],

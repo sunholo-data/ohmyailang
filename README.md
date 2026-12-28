@@ -111,6 +111,10 @@ model is told what you took back.
 
 What shell commands changed is not undone. `oma --resume /undo` works from the command line.
 
+`/rewind` lists your messages. `/rewind 2` goes back to before the last but one: the model forgets what came after, the file changes made since
+are taken back, and your message is in the input box again, to change and send. `/rewind 2 keep` leaves the files. Nothing is lost: the
+old session stays as it was, and `/redo` brings the files back.
+
 ## Helpers
 
 ![Three helpers at work, and a to-do list](assets/helpers.png)
@@ -150,7 +154,7 @@ Set `NO_COLOR=1` for no colours, or `COLORTERM=truecolor` if your terminal has e
 | Up, Down | Earlier messages |
 | Ctrl-D | Leaves; `oma --resume` goes on later |
 
-Commands: `/help`, `/model`, `/effort`, `/new`, `/undo`, `/redo`, `/compact`, `/quit`, and any from extensions.
+Commands: `/help`, `/model`, `/effort`, `/new`, `/undo`, `/redo`, `/rewind`, `/compact`, `/quit`, and any from extensions.
 
 `--plain` chats line by line instead, as does a pipe. `--json` prints one JSON event per line, which is what the
 screen itself reads, so another program can show a run its own way.

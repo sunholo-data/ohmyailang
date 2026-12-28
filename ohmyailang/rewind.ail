@@ -1,0 +1,61 @@
+module ohmyailang/rewind
+
+-- /rewind: back to before one of the person's messages, in a new session. The old session is left as it was, and the
+-- files that were taken back can be brought back with /redo.
+import std/clock (now)
+import std/env (getPid)
+import std/list (drop, flatMap, forEachE, reverse)
+import std/option (Option, Some, None)
+import std/result (Result, Ok, Err)
+import std/string (join, split, trim)
+import pkg/sunholo/compaction/log (fromHarness)
+import pkg/sunholo/sessions/file (Turn, changesAt, pickTurn, rewindNews, turnRows)
+import pkg/sunholo/sessions/store as Store (turns)
+import pkg/sunholo/undo/journal (Report, news, rows)
+import pkg/sunholo/undo/store (Place, backTo, copyTo)
+import ohmyailang/session (append)
+
+-- `session` is empty if there is nothing to go to. `typed` is the message, to change and send again.
+export type Back = { session: string, typed: string, said: [string] }
+
+pure func stay(said: [string]) -> Back = { session: "", typed: "", said: said }
+
+pure func folderOf(path: string) -> string tests [("/a/b.jsonl", "/a")] { join("/", reverse(drop(1, reverse(split(path, "/"))))) }
+
+pure func words(text: string) -> (string, bool) tests [("2", ("2", false)), (" 2  keep", ("2", true)), ("keep", ("keep", false))] {
+  match split(trim(text), " ") { n :: rest => (n, trim(join(" ", rest)) == "keep"), [] => ("", false) }
+}
+
+-- `text` is what follows /rewind.
+export func rewind(session: string, at: Place, text: string) -> Back ! {FS, Env, Clock} = match Store.turns(session) {
+  Err(e) => stay([e]),
+  Ok(all) => if trim(text) == "" then stay(match turnRows(all, 20) {
+    [] => ["There is no message to go back to yet."],
+    rs => rs ++ ["/rewind N goes back to before that message and takes back the file changes made since. /rewind N keep leaves the files."]
+  }) else {
+    let (n, keep) = words(text)
+    match pickTurn(all, n) { Err(e) => stay(["${e}; /rewind lists them"]), Ok(t) => go(session, at, t, if keep then None else changesAt(t, all), keep) }
+  }
+}
+
+func go(session: string, at: Place, t: Turn, changes: Option[int], keep: bool) -> Back ! {FS, Env, Clock} {
+  let files = match changes { Some(n) => backTo(at, n), None => { done: [], problem: "" } }
+  -- The old session can be gone on with too, so it has to know.
+  forEachE(\r. { let _ = append(session, fromHarness(news(at.cwd, r))); () }, files.done)
+  let told = flatMap(\r. rows(at.cwd, r), files.done)
+  if files.problem != "" then stay(told ++ ["Not all files could be taken back, so the conversation stays where it was: ${files.problem}"]) else {
+    let to = "${folderOf(session)}/${show(now())}-${show(getPid())}.jsonl"
+    match Store.rewind(session, to, t) {
+      Err(e) => stay(told ++ [e]),
+      Ok(_) => {
+        let undoable = match copyTo(at, "${to}.undo") { Ok(_) => [], Err(e) => ["/undo and /redo don't work for earlier changes here: ${e}"] }
+        let noted = match append(to, fromHarness(rewindNews(changes != None))) { Ok(_) => [], Err(e) => ["the model could not be told: ${e}"] }
+        let how = if keep then "The files are as they were." else match changes {
+          None => "This message is from before oma noted which files belong to it, so the files are as they were.",
+          Some(_) => if told == [] then "There were no file changes to take back." else "/redo brings the file changes back."
+        }
+        { session: to, typed: t.typed, said: told ++ ["Went back to before that message. ${how} What commands did is left as it is."] ++ undoable ++ noted }
+      }
+    }
+  }
+}
