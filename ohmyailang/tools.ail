@@ -32,6 +32,11 @@ export func loadSchemas(path: string) -> [ToolSchema] ! {FS} = match readFileRes
   Ok(t) => match decode("{\"tools\":${t}}") { Ok(j) => filterMap(decodeSchema, getOrElse(getArray(j, "tools"), [])), Err(_) => [] }
 }
 
+-- The file a call changes, so that /undo can put it back. What a command changes is not known.
+export pure func fileOf(a: Action) -> string tests [(Write("a", ""), "a"), (Read("a", 1, 2), ""), (Bash("ls", 1), "")] {
+  match a { Write(p, _) => p, Edit(p, _, _) => p, EditLines(p, _, _) => p, _ => "" }
+}
+
 -- What a call may touch, written as AILANG writes a function's effects. Saving AILANG code also checks it.
 export pure func effectsOf(a: Action) -> string tests [(Read("a", 1, 2), "FS"), (Write("a.ail", ""), "FS, Process"), (Bash("ls", 1), "Process"), (Bad("x"), "")] {
   match a {

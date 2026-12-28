@@ -24,14 +24,16 @@ import pkg/sunholo/extensions/run (call)
 import pkg/sunholo/compaction/room (Wanted)
 import ohmyailang/loop (turns, host, room)
 import ohmyailang/model (Setup)
-import pkg/sunholo/compaction/log (message)
+import pkg/sunholo/compaction/log (fromHarness, message)
+import pkg/sunholo/undo/journal (Report, news, rows as undoRows)
+import pkg/sunholo/undo/store as Undo (undo, redo)
 import ohmyailang/session (append, create, createAt, folder, latest, load, noteModel, provider)
 import ohmyailang/models (available, lacking, refusal, usual)
 import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
-export type Options = { list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
 
 pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--plain] [--json] [--resume] [PROMPT]"
 
@@ -58,6 +60,8 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   "--no-helpers" :: rest => parseArgs(rest, { o | helpers: false }),
   "--json" :: rest => parseArgs(rest, { o | json: true }),
   "--plain" :: rest => parseArgs(rest, { o | plain: true }),
+  -- For a helper: the folder where the run that started it keeps files for /undo.
+  "--undo" :: dir :: rest => parseArgs(rest, { o | undo: dir }),
   "--session" :: path :: rest => parseArgs(rest, { o | session: path }),
   "--resume" :: rest => parseArgs(rest, { o | resume: true }),
   "--" :: rest => parseArgs([], { o | prompt: join(" ", rest) }),
@@ -131,9 +135,11 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
   match commandOf(line) {
     None => answer(s, exts, line),
     Some(("help", _)) => {
-      notes(s.json, "/help  List the commands." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
+      notes(s.json, "/help  List the commands." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
       (0, exts)
     },
+    Some(("undo", _)) => turnedBack(s, exts, undo(s.undo)),
+    Some(("redo", _)) => turnedBack(s, exts, redo(s.undo)),
     Some(("compact", _)) => {
       let (_, saved) = room(s, exts, Wanted)
       if saved == 0 then note(s.json, "there is nothing to leave out") else ()
@@ -155,7 +161,31 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
   }
 }
 
-func answer(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} = match append(s.session, message("user", prompt)) {
+-- The model is told too, or it would believe its changes still stand.
+func turnedBack(s: Setup, exts: [Extension], r: Result[Report, string]) -> (int, [Extension]) ! {IO, FS} = match r {
+  Err(e) => {
+    note(s.json, e)
+    (1, exts)
+  },
+  Ok(did) => {
+    notes(s.json, undoRows(s.undo.cwd, did))
+    match append(s.session, fromHarness(news(s.undo.cwd, did))) {
+      Ok(_) => (0, exts),
+      Err(e) => {
+        note(s.json, "the model could not be told: ${e}")
+        (1, exts)
+      }
+    }
+  }
+}
+
+func answer(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} {
+  -- A helper's changes belong to the message its main run is working on.
+  let _ = if s.undo.dir == "${s.session}.undo" then Undo.begin(s.undo, prompt) else Ok(())
+  work(s, exts, prompt)
+}
+
+func work(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {IO, FS, Process, Stream, Clock} = match append(s.session, message("user", prompt)) {
   Err(e) => {
     note(s.json, e)
     (1, exts)
@@ -217,7 +247,7 @@ func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, E
       1
     },
     Ok((path, edit)) => {
-      let s = { user: home, helpers: o.helpers, home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
+      let s = { user: home, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: if provider(model) == "claude" then getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1") else getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1"), extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         done(o.json, code)

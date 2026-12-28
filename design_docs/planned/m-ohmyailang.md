@@ -339,7 +339,8 @@ change only when it can't, or when every harness would need the same workaround.
 | Tern's protocol | `sunholo/tern_surface` | Taken from `oma` |
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
 | Claude's Messages API | `sunholo/anthropic_messages` | Same shape as the OpenAI one, so a harness can use both |
-| A small harness to copy | `sunholo/harness_starter` | About 260 lines on nine of these packages |
+| Taking back file changes | `sunholo/undo` | `/undo` and `/redo`, one message at a time. oh-my-pi has no undo for files. The starter uses it too |
+| A small harness to copy | `sunholo/harness_starter` | About 290 lines on ten of these packages |
 | Helpers | `sunholo/subagents` | Made as a package from the start. A helper can be any program |
 | Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |
 | Sessions | This package, for now | Extract when a second harness needs them |
@@ -350,7 +351,7 @@ change only when it can't, or when every harness would need the same workaround.
 
 ## Built so far
 
-- About 1,800 lines of AILANG in 18 modules on ten packages, plus a short start script. The screen is 641 of them. None of it
+- About 1,900 lines of AILANG in 18 modules on eleven packages, plus a short start script. The screen is 641 of them. None of it
   needed a change to AILANG.
 - 162 end-to-end tests that run the real command, 39 of them in a real terminal, plus inline tests and proofs.
 

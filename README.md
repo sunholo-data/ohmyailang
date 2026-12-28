@@ -54,6 +54,14 @@ codes: 0 done, 1 failed, 2 stopped early.
 `--edit lines` edits by line number instead of exact text. It writes 16 to 19% less output, but didn't earn the
 default; see [what each tactic did](docs/TACTICS.md).
 
+## Undo
+
+`/undo` puts back the files changed for your last message, helpers' changes included. Use it again to go one message further back;
+`/redo` brings the changes back. If you had changed a file yourself since, that version is kept too, and `/redo` returns it. The
+model is told what you took back.
+
+What shell commands changed is not undone. `oma --resume /undo` works from the command line.
+
 ## Helpers
 
 For a job with separate parts, the model can call `task` to hand them to helpers, up to four at a time. Each is another `oma`
@@ -82,7 +90,7 @@ Set `NO_COLOR=1` for no colours, or `COLORTERM=truecolor` if your terminal has e
 | Up, Down | Earlier messages |
 | Ctrl-D | Leaves; `oma --resume` goes on later |
 
-Commands: `/help`, `/model`, `/effort`, `/new`, `/compact`, `/quit`, and any from extensions.
+Commands: `/help`, `/model`, `/effort`, `/new`, `/undo`, `/redo`, `/compact`, `/quit`, and any from extensions.
 
 `--plain` chats line by line instead, as does a pipe. `--json` prints one JSON event per line, which is what the
 screen itself reads, so another program can show a run its own way.
@@ -196,7 +204,7 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 saved in `~/.oma/sessions`. Commands don't see the model API keys in your environment.
 
 The first start downloads the ten AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `subagents` and `tern_surface`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `sessions`, `subagents`, `tern_surface` and `undo`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, start with
 [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter).
 
 Needs AILANG 1.3 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.

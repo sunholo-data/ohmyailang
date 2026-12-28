@@ -22,7 +22,8 @@ import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWait
 import ohmyailang/report (endOfText, note, notes, started, finished, used)
 import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider)
 import pkg/sunholo/coding_tools/text (clip)
-import ohmyailang/tools (effectsOf, run)
+import ohmyailang/tools (effectsOf, fileOf, run)
+import pkg/sunholo/undo/store (saving)
 import pkg/sunholo/coding_tools/calls (decodeAction, describe, change, schemas)
 
 export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
@@ -72,7 +73,9 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Proc
   } else {
     let action = decodeAction(c.name, c.arguments)
     started(s.json, describe(action), effectsOf(action), change(action))
-    run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir })
+    let done = saving(s.undo, fileOf(action), \_. run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir }))
+    if done.problem == "" then () else note(s.json, done.problem)
+    done.result
   }
 }
 

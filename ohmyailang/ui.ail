@@ -227,7 +227,7 @@ func submit(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} {
   match split(words, " ") {
     "" :: _ => u,
     "/quit" :: _ => { clear | quit: true },
-    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model        List the models; /model NAME uses that one.", "/effort LEVEL How hard the model thinks: low, medium, high.", "/new          Start a new session.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
+    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model        List the models; /model NAME uses that one.", "/effort LEVEL How hard the model thinks: low, medium, high.", "/new          Start a new session.", "/undo         Put back the files changed for your last message; /redo brings the changes back.", "/compact      Leave old tool results out of what the model is sent.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
     "/model" :: [] => draw(clear, [Hint(map(plain, modelRows(available(u.launch.home), u.model.model)) ++ ["/model NAME or its number uses that one. ~/.oma/models adds your own.", ""])]),
     "/model" :: name :: rest => match (pick(name, available(u.launch.home)), rest) {
       (Err(e), _) => draw(clear, [Hint([plain(e), ""])]),
