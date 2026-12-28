@@ -1,6 +1,6 @@
 # Extensions as a package
 
-**Status:** proposed, 28 December 2026. Nothing is built.
+**Status:** agreed, 28 December 2026. Being built.
 
 ## Why
 
@@ -58,10 +58,10 @@ This moves code; it doesn't make extensions safer or less safe.
 - Extensions load only from the person's own folder. A project's folder would run a stranger's code as soon as it was opened.
 - `on_call` is a rule for a cooperating model, not a fence. AILANG World is meant for that.
 
-## Decision for Mark
+## Decided
 
-**One extensions folder for all harnesses, or one each?** Recommended: one each. The same file works in any of them, but a tool written for
-one harness would otherwise appear in every other one without being asked for. A person who wants to share can link the folders.
+**Each harness has its own extensions folder.** The same file works in any of them, but a tool written for one harness doesn't appear in
+another without being asked for. A person who wants to share can link the folders.
 
 ## Done when
 
