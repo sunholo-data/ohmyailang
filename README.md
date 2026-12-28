@@ -4,7 +4,9 @@ A small coding agent for the terminal, written only in [AILANG](https://ailang.s
 extend it while it runs: it writes a tool, the compiler checks it, and the next step can use it. It is also a
 place to compare harness tactics, each with a switch. The command is `oma`.
 
-![A job on the screen: a file read, an edit shown as a diff, a command, and a formatted answer](assets/screen.png)
+![`oma` writes a tool, the compiler refuses it, `oma` corrects it, and then uses it](assets/demo.gif)
+
+This is a real recording; only the model's replies are scripted. [`docs/demo`](docs/demo) has the program that makes it.
 
 > [!WARNING]
 > `oma` runs the model's commands and edits files, inside the current folder or not, without asking first. Use it
@@ -83,6 +85,8 @@ Servers don't get your model or search keys unless `env` names them.
 
 ## The web
 
+![A PDF read from the web](assets/web.png)
+
 The model can read a web page: `web_fetch` gives it the main part as Markdown. It reads PDFs (with `pdftotext` and
 `pdftohtml` from poppler), Office files and e-books the same way, on your machine. With a key for [Ollama](https://ollama.com), Brave, Exa or Tavily
 in `OLLAMA_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY` or `TAVILY_API_KEY`, it can search too. The first key it finds is used; `--search exa`
@@ -108,6 +112,8 @@ model is told what you took back.
 What shell commands changed is not undone. `oma --resume /undo` works from the command line.
 
 ## Helpers
+
+![Three helpers at work, and a to-do list](assets/helpers.png)
 
 For a job with separate parts, the model can call `task` to hand them to helpers, up to four at a time. Each is another `oma`
 with its own conversation, in the same folder. Only their answers come back, so the main conversation stays small. Ask for
@@ -151,7 +157,7 @@ In [Tern](https://stencil.so/tern), `oma` hands the drawing over: Tern shows the
 tool cards that open and close, highlighted code, and tables. It is on by itself, over `ssh` too; `TERN_TSP=0` turns it off. Inside
 tmux, screen or zellij you get the usual screen.
 
-![The same job in Tern](assets/tern.png)
+![A bug fixed in Tern](assets/tern.png)
 
 ## Extensions
 
@@ -230,7 +236,7 @@ AILANG checks what each part may do, and refuses the rest:
 
 | Part | May use | May not |
 |---|---|---|
-| The main program | files, `sh`, `grep`, `find` and `ailang` | reach the network or a model |
+| The main program | files, `sh`, `grep`, `find`, `ailang` and the programs that read PDFs; the network, for web pages and MCP servers | call a model |
 | The model worker | the network, for model calls only | run commands |
 | An extension | the effects in its type | use anything else, or see your model API keys |
 

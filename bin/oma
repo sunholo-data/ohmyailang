@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts Oh My AILANG in the current folder. The parent process gets no Net and no AI
+# Starts Oh My AILANG in the current folder. The parent process has Net for web pages and MCP servers, but no AI
 # capability, and Stream (which it needs to watch the worker) may reach no address. Only the
 # model worker it starts can reach a model.
 self=$0
