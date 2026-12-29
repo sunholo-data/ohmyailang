@@ -9,7 +9,7 @@ import pkg/sunholo/model_choice/store as Store (Harness)
 -- The lightest models of each provider, and one that is free.
 pure func oma(home: string) -> Harness = {
   dir: "${home}/.oma", keyOf: keyName,
-  builtIn: [entry("luna", "gpt-6-luna"), entry("haiku", "claude-haiku-5-5"), entry("nemotron", "openrouter:nvidia/nemotron-3.5-lightning:free")]
+  builtIn: [entry("luna", "gpt-6-luna"), entry("haiku", "claude-haiku-5-5"), entry("flash-lite", "gemini-3.5-flash-lite"), entry("nemotron", "openrouter:nvidia/nemotron-3.5-lightning:free")]
 }
 
 export func named(home: string) -> [Listed] ! {FS} = Store.named(oma(home))

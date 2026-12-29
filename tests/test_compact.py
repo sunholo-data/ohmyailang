@@ -98,10 +98,11 @@ def test_a_small_saving_is_not_worth_it(oma):
 
 @pytest.mark.parametrize("model,why", [("ollama:stub", "prompt is too long: 210000 tokens > 200000 maximum"), ("ollama:stub", "maximum context length is 9"),
                                        ("gpt-6-luna", "Your input exceeds the context window of this model."),
-                                       ("claude-haiku-5-5", "prompt is too long: 1100000 tokens > 1000000 maximum")])
+                                       ("claude-haiku-5-5", "prompt is too long: 1100000 tokens > 1000000 maximum"),
+                                       ("gemini-3.5-flash-lite", "The input token count (1100000) exceeds the maximum number of tokens allowed (1048576).")])
 def test_a_refusal_for_length_is_recovered(oma, model, why):
     big(oma, "a", "b")
-    assert oma([read("a"), read("b"), {"status": 400, "why": why}, {"say": "ok"}], "-m", model, "go", OPENAI_API_KEY="k", ANTHROPIC_API_KEY="k") == 0, oma.err
+    assert oma([read("a"), read("b"), {"status": 400, "why": why}, {"say": "ok"}], "-m", model, "go", OPENAI_API_KEY="k", ANTHROPIC_API_KEY="k", GEMINI_API_KEY="k") == 0, oma.err
     last = json.dumps(oma.stub.seen[3])
     assert why in oma.err and "Left out to save room" in last and "a line 399" not in last and "b line 399" in last
     assert "secret-0" in last or model == "ollama:stub"

@@ -202,11 +202,11 @@ def test_a_stream_rule_stops_a_bad_tool_call_before_it_runs(oma):
     assert not list(oma.sessions()[0].parent.glob("*.live"))
 
 
-@pytest.mark.parametrize("model", ["gpt-stub", "claude-stub"])
+@pytest.mark.parametrize("model", ["gpt-stub", "claude-stub", "gemini-stub"])
 def test_replies_from_our_own_providers_stop_part_way(oma, model):
     (folder(oma) / "rule.ail").write_text(RULE)
     slow = {"tools": [["read", {"path": "y"}], ["write", {"path": "x", "content": "a = 1\nBAD\n" + "more\n" * 80}]], "pace": 0.2}
-    assert oma([slow, {"say": "ok"}], "-m", model, "hi", OPENAI_API_KEY="k", ANTHROPIC_API_KEY="k") == 0, oma.err
+    assert oma([slow, {"say": "ok"}], "-m", model, "hi", OPENAI_API_KEY="k", ANTHROPIC_API_KEY="k", GEMINI_API_KEY="k") == 0, oma.err
     assert oma.stub.sent < 60 and not (oma.dir / "x").exists()
     assert "[write] no BAD" in json.dumps(oma.stub.seen[1])
 

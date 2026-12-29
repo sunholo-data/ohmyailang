@@ -5,7 +5,7 @@ import time
 import pytest
 
 from test_models import mine
-from test_oma import CLAUDE, GPT, oma  # noqa: F401  (the fixture)
+from test_oma import CLAUDE, GEMINI, GPT, oma  # noqa: F401  (the fixture)
 from test_screen import ESC, screen, tern  # noqa: F401  (the fixtures)
 
 
@@ -16,7 +16,7 @@ def text(m):
 
 def said(body):
     """The first message from a person: what this agent was asked."""
-    return next(text(m) for m in body.get("messages") or body["input"] if m.get("role") == "user")
+    return next(text(m) for m in body.get("messages") or body["input"] if m.get("role") == "user" or m.get("type") == "user_input")
 
 
 def names(body):
@@ -30,7 +30,7 @@ def split(tasks, helper, after=lambda body: {"say": "all done"}):
         if first.startswith("You are a helper"):
             return helper(first.split("\n\n", 1)[1], body)
         steps = body.get("messages") or body["input"]
-        if any(m.get("role") == "tool" or m.get("type") == "function_call_output" or "tool_result" in json.dumps(m.get("content")) for m in steps):
+        if any(m.get("role") == "tool" or m.get("type") in ("function_call_output", "function_result") or "tool_result" in json.dumps(m.get("content")) for m in steps):
             return after(body)
         return {"tools": [["task", {"tasks": tasks}]]}
     return script
@@ -57,7 +57,7 @@ def test_answers_come_back_in_order(oma):
     assert oma([{"say": "ok"}], "--resume", "more") == 0 and "do a" in json.dumps(oma.stub.seen[0]["messages"])
 
 
-@pytest.mark.parametrize("keys", [GPT, CLAUDE], ids=["openai", "claude"])
+@pytest.mark.parametrize("keys", [GPT, CLAUDE, GEMINI], ids=["openai", "claude", "gemini"])
 def test_with_our_own_providers(oma, keys):
     assert oma(split(tasks("a", "b"), lambda t, b: {"say": f"did {t[3:]}"}), "go", **keys) == 0, oma.err
     assert "## a\\ndid a\\n\\n## b\\ndid b" in json.dumps(oma.stub.seen[-1]) and len(helpers(oma)) == 2

@@ -12,7 +12,7 @@ This is a real recording; only the model's replies are scripted. [`docs/demo`](d
 > `oma` runs the model's commands and edits files, inside the current folder or not, without asking first. Use it
 > where you accept that.
 
-**Status:** early. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. See the
+**Status:** early. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. Gemini is new, and tested only against a stand-in for its API. See the
 [design](design_docs/planned/m-ohmyailang.md) for what is next.
 
 ```sh
@@ -30,6 +30,7 @@ To have `oma` in every folder: `ln -s "$PWD/bin/oma" ~/.local/bin/oma`, or any o
 |---|---|---|
 | `luna` | `gpt-6-luna` | `OPENAI_API_KEY` |
 | `haiku` | `claude-haiku-5-5` | `ANTHROPIC_API_KEY` |
+| `flash-lite` | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
 | `nemotron` | `openrouter:nvidia/nemotron-3.5-lightning:free` | `OPENROUTER_API_KEY` |
 
 On the screen, Tab on an empty line goes to the next model you have a key for. `/model` lists them, `/model haiku` or `/model 2` switches, and `/effort low` sets how hard the model thinks.
@@ -205,7 +206,7 @@ Five names are hooks:
 | `on_compact(a: { results: string, tokens: int, target: int })` | when the conversation is too long | the numbers of the old results to leave out |
 | `on_handoff(a: { messages: string, tokens: int, target: int })` | when leaving results out is not enough | a summary of the older part, or `ask: ` and what to ask the model for |
 
-With OpenAI and Claude models, `on_stream` sees tool arguments as they are written. With others it sees them when they are
+With OpenAI, Claude and Gemini models, `on_stream` sees tool arguments as they are written. With others it sees them when they are
 finished, still before anything runs. A reply can be stopped twice in a row; the third goes through. Stopped
 replies are billed, but the provider doesn't say for how much, so `oma` counts them separately.
 
@@ -272,7 +273,7 @@ result includes what `ailang check` says, and `ailang verify` if the file has co
 saved in `~/.oma/sessions`. Commands don't see the model and search API keys in your environment.
 
 The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
 
 Needs AILANG 1.7 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 

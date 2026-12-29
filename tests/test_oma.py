@@ -16,7 +16,7 @@ OMA = pathlib.Path(__file__).parent.parent / "bin" / "oma"
 
 
 def stub_env(stub):
-    return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1", "OMA_CLAUDE_URL": stub.url + "/v1"}
+    return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1", "OMA_CLAUDE_URL": stub.url + "/v1", "OMA_GEMINI_URL": stub.url + "/v1beta"}
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def oma(tmp_path):
         def start(self, script, *args, **env):
             self.stub = Stub(script)
             env = {"PATH": os.environ["PATH"], "HOME": str(home), "OMA_MODEL": "ollama:stub",
-                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", "OMA_CLAUDE_URL": self.stub.url + "/v1", **env}
+                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", "OMA_CLAUDE_URL": self.stub.url + "/v1", "OMA_GEMINI_URL": self.stub.url + "/v1beta", **env}
             return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         def __call__(self, script, *args, **env):
@@ -277,7 +277,35 @@ def test_a_session_can_change_provider(oma, old):
     assert [i["type"] for i in oma.stub.seen[0]["input"]].count("reasoning") == 1 and "signature" not in json.dumps(oma.stub.seen[0])
 
 
-both = pytest.mark.parametrize("keys", [GPT, CLAUDE], ids=["openai", "claude"])
+GEMINI = {"OMA_MODEL": "gemini-3.5-flash-lite", "GEMINI_API_KEY": "sk-test"}
+
+
+def test_gemini_does_a_job_and_gets_its_reasoning_back(oma):
+    (oma.dir / "AGENTS.md").write_text("Use tabs.")
+    (oma.dir / "a").write_text("one\n")
+    assert oma([{"tools": [["read", {"path": "a"}], ["bash", {"command": "echo key=$GEMINI_API_KEY"}]]},
+                {"tools": [["edit", {"path": "a", "old": "one", "new": "two"}]]}, {"say": "Done."}], "go", "--effort", "low", **GEMINI) == 0, oma.err
+    assert (oma.dir / "a").read_text() == "two\n" and oma.out.strip() == "Done."
+    first, second, third = oma.stub.seen
+    assert "Use tabs." in first["system_instruction"] and first["generation_config"] == {"thinking_level": "low", "stream_function_call_arguments": True, "tool_choice": "validated"}
+    assert [t["name"] for t in first["tools"]][:2] == ["read", "write"] and first["tools"][0]["parameters"]["type"] == "object"
+    assert [s["type"] for s in second["input"]] == ["user_input", "thought", "function_call", "function_call", "function_result", "function_result"]
+    read, bash = second["input"][4:]
+    assert (read["name"], bash["name"]) == ("read", "bash") and "one" in read["result"][0]["text"] and bash["result"][0]["text"].startswith("key=\n")
+    assert [s["signature"] for s in third["input"] if s["type"] == "thought"] == ["secret-0", "secret-1"]
+    assert "3 steps, 300 tokens in (180 cached), 18 out, 12 thinking" in oma.err
+
+
+def test_a_session_can_move_to_gemini(oma):
+    (oma.dir / "a").write_text("one\n")
+    reading = {"tools": [["read", {"path": "a"}]]}
+    assert oma([reading, {"say": "ok"}], "go", **CLAUDE) == 0, oma.err
+    assert oma([reading, {"say": "ok"}], "--resume", "-m", "flash-lite", "again", GEMINI_API_KEY="k") == 0, oma.err
+    assert [s["type"] for s in oma.stub.seen[1]["input"]] == ["user_input", "function_call", "function_result", "model_output", "user_input", "thought", "function_call", "function_result"]
+    assert "secret-0" not in json.dumps(oma.stub.seen[0])
+
+
+both = pytest.mark.parametrize("keys", [GPT, CLAUDE, GEMINI], ids=["openai", "claude", "gemini"])
 
 
 @both
@@ -302,7 +330,7 @@ def test_a_direct_provider_cut_off_reply_is_not_success(oma, keys):
 
 @both
 def test_a_key_can_only_go_to_its_provider(oma, keys):
-    assert oma([], "go", **{**keys, "OMA_OPENAI_URL": "https://example.com/v1", "OMA_CLAUDE_URL": "https://example.com/v1"}) == 1
+    assert oma([], "go", **{**keys, "OMA_OPENAI_URL": "https://example.com/v1", "OMA_CLAUDE_URL": "https://example.com/v1", "OMA_GEMINI_URL": "https://example.com/v1beta"}) == 1
     assert "not in allowlist" in oma.err or "not allowed" in oma.err, oma.err
 
 

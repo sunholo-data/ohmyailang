@@ -109,9 +109,9 @@ pure func parseReply(text: string) -> Result[Reply, Failure] = match decode(text
 pure func openRouterApp() -> [string] = ["--openrouter-referer", "https://github.com/sunholo-data/ohmyailang", "--openrouter-title", "Oh My AILANG", "--openrouter-categories", "cli-agent"]
 
 -- std/ai can't show tool arguments as they arrive or send reasoning back, and OpenAI's light models refuse
--- tools on the older API it uses. So GPT and Claude models get our own worker, which may reach only the one address.
+-- tools on the older API it uses. So GPT, Claude and Gemini models get our own worker, which may reach only the one address.
 pure func workerArgs(s: Setup) -> [string] = if provider(s.model) == "" then ["--caps", "IO,FS,AI", "--ai", s.model, "--ai-timeout", "900s"] ++ openRouterApp()
-else ["--caps", "IO,FS,Env,Stream", "--stream-idle-timeout", "10m", "--stream-max-duration", "30m", "--stream-max-message", "16MB"] ++ (if startsWith(s.url, "http://127.0.0.1") then ["--stream-allow-http", "--stream-allow-localhost"] else ["--stream-allow-domains", if provider(s.model) == "claude" then "api.anthropic.com" else "api.openai.com"])
+else ["--caps", "IO,FS,Env,Stream", "--stream-idle-timeout", "10m", "--stream-max-duration", "30m", "--stream-max-message", "16MB"] ++ (if startsWith(s.url, "http://127.0.0.1") then ["--stream-allow-http", "--stream-allow-localhost"] else ["--stream-allow-domains", match provider(s.model) { "claude" => "api.anthropic.com", "gemini" => "generativelanguage.googleapis.com", _ => "api.openai.com" }])
 
 pure func workerFile(s: Setup) -> string = if provider(s.model) == "" then "worker" else "worker_direct"
 

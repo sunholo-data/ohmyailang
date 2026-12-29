@@ -28,14 +28,14 @@ def test_short_names(oma):
     assert oma(OK, "-m", "deep", "hi", OPENAI_API_KEY="k") == 0 and asked(oma) == ("gpt-6-luna", "high")
     assert oma(OK, "-m", "deep", "--effort", "low", "hi", OPENAI_API_KEY="k") == 0 and asked(oma) == ("gpt-6-luna", "low")
     assert oma(OK, "hi", OMA_MODEL="luna", OPENAI_API_KEY="k") == 0 and asked(oma) == ("gpt-other", None)
-    assert oma([], "-m", "lunar", "hi") == 1 and "no model called lunar" in oma.err and "deep, luna, haiku" in oma.err
+    assert oma([], "-m", "lunar", "hi") == 1 and "no model called lunar" in oma.err and "deep, luna, haiku, flash-lite" in oma.err
     assert oma([], "--effort", "hgih", "hi") == 1 and "effort is" in oma.err
 
 
 def test_lists_the_models(oma):
     assert oma([], "--models", OMA_MODEL="", OPENAI_API_KEY="k") == 0
-    luna, haiku, free = oma.out.splitlines()
-    assert "luna" in luna and "(in use)" in luna and "no key" in haiku and "no key" in free
+    luna, haiku, flash, free = oma.out.splitlines()
+    assert "luna" in luna and "(in use)" in luna and "no key" in haiku and "no key" in flash and "no key" in free
     assert not oma.sessions()
 
 

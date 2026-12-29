@@ -49,6 +49,25 @@ def claude(turn, i):
     return [f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events]
 
 
+def gemini(turn, i):
+    """The same script as Gemini's Interactions API streams it."""
+    steps = [({"type": "thought"}, [{"type": "thought_signature", "signature": f"secret-{i}"}])]
+    if turn.get("say"):
+        steps.append(({"type": "model_output"}, [{"type": "text", "text": p} for p in turn["say"].splitlines(True)]))
+    for k, (n, a) in enumerate(turn.get("tools", [])):
+        steps.append(({"type": "function_call", "id": f"fc_{i}_{k}", "name": n, "arguments": {}}, [{"type": "arguments_delta", "arguments": p} for p in json.dumps(a).replace("\\n", "\\n\0").split("\0")]))
+    events = [{"event_type": "interaction.created", "interaction": {"status": "in_progress"}}]
+    for n, (start, deltas) in enumerate(steps):
+        events += [{"event_type": "step.start", "index": n, "step": start}] + [{"event_type": "step.delta", "index": n, "delta": d} for d in deltas] + [{"event_type": "step.stop", "index": n}]
+    usage = {"total_input_tokens": turn.get("in", 100), "total_cached_tokens": 60, "total_output_tokens": 6, "total_thought_tokens": 4}
+    if turn.get("end") == "failed":
+        events.append({"event_type": "error", "error": {"code": "api_error" if turn["error"]["code"] == "server_error" else "invalid_request", "message": f"{turn['error']['code']}: {turn['error']['message']}"}})
+    elif turn.get("end") != "nothing":
+        status = "incomplete" if turn.get("end") == "incomplete" else "requires_action" if turn.get("tools") else "completed"
+        events.append({"event_type": "interaction.completed", "interaction": {"status": status, "usage": usage}})
+    return [f"event: {e['event_type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events] + [b"event: done\ndata: [DONE]\n\n"]
+
+
 class Stub:
     def __init__(self, script):
         self.script, self.seen, self.keys, self.sent, lock = script, [], [], 0, threading.Lock()
@@ -77,6 +96,9 @@ class Stub:
                 if self.path == "/v1/messages":
                     assert self.headers["x-api-key"]
                     return self.answer(200, "text/event-stream", claude(turn, i), turn.get("pace", 0))
+                if self.path == "/v1beta/interactions":
+                    assert self.headers["x-goog-api-key"] and body["store"] is False
+                    return self.answer(200, "text/event-stream", gemini(turn, i), turn.get("pace", 0))
                 calls = [{"index": k, "id": f"call_{i}_{k}", "type": "function",
                           "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a)}}
                          for k, (n, a) in enumerate(turn.get("tools", []))]

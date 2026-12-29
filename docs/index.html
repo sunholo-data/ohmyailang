@@ -98,7 +98,7 @@ footer p{max-width:none}
     <div><h3>Knows your skills and servers</h3><p>It opens the same <code>SKILL.md</code> folders as Claude Code, and uses MCP servers from the usual <code>mcp.json</code>. <code>/login</code> signs in to remote ones.</p></div>
     <div><h3>Keeps going</h3><p>Long conversations are cut down to what still matters. Every session is saved, and <code style="white-space:nowrap">--resume</code> goes on with it.</p></div>
     <div><h3>Asks when it's your call</h3><p>A question ends its turn. Type a number, or answer in your own words, now or tomorrow.</p></div>
-    <div><h3>Uses the model you choose</h3><p>OpenAI, Claude, OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p></div>
+    <div><h3>Uses the model you choose</h3><p>OpenAI, Claude, Gemini, OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p></div>
     <div><h3>Asks no permission</h3><p>It runs the model's commands and edits files without asking first, in the current folder or not. Use it where you accept that.</p></div>
   </div>
 </section>
@@ -125,7 +125,7 @@ footer p{max-width:none}
 
 <section class="band install" id="install">
   <div class="two">
-    <div><h2>Install it</h2><p>You need <a href="https://ailang.sunholo.com">AILANG</a> 1.7 or newer, and a key for one model, such as <code>OPENAI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code>. Reading PDFs needs poppler.</p><p>It is young. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models.</p></div>
+    <div><h2>Install it</h2><p>You need <a href="https://ailang.sunholo.com">AILANG</a> 1.7 or newer, and a key for one model, such as <code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code>. Reading PDFs needs poppler.</p><p>It is young. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. Gemini is new, and tested only against a stand-in for its API.</p></div>
     <div><pre id="cmd">git clone https://github.com/sunholo-data/ohmyailang
 ln -s "$PWD/ohmyailang/bin/oma" ~/.local/bin/oma
 oma</pre><button class="copy" id="copy">Copy</button></div>
@@ -140,7 +140,7 @@ oma</pre><button class="copy" id="copy">Copy</button></div>
     ['background_jobs', 'Long commands and helpers that report back'], ['compaction', 'Keeps long conversations inside the limit'], ['sessions', 'Saves a conversation, goes on with it, or goes back'], ['undo', 'Takes back file changes, and redoes them'],
     ['web_pages', 'Web pages, PDFs, Office files, and search'], ['mcp_servers', 'MCP servers, local and remote'], ['mcp_login', 'Signing in to MCP servers through the browser'], ['skills', 'Instructions opened only when needed'],
     ['todo', 'A to-do list the agent keeps'], ['questions', 'Asks the person to choose'], ['model_choice', 'Short names for models, and their keys'],
-    ['openai_responses', "OpenAI's API, streaming"], ['anthropic_messages', "Claude's API, streaming"], ['terminal_ui', 'Layout, Markdown and input boxes'],
+    ['openai_responses', "OpenAI's API, streaming"], ['anthropic_messages', "Claude's API, streaming"], ['gemini_messages', "Gemini's API, streaming"], ['terminal_ui', 'Layout, Markdown and input boxes'],
     ['tern_surface', 'Rich content in the Tern terminal'], ['new_harness', 'Makes a harness of your own from these'],
   ];
   document.getElementById('parts').innerHTML = parts.map(([n, t]) => `<li><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/${n.replace('_', '-')}">${n}</a><span>${t}</span></li>`).join('');

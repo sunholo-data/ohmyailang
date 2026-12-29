@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T06:08:41.220952Z",
+  "generated_at": "2026-12-29T06:31:15.322197Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -209,7 +209,7 @@
     },
     {
       "ailang": ">=1.3.0",
-      "content_hash": "sha256:e822b8de6a01cfc197fe1849f783f8bb08fb9ffa7e7e50f43beeedbcf1e033b1",
+      "content_hash": "sha256:e3214c2b2657b74137f6b54558a6f3427a9eccf3b48663d0c6c927c3bfd5ca95",
       "effects": [
         "IO"
       ],
@@ -220,8 +220,9 @@
       ],
       "interface_hash": "sha256:3aada14c95a8332696c8a979923f09bbb0e40447d73c1129bc2d66d9e373f322",
       "name": "sunholo/compaction",
-      "source": "registry",
-      "version": "0.2.0"
+      "path": "../pub/packages/compaction",
+      "source": "path",
+      "version": "0.2.1"
     },
     {
       "ailang": ">=1.3.0",
@@ -292,6 +293,24 @@
       "name": "sunholo/gemini_files",
       "source": "registry",
       "version": "0.2.3"
+    },
+    {
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:147922de03e2751bcbf9efc546ed937a1cfcdd29a8d0b8814450542c6715ceec",
+      "effects": [
+        "Env",
+        "IO",
+        "Stream"
+      ],
+      "exports": [
+        "sunholo/gemini_messages/client",
+        "sunholo/gemini_messages/wire"
+      ],
+      "interface_hash": "sha256:b2fa6d7511a2ecf380cf6f9f3b0e721a1fef171a730b886ad63abad600905fbf",
+      "name": "sunholo/gemini_messages",
+      "path": "../pub/packages/gemini-messages",
+      "source": "path",
+      "version": "0.1.0"
     },
     {
       "ailang": ">=0.9.2",
@@ -372,7 +391,7 @@
     },
     {
       "ailang": ">=1.3.0",
-      "content_hash": "sha256:d1b9ed1855d1bdebb4ba2500d5cc75a1bb9bf1c2ac379b84d9ff2bdb3afaa27b",
+      "content_hash": "sha256:76da6e3bc910533ca260c50b7a38f240e94d61de77d848585d69a340dfe57a4c",
       "effects": [
         "Env",
         "FS",
@@ -386,8 +405,9 @@
       ],
       "interface_hash": "sha256:cd300ac0f44ea563601dec0371e891ee1db4082ede7e775998f02a17026633ec",
       "name": "sunholo/model_choice",
-      "source": "registry",
-      "version": "0.1.0"
+      "path": "../pub/packages/model-choice",
+      "source": "path",
+      "version": "0.2.0"
     },
     {
       "ailang": ">=1.7.0",
@@ -452,8 +472,9 @@
       ],
       "interface_hash": "sha256:4b53ffb30baed4be40fd2e171e626dfda440eca2c2ed69226236042f42524f03",
       "name": "sunholo/sessions",
-      "source": "registry",
-      "version": "0.2.0"
+      "path": "../pub/packages/sessions",
+      "source": "path",
+      "version": "0.2.1"
     },
     {
       "ailang": ">=1.3.0",

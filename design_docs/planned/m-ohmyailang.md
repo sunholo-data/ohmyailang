@@ -340,6 +340,7 @@ change only when it can't, or when every harness would need the same workaround.
 | Tern's protocol | `sunholo/tern_surface` | Taken from `oma` |
 | OpenAI's Responses API | `sunholo/openai_responses` | Taken from `oma` |
 | Claude's Messages API | `sunholo/anthropic_messages` | Same shape as the OpenAI one, so a harness can use both |
+| Gemini's Interactions API | `sunholo/gemini_messages` | The same shape again. `store: false`, so Google keeps no conversations. Tool arguments stream only on `v1beta` |
 | Skills | `sunholo/skills` | `/skills`, `/name` and the `skill` tool. Unlike oh-my-pi, `oma` also reads your own Claude Code skills. The starter uses it too |
 | MCP servers | `sunholo/mcp_servers` | On `sunholo/mcp_client`, with local servers added. AILANG starts a program with its input or its output open, not both, so a named pipe carries the input. oh-my-pi keeps servers alive between messages |
 | Signing in to MCP servers | `sunholo/mcp_login` | `/login` opens the browser, and AILANG's own web server catches the answer; or the address is pasted, for a browser on another machine. Tested with a strict service of our own, not yet with a real one |
