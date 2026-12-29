@@ -1,7 +1,7 @@
 module docs/demo/demos
 
 -- What each recording shows. The programs are real, and the model's replies are written here.
-import std/json (Json, JNull, encode, get, getArray, getString, ja, jb, jo, js, kv)
+import std/json (Json, JNull, encode, get, getArray, getString, ja, jb, jint, jo, js, kv)
 import std/list (any, filter, flatMap, length as count, map, nth, nthOr, range)
 import std/option (Some, None, getOrElse)
 import std/string (contains, join, length as size, repeat, startsWith)
@@ -221,6 +221,26 @@ pure func sessions(p: Place) -> Demo = shell(p, 18,
   ++ [Type("clear", 10), Rest(400), Enter, Rest(600)] ++ typed("oma --resume") ++ [Until(" in, "), Rest(1000)] ++ ask("How do we store prices?"),
   [say("Noted: prices are in **cents**.\n"), say("In cents, as you told me before.\n")])
 
+-- A saved conversation that reads twelve files twice, for `oma replay`.
+pure func talk() -> string {
+  let part = \i. join("", map(\k. "price_${show(i)}_${show(k)} = ${show(k * 7)}  # what this product costs, in cents\n", range(0, 90)))
+  let call = \n. jo([kv("role", js("assistant")), kv("content", js("")), kv("tool_calls", ja([jo([kv("id", js("c${show(n)}")), kv("name", js("read")), kv("arguments", js("{\"path\":\"part${show(n % 12)}.py\"}"))])]))])
+  let result = \n. jo([kv("role", js("tool")), kv("content", js(part(n % 12))), kv("tool_call_id", js("c${show(n)}"))])
+  let used = \n. jo([kv("usage", jo([kv("in", jint(1500 + n * 1650))]))])
+  let first = [jo([kv("model", js("gpt-6-luna")), kv("effort", js("")), kv("cwd", js("/shop"))]), jo([kv("role", js("user")), kv("content", js("Check every price."))])]
+  join("", map(\j. "${encode(j)}\n", first ++ flatMap(\n. [used(n), call(n), result(n)], range(0, 24))))
+}
+
+pure func replay(p: Place) -> Demo = withFiles(shell(p, 21, typed("oma replay talk.jsonl --context 20000") ++ [Until("nowhere"), Rest(4000)], []), [("cart/talk.jsonl", talk())])
+
+pure func progress(p: Place) -> Demo {
+  let notes = join("", map(\i. "Order ${show(i)}: three cups of tea and a cake, paid by card.\n", range(0, 30)))
+  let again = map(\_. { use([read("orders.txt")]) | delay: 0, pace: 0 }, range(0, 31))
+  chat(p, 18, 72, [("orders.txt", notes)], typed("Summarise the orders in summary.md.") ++ [Until("2.6k in"), Cut, Gone(" s · Esc stops"), Rest(1000)], script(again ++ [
+    use([write("summary.md", "# Orders\n\n30 orders, each three cups of tea and a cake.\n")]), say("The summary is in `summary.md`.\n")
+  ]))
+}
+
 pure func undo(p: Place) -> Demo = small(p, ask("Fix the total, and write it down.") ++ line("/undo", 2500) ++ line("/redo", 2500), [
   use([fixIt(), write("notes.md", "Totals count items now.\n")]), say("Changed `cart.py`, and wrote `notes.md`.\n")
 ])
@@ -313,7 +333,7 @@ pure func newHarness(p: Place) -> Demo = shell(p, 22,
   ++ [Until("./tidy/tidy"), Rest(1000)] ++ line("wc -l tidy/*.ail", 1000), [])
 
 export pure func parts() -> [(string, Place -> Demo)] = [
-  ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
+  ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
   ("web_pages", webPages), ("documents", documents), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("permissions", permissions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
 ]
 
