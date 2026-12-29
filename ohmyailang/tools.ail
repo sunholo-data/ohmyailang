@@ -18,7 +18,7 @@ import pkg/sunholo/web_pages/web (keyNames)
 export type Place = { ailang: string, edit: string, seen: string, ext: string }
 
 -- The keys that commands, extensions and MCP servers don't get to see.
-export pure func hiddenKeys() -> [string] = modelKeys() ++ keyNames()
+export pure func hiddenKeys() -> [string] = modelKeys() ++ ["GOOGLE_ACCESS_TOKEN"] ++ keyNames()
 
 export func run(a: Action, at: Place) -> string ! {FS, Process} =
   runTool(a, { edit: at.edit, seen: at.seen, hidden: hiddenKeys() }, \path text. if at.ext != "" && startsWith(path, "${at.ext}/") then "" else ailangCheck(at.ailang, path, text))

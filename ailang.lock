@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T06:39:00.741528Z",
+  "generated_at": "2026-12-29T06:57:42.723064Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -273,7 +273,8 @@
       ],
       "interface_hash": "sha256:22db0a58575c0664a3b1643c7010aa1c1619097b3b106196041e68674490ef39",
       "name": "sunholo/gcp_auth",
-      "source": "registry",
+      "path": "../pub/packages/gcp-auth",
+      "source": "path",
       "version": "0.8.1"
     },
     {
@@ -296,17 +297,20 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:555731c5fdf994810f79a2da3e37e7a0c351c256845c8ef6e2ae1dddb3c3c851",
+      "content_hash": "sha256:046fd8e9d0fe8b7890089c06dd3fb25ef92a2b828f55ec2a39b7a9d01e809e0e",
       "effects": [
         "Env",
+        "FS",
         "IO",
+        "Net",
         "Stream"
       ],
       "exports": [
         "sunholo/gemini_messages/client",
+        "sunholo/gemini_messages/vertex",
         "sunholo/gemini_messages/wire"
       ],
-      "interface_hash": "sha256:b2fa6d7511a2ecf380cf6f9f3b0e721a1fef171a730b886ad63abad600905fbf",
+      "interface_hash": "sha256:f18093f4ebf3e4f34e629b92f24fc88b312b28689833c9bf445d15ccb6887586",
       "name": "sunholo/gemini_messages",
       "path": "../pub/packages/gemini-messages",
       "source": "path",
@@ -391,7 +395,7 @@
     },
     {
       "ailang": ">=1.3.0",
-      "content_hash": "sha256:76da6e3bc910533ca260c50b7a38f240e94d61de77d848585d69a340dfe57a4c",
+      "content_hash": "sha256:37bc9e7ef2540ffb56c4d7263410c8ddead53704ed74359207f4799162c75336",
       "effects": [
         "Env",
         "FS",

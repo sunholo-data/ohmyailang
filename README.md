@@ -12,7 +12,7 @@ This is a real recording; only the model's replies are scripted. [`docs/demo`](d
 > `oma` runs the model's commands and edits files, inside the current folder or not, without asking first. Use it
 > where you accept that.
 
-**Status:** early. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. Gemini is new, and tested only against a stand-in for its API. See the
+**Status:** early. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. Gemini is new: Flash-Lite has done a few small jobs. See the
 [design](design_docs/planned/m-ohmyailang.md) for what is next.
 
 ```sh
@@ -31,6 +31,7 @@ To have `oma` in every folder: `ln -s "$PWD/bin/oma" ~/.local/bin/oma`, or any o
 | `luna` | `gpt-6-luna` | `OPENAI_API_KEY` |
 | `haiku` | `claude-haiku-5-5` | `ANTHROPIC_API_KEY` |
 | `flash-lite` | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
+| | `vertex:gemini-3.5-flash-lite` | none: `gcloud auth application-default login`, and `GOOGLE_CLOUD_PROJECT` |
 | `nemotron` | `openrouter:nvidia/nemotron-3.5-lightning:free` | `OPENROUTER_API_KEY` |
 
 On the screen, Tab on an empty line goes to the next model you have a key for. `/model` lists them, `/model haiku` or `/model 2` switches, and `/effort low` sets how hard the model thinks.

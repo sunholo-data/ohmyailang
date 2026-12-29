@@ -98,7 +98,7 @@ footer p{max-width:none}
     <div><h3>Knows your skills and servers</h3><p>It opens the same <code>SKILL.md</code> folders as Claude Code, and uses MCP servers from the usual <code>mcp.json</code>. <code>/login</code> signs in to remote ones.</p></div>
     <div><h3>Keeps going</h3><p>Long conversations are cut down to what still matters. Every session is saved, and <code style="white-space:nowrap">--resume</code> goes on with it.</p></div>
     <div><h3>Asks when it's your call</h3><p>A question ends its turn. Type a number, or answer in your own words, now or tomorrow.</p></div>
-    <div><h3>Uses the model you choose</h3><p>OpenAI, Claude, Gemini, OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p></div>
+    <div><h3>Uses the model you choose</h3><p>OpenAI, Claude, Gemini (also on Google Cloud), OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p></div>
     <div><h3>Asks no permission</h3><p>It runs the model's commands and edits files without asking first, in the current folder or not. Use it where you accept that.</p></div>
   </div>
 </section>
@@ -125,7 +125,7 @@ footer p{max-width:none}
 
 <section class="band install" id="install">
   <div class="two">
-    <div><h2>Install it</h2><p>You need <a href="https://ailang.sunholo.com">AILANG</a> 1.7 or newer, and a key for one model, such as <code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code>. Reading PDFs needs poppler.</p><p>It is young. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. Gemini is new, and tested only against a stand-in for its API.</p></div>
+    <div><h2>Install it</h2><p>You need <a href="https://ailang.sunholo.com">AILANG</a> 1.7 or newer, and a key for one model, such as <code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code> or <code>GEMINI_API_KEY</code>. Reading PDFs needs poppler.</p><p>It is young. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. Gemini is new.</p></div>
     <div><pre id="cmd">git clone https://github.com/sunholo-data/ohmyailang
 ln -s "$PWD/ohmyailang/bin/oma" ~/.local/bin/oma
 oma</pre><button class="copy" id="copy">Copy</button></div>

@@ -20,11 +20,12 @@ export type Session = { path: string, model: string, effort: string, edit: strin
 -- Which of our own provider packages a model uses, or "" for std/ai. The Claude package needs 4.6 or later.
 export pure func provider(model: string) -> string tests [
   ("gpt-6-luna", "openai"), ("claude-haiku-5-5", "claude"), ("claude-opus-4-8", "claude"), ("claude-haiku-4-5", ""), ("claude-opus-4-20250514", ""),
-  ("gemini-3.5-flash-lite", "gemini"), ("claude-3-5-haiku-latest", ""), ("openrouter:anthropic/claude-haiku-5-5", ""), ("ollama:stub", "")
+  ("gemini-3.5-flash-lite", "gemini"), ("vertex:gemini-3.5-flash-lite", "vertex"), ("claude-3-5-haiku-latest", ""), ("openrouter:anthropic/claude-haiku-5-5", ""), ("ollama:stub", "")
 ] {
   if startsWith(model, "gpt-") then "openai"
   else if startsWith(model, "claude-") && not any(\old. contains(model, old), ["claude-3", "-4-0", "-4-1", "-4-2", "-4-5"]) then "claude"
   else if startsWith(model, "gemini-") then "gemini"
+  else if startsWith(model, "vertex:") then "vertex"
   else ""
 }
 

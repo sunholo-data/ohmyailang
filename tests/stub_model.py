@@ -99,6 +99,9 @@ class Stub:
                 if self.path == "/v1beta/interactions":
                     assert self.headers["x-goog-api-key"] and body["store"] is False
                     return self.answer(200, "text/event-stream", gemini(turn, i), turn.get("pace", 0))
+                if self.path == "/v1/projects/p/locations/global/interactions":
+                    assert self.headers["Authorization"] == "Bearer sk-test" and not self.headers["x-goog-api-key"] and body["store"] is False and body["model"].startswith("gemini-")
+                    return self.answer(200, "text/event-stream", gemini(turn, i), turn.get("pace", 0))
                 calls = [{"index": k, "id": f"call_{i}_{k}", "type": "function",
                           "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a)}}
                          for k, (n, a) in enumerate(turn.get("tools", []))]

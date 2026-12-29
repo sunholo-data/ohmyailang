@@ -16,7 +16,7 @@ OMA = pathlib.Path(__file__).parent.parent / "bin" / "oma"
 
 
 def stub_env(stub):
-    return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1", "OMA_CLAUDE_URL": stub.url + "/v1", "OMA_GEMINI_URL": stub.url + "/v1beta"}
+    return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1", "OMA_CLAUDE_URL": stub.url + "/v1", "OMA_GEMINI_URL": stub.url + "/v1beta", "OMA_VERTEX_URL": stub.url}
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def oma(tmp_path):
         def start(self, script, *args, **env):
             self.stub = Stub(script)
             env = {"PATH": os.environ["PATH"], "HOME": str(home), "OMA_MODEL": "ollama:stub",
-                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", "OMA_CLAUDE_URL": self.stub.url + "/v1", "OMA_GEMINI_URL": self.stub.url + "/v1beta", **env}
+                   "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", "OMA_CLAUDE_URL": self.stub.url + "/v1", "OMA_GEMINI_URL": self.stub.url + "/v1beta", "OMA_VERTEX_URL": self.stub.url, **env}
             return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         def __call__(self, script, *args, **env):
@@ -305,7 +305,27 @@ def test_a_session_can_move_to_gemini(oma):
     assert "secret-0" not in json.dumps(oma.stub.seen[0])
 
 
-both = pytest.mark.parametrize("keys", [GPT, CLAUDE, GEMINI], ids=["openai", "claude", "gemini"])
+VERTEX = {"OMA_MODEL": "vertex:gemini-3.5-flash-lite", "GOOGLE_ACCESS_TOKEN": "sk-test", "GOOGLE_CLOUD_PROJECT": "p"}
+
+
+def test_google_cloud_uses_a_sign_in_that_tools_do_not_see(oma):
+    assert oma([{"tools": [["bash", {"command": "echo token=$GOOGLE_ACCESS_TOKEN"}]]}, {"say": "Done."}], "go", **VERTEX) == 0, oma.err
+    first, second = oma.stub.seen
+    assert "stream_function_call_arguments" not in json.dumps(first["generation_config"] if "generation_config" in first else {})
+    assert [s["type"] for s in second["input"]] == ["user_input", "thought", "function_call", "function_result"]
+    assert second["input"][3]["result"][0]["text"].startswith("token=\n")
+    # Whether Google takes reasoning signed on one side on the other is not known, so it stays where it was made.
+    assert oma([{"say": "ok"}], "--resume", "-m", "flash-lite", "again", GEMINI_API_KEY="k") == 0, oma.err
+    assert "secret-0" not in json.dumps(oma.stub.seen[0])
+
+
+@pytest.mark.parametrize("missing,why", [({"GOOGLE_CLOUD_PROJECT": ""}, "GOOGLE_CLOUD_PROJECT"), ({"GOOGLE_CLOUD_LOCATION": "us-central1"}, "us-central1"), ({"GOOGLE_ACCESS_TOKEN": ""}, "gcloud auth application-default login")])
+def test_google_cloud_says_what_is_missing(oma, missing, why):
+    assert oma([], "go", **{**VERTEX, **missing}) == 1
+    assert why in oma.err and "trying again" not in oma.err and not oma.stub.seen
+
+
+both = pytest.mark.parametrize("keys", [GPT, CLAUDE, GEMINI, VERTEX], ids=["openai", "claude", "gemini", "vertex"])
 
 
 @both
@@ -330,7 +350,7 @@ def test_a_direct_provider_cut_off_reply_is_not_success(oma, keys):
 
 @both
 def test_a_key_can_only_go_to_its_provider(oma, keys):
-    assert oma([], "go", **{**keys, "OMA_OPENAI_URL": "https://example.com/v1", "OMA_CLAUDE_URL": "https://example.com/v1", "OMA_GEMINI_URL": "https://example.com/v1beta"}) == 1
+    assert oma([], "go", **{**keys, "OMA_OPENAI_URL": "https://example.com/v1", "OMA_CLAUDE_URL": "https://example.com/v1", "OMA_GEMINI_URL": "https://example.com/v1beta", "OMA_VERTEX_URL": "https://example.com"}) == 1
     assert "not in allowlist" in oma.err or "not allowed" in oma.err, oma.err
 
 
