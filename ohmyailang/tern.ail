@@ -7,7 +7,7 @@ import std/list (map, foldl, filter, last)
 import std/math (intToFloat)
 import std/option (Some, None, getOrElse)
 import std/string (split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
-import ohmyailang/pieces (Piece, Words, Said, Call, Result, Note, Hint, Link, Ended, Welcome, Facts, Bottom)
+import ohmyailang/pieces (Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts, Bottom)
 import pkg/sunholo/tern_surface/surface (node, add, set, append, focus)
 
 -- `n` numbers the nodes, `text` and `tool` are the open ones, `dock` what the bottom last said.
@@ -111,6 +111,10 @@ export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Jso
     let code = exitOf(text)
     let state = [kv("status", js(if failed || code != 0 then "error" else "done")), kv("took", jint(now - p.toolBegan))] ++ (if code == 0 then [] else [kv("exit", jint(code))]) ++ (if lines < 5 then [] else [kv("meta", ja([js("${show(lines)} lines")]))])
     ({ p | tool: "" }, set(p.tool, state) :: (if trim(text) == "" || (p.changed && not failed && lines < 2) then [] else [add(p.tool, "${p.tool}o", node("${p.tool}o", "ansi", [kv("text", js(text))], []))]))
+  },
+  Shown(t) => {
+    let id = "n${show(p.n)}m"
+    block(p, "card", [], [node(id, "md", [kv("text", js(t))], [])])
   },
   Note(t) => block(p, "text", [kv("spans", ja([span(t, "muted")])), kv("chatPart", js("notice"))], []),
   Link(url) => block(p, "text", [kv("text", js(url)), kv("chatPart", js("notice"))], []),

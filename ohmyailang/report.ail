@@ -3,10 +3,11 @@ module ohmyailang/report
 -- What a run says while it works. For a person it prints text. With --json it prints one JSON
 -- event per line, which is how the screen (ui.ail) follows a run.
 import std/io (print, println, eprintln, flush)
-import std/json (Json, encode, jo, kv, js, jint)
+import std/json (Json, encode, ja, jo, kv, js, jint)
 import std/list (forEachE, length as listLength)
 import std/string (split)
 import std/result (Ok, Err)
+import pkg/sunholo/mcp_servers/cards (Card)
 import pkg/sunholo/todo/list (parse, rows)
 import ohmyailang/text (printable)
 import pkg/sunholo/coding_tools/text (clip)
@@ -34,6 +35,9 @@ export func notes(json: bool, lines: [string]) -> () ! {IO} = forEachE(\l. note(
 export func started(json: bool, what: string, effects: string, change: string) -> () ! {IO} = if json then event(jo([kv("tool", js(what)), kv("effects", js(effects)), kv("change", js(clip(change, 4000)))])) else eprintln("> ${printable(what)}")
 
 export func finished(json: bool, result: string) -> () ! {IO} = if json then event(jo([kv("result", js(clip(result, 2000))), kv("lines", jint(listLength(split(result, "\n"))))])) else ()
+
+-- A card that a tool sent. A web app gets its messages, to draw it with its own parts.
+export func card(json: bool, c: Card) -> () ! {IO} = if json then event(jo([kv("card", js(clip(c.text, 20000))), kv("surface", js(c.id)), kv("messages", ja(c.messages))])) else eprintln(printable(clip(c.text, 20000)))
 
 -- For `oma --agui`: a tool call and what came of it, whole, and a question that ends the turn. The screen shows these in other ways.
 export func calling(json: bool, id: string, name: string, arguments: string) -> () ! {IO} = if json then event(jo([kv("call", js(id)), kv("name", js(name)), kv("arguments", js(arguments))])) else ()

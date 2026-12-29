@@ -15,5 +15,11 @@ while line := sys.stdin.readline():
         r = {"tools": [{"name": n, "description": f"Does {n}", "inputSchema": {"type": "object", "properties": {"x": {"type": "string"}}}} for n in names]}
     else:
         calls += 1
+        if m["params"]["name"] == "weather":
+            text = {"id": "t", "component": "Text", "text": {"@path": "/town"}}, {"id": "d", "component": "Text", "text": {"@call": "formatString", "args": {"value": "${/degrees} degrees"}}}
+            card = [{"version": "1.0", "createSurface": {"surfaceId": "w", "components": [{"id": "root", "component": "Column", "children": ["t", "d"]}, *text], "dataModel": {"town": "## Ulm", "degrees": 3}}}]
+            r = {"content": [{"type": "text", "text": "It is cold."}, {"type": "resource", "resource": {"uri": "a2ui://w", "mimeType": "application/a2ui+json", "text": json.dumps(card)}}]}
+            print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+            continue
         r = {"content": [{"type": "text", "text": f"{m['params']['name']} {m['params']['arguments'].get('x')} #{calls} key={'OPENAI_API_KEY' in os.environ}"}]}
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)

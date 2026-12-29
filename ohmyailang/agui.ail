@@ -5,7 +5,7 @@ module ohmyailang/agui
 import std/crypto (sha256Hex)
 import std/fs (mkdirAllResult)
 import std/io (eprintln, flush, print, readLineOpt)
-import std/json (Json, JString, decode, encode, getInt, getString, jo, js, kv)
+import std/json (Json, JString, decode, encode, getInt, getOr, getString, jo, js, kv)
 import std/list (filter, foldl, forEachE, map, reverse)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err, isOk)
@@ -41,6 +41,8 @@ pure func other(w: Now, j: Json) -> (Now, [Event]) {
   else if text("returned") != "" then (w, [ToolResult("${text("returned")}-result", text("returned"), text("content"))])
   else if text("helper") != "" then helper(w, text("helper"), getString(j, "doing"), count("in"), count("out"))
   else if isSome(getString(j, "todo")) then (w, match decode(text("todo")) { Ok(list) => [ActivitySnapshot("${w.thread}-todo", "todo", list)], Err(_) => [] })
+  -- What AG-UI's own middleware for A2UI sends, so apps that draw its cards draw these.
+  else if isSome(getString(j, "card")) then ({ w | n: w.n + 1 }, [ActivitySnapshot("a2ui-surface-${text("surface")}-${w.run}-${show(w.n + 1)}", "a2ui-surface", jo([kv("a2ui_operations", getOr(j, "messages", jo([])))]))])
   else if text("asked") != "" then ({ w | asked: text("asked") }, [])
   else if text("open") != "" then (w, [Custom("open", js(text("open")))])
   else if text("note") != "" then ({ w | note: text("note") }, [Custom("note", js(text("note")))])

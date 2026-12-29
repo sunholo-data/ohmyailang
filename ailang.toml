@@ -17,7 +17,7 @@ modules = ["ohmyailang/text"]
 "sunholo/coding_tools" = "0.2.0"
 "sunholo/compaction" = "0.2.1"
 "sunholo/extensions" = "0.2.0"
-"sunholo/mcp_servers" = "0.5.0"
+"sunholo/mcp_servers" = { path = "../a2/packages/mcp-servers" }
 "sunholo/model_choice" = "0.2.0"
 "sunholo/new_harness" = "0.5.0"
 "sunholo/openai_responses" = "0.3.0"
@@ -38,3 +38,7 @@ max = ["IO", "FS", "Env", "AI", "Process", "Clock", "Stream", "SharedMem", "Net"
 
 [stability]
 level = "experimental"
+
+# ailang_parse, which web_pages uses, asks for an older a2ui. The part it uses is the same in both.
+[overrides]
+"sunholo/a2ui" = "0.4.0"

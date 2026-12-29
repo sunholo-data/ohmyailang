@@ -1,6 +1,7 @@
 """`oma --agui`, through the real command and a scripted model."""
 import json
 
+from test_mcp import CARD, config
 from test_oma import oma  # noqa: F401  (the fixture)
 
 
@@ -79,3 +80,11 @@ def test_the_to_do_list_and_helpers_are_shown(oma):
     assert shown[0]["activityType"] == "todo", oma.err
     begun, ended = (next(e for e in es if e["type"] == "SUBAGENT_" + k) for k in ("STARTED", "FINISHED"))
     assert begun["name"] == "one" and begun["subagentRunId"] == ended["subagentRunId"]
+
+
+def test_a_card_goes_to_the_app_as_data(oma):
+    config(oma.home / ".oma/mcp.json", s="weather")
+    es = web(oma, CARD, request())
+    (card,) = [e for e in es if e.get("activityType") == "a2ui-surface"]
+    (message,) = card["content"]["a2ui_operations"]
+    assert card["messageId"].startswith("a2ui-surface-w-") and message["createSurface"]["dataModel"]["degrees"] == 3

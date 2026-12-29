@@ -32,7 +32,7 @@ import ohmyailang/brand (orange, gold, red, rule, pulse, glow, word, called, foo
 import pkg/sunholo/terminal_ui/markdown (Held, start as plainStart, line, end, unfinished)
 import pkg/sunholo/terminal_ui/rows (wrap, hardWrap, plain, paint, dim, firstRows, bare)
 import pkg/sunholo/terminal_ui/input_box (Input, insert, erase, delete, move, box)
-import ohmyailang/pieces (Piece, Words, Said, Call, Result, Note, Hint, Link, Ended, Welcome, Facts)
+import ohmyailang/pieces (Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts)
 import ohmyailang/tern (Page, start, bottom, pieces, surface, css)
 import pkg/sunholo/tern_surface/surface (open, close, style, frame, picture)
 import ohmyailang/view (changeRows, short)
@@ -116,6 +116,10 @@ pure func addText(state: (Ui, [string]), t: string) -> (Ui, [string]) = match st
   }
 }
 
+pure func cardRows(t: string, width: int) -> [string] = match foldl(\acc l. match acc { (h, rs) => match line(l, h, width) { (more, h2) => (h2, rs ++ more) } }, (plainStart(theme()), []), split(t, "\n")) {
+  (h, rs) => rs ++ end(h, width)
+}
+
 -- Text that has not ended its line goes into the history before anything else does.
 pure func settle(state: (Ui, [string])) -> (Ui, [string]) = match state {
   (u, _) => match (if u.partial == "" then state else addText(state, "\n")) { (u2, out) => ({ u2 | held: plainStart(theme()) }, out ++ end(u2.held, edge(u))) }
@@ -139,6 +143,7 @@ pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [st
     Call(what, effects, change) => also(state, called(firstRow(what, 2000), effects, edge(u)) :: changeRows(change, edge(u))),
     -- "edited FILE" says nothing the change above it did not.
     Result(text, lines) => if before == "change" && lines < 2 && not startsWith(text, "error:") then state else also(state, map(\l. dim("  │ ${l}"), firstRows(trim(text), lines, 4, edge(u) - 4))),
+    Shown(t) => also(state, map(\l. "${gold("  ┃")} ${l}", cardRows(t, edge(u) - 4)) ++ [""]),
     Note(t) => also(state, map(gold, wrapAll(t, edge(u)))),
     -- The terminal wraps it, so it stays one address.
     Link(url) => also(state, [plain(url)]),
@@ -170,6 +175,7 @@ pure func facts(u: Ui) -> Facts = { model: shown(u.model), place: u.launch.place
 pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = match state {
   (u, out) => match (getString(j, "helper"), getString(j, "doing")) {
     (None, _) if isSome(getString(j, "todo")) => (match parse(getOrElse(getString(j, "todo"), "")) { Ok(items) => { u | todo: items }, Err(_) => u }, out),
+    (None, _) if isSome(getString(j, "card")) => (u, out ++ [Shown(getOrElse(getString(j, "card"), ""))]),
     (None, _) if isSome(getString(j, "open")) => (u, out ++ [Link(getOrElse(getString(j, "open"), ""))]),
     (Some(name), Some(doing)) => (helping(u, name, doing), out),
     (Some(_), None) => ({ u | tokensIn: u.tokensIn + getOrElse(getInt(j, "in"), 0), tokensOut: u.tokensOut + getOrElse(getInt(j, "out"), 0) }, out),

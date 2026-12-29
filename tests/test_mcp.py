@@ -9,7 +9,7 @@ import threading
 
 from test_extensions import tools
 from test_oma import oma  # noqa: F401  (the fixture)
-from test_screen import screen  # noqa: F401  (the fixture)
+from test_screen import kinds, screen, tern  # noqa: F401  (the fixtures)
 
 SERVER = str(pathlib.Path(__file__).parent / "mcp_server.py")
 
@@ -93,3 +93,35 @@ def test_ailangs_own_server_is_there_unless_turned_off(oma):
     assert oma([{"say": "ok"}], "--no-mcp", "hi", **there) == 0 and "mcp__ailang__docs_search" not in tools(oma)
     (oma.home / ".oma/mcp.json").write_text('{"mcpServers": {"ailang": {"enabled": false}}}')
     assert oma([{"say": "ok"}], "hi", **there) == 0 and "mcp__ailang__docs_search" not in tools(oma)
+
+
+CARD = [{"tools": [["mcp__s__weather", {}]]}, {"say": "Wrap up."}]
+
+
+def test_a_card_is_text_for_the_model(oma):
+    config(oma.home / ".oma/mcp.json", s="weather")
+    assert oma(CARD, "hi") == 0, oma.err
+    assert oma.results() == ["It is cold.\n(The person has seen this as a card.)"] and "3 degrees" in oma.err
+
+
+def test_a_card_on_the_screen(oma, screen):
+    config(oma.home / ".oma/mcp.json", s="weather")
+    s = screen(CARD)
+    s.type("go").enter().wait("Wrap up.").rest()
+    rows = [r.strip() for r in s.all().splitlines() if "┃" in r]
+    assert rows[0] == "┃ Ulm" and rows[-1] == "┃ 3 degrees"
+
+
+def test_a_card_in_tern(oma, tern):
+    config(oma.home / ".oma/mcp.json", s="weather")
+    s = tern(CARD)
+    s.type("go").enter().wait(lambda: any("Wrap up." in p["text"] for p in kinds(s, "md"))).rest()
+    nodes = s.tree()
+    (card,) = [p for k, p, up in nodes.values() if k == "md" and up and nodes[up][0] == "card"]
+    assert card["text"] == "## Ulm\n\n3 degrees"
+
+
+def test_a_helpers_card_is_not_said_to_be_seen(oma):
+    config(oma.home / ".oma/mcp.json", s="weather")
+    assert oma([{"tools": [["task", {"tasks": [{"name": "a", "task": "look"}]}]]}, CARD[0], {"say": "cold"}, {"say": "ok"}], "hi") == 0, oma.err
+    assert oma.results(2) == ["It is cold."]
