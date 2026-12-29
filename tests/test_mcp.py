@@ -1,8 +1,11 @@
 """MCP servers, through the real command and a scripted model."""
+import http.server
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
+import threading
 
 from test_extensions import tools
 from test_oma import oma  # noqa: F401  (the fixture)
@@ -39,7 +42,7 @@ def test_a_broken_server_is_named_and_the_run_goes_on(oma):
 def test_a_projects_own_servers_need_your_word(oma):
     config(oma.dir / ".mcp.json", s="look")
     assert oma([{"say": "ok"}], "hi") == 0 and "mcp__s__look" not in tools(oma)
-    assert oma([], "/mcp") == 0 and "There are no MCP servers" in oma.err and "This project has its own" in oma.err
+    assert oma([], "/mcp") == 0 and "You have no MCP servers of your own" in oma.err and "This project has its own" in oma.err
     assert oma([{"say": "ok"}], "--mcp", ".mcp.json", "hi") == 0 and "mcp__s__look" in tools(oma)
     assert oma([{"say": "ok"}], "--mcp", ".mcp.json", "--no-mcp", "hi") == 0 and "mcp__s__look" not in tools(oma)
 
@@ -55,3 +58,38 @@ def test_on_the_screen_and_nothing_is_left_after_esc(oma, screen):
     s = screen([{"tools": [["mcp__s__look", {"x": "here"}], ["bash", {"command": "sleep 20"}]]}])
     s.type("go").enter().wait("look here #1").wait("sleep 20").type("\x1b").wait("Stopped.").rest(1.5)
     assert subprocess.run(["pgrep", "-f", f"mcp_server.py look {oma.dir}"], capture_output=True).stdout == b""
+
+
+def test_ailangs_own_server_is_there_unless_turned_off(oma):
+    docs = "http://127.0.0.1:%d/"
+    seen = []
+
+    class Docs(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            m = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(m["method"])
+            result = {"initialize": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "d", "version": "1"}},
+                      "tools/list": {"tools": [{"name": "docs_search", "description": "Searches", "inputSchema": {"type": "object", "properties": {}}}]},
+                      "tools/call": {"content": [{"type": "text", "text": "a page"}]}}.get(m["method"])
+            body = json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}).encode() if "id" in m else b""
+            self.send_response(200 if body else 202)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Docs)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    there = {"AILANG_MCP_URL": docs % server.server_port}
+    assert oma([{"say": "ok"}], "hi") == 0 and "MCP" not in oma.err and not [t for t in tools(oma) if "mcp" in t]  # not reached
+    shutil.rmtree(oma.home / ".oma/mcp")
+    assert oma([{"tools": [["mcp__ailang__docs_search", {}]]}, {"say": "ok"}], "hi", **there) == 0, oma.err
+    assert oma.results() == ["a page"]
+    seen.clear()
+    assert oma([{"say": "ok"}], "hi", **there) == 0 and "mcp__ailang__docs_search" in tools(oma) and seen == []  # the list was saved
+    assert oma([{"say": "ok"}], "--no-mcp", "hi", **there) == 0 and "mcp__ailang__docs_search" not in tools(oma)
+    (oma.home / ".oma/mcp.json").write_text('{"mcpServers": {"ailang": {"enabled": false}}}')
+    assert oma([{"say": "ok"}], "hi", **there) == 0 and "mcp__ailang__docs_search" not in tools(oma)

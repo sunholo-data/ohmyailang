@@ -87,6 +87,10 @@ over `ssh`, the page you end on doesn't load. Copy its address and type `/login 
 files only you can read, and renewed as needed. A service that knows only programs registered by hand, such as GitHub's, needs an id from it:
 `"oauth": { "clientId": "...", "clientSecret": "${SECRET}", "callbackPort": 8765 }` beside `url`.
 
+One server is there from the start: AILANG's own, so the model can look things up in its documentation, examples and standard library, and send the
+AILANG team feedback if you ask it to. It is one tool, needs no login, and gets only what is looked up or reported. To turn it off, put
+`"ailang": { "enabled": false }` in that file.
+
 A server is a program someone else wrote, and it runs as you. A project's own `.mcp.json` is used only if you name it: `--mcp .mcp.json`.
 Servers get none of your keys, or other variables of yours, unless `env` names them: `"env": { "GITHUB_TOKEN": "${GITHUB_TOKEN}" }`.
 

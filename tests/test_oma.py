@@ -33,7 +33,7 @@ def oma(tmp_path):
 
         def start(self, script, *args, **env):
             self.stub = Stub(script)
-            env = {"PATH": os.environ["PATH"], "HOME": str(home), "OMA_MODEL": "ollama:stub",
+            env = {"PATH": os.environ["PATH"], "AILANG_MCP_URL": "http://127.0.0.1:9/", "HOME": str(home), "OMA_MODEL": "ollama:stub",
                    "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", "OMA_CLAUDE_URL": self.stub.url + "/v1", "OMA_GEMINI_URL": self.stub.url + "/v1beta", "OMA_VERTEX_URL": self.stub.url, **env}
             return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
@@ -379,9 +379,9 @@ def test_folders_with_names_alike_keep_their_own_sessions(oma, tmp_path):
         d.mkdir(parents=True), (d / ".git").mkdir()
     for d, said in ((one, "FROM ONE"), (two, "FROM TWO")):
         oma.dir = d
-        p = subprocess.run([OMA, "-m", "ollama:stub", said], cwd=d, env={"PATH": os.environ["PATH"], "HOME": str(tmp_path / "home"), **stub_env(Stub([{"say": "ok"}]))}, capture_output=True, text=True)
+        p = subprocess.run([OMA, "-m", "ollama:stub", said], cwd=d, env={"PATH": os.environ["PATH"], "AILANG_MCP_URL": "http://127.0.0.1:9/", "HOME": str(tmp_path / "home"), **stub_env(Stub([{"say": "ok"}]))}, capture_output=True, text=True)
         assert p.returncode == 0, p.stderr
     assert len({s.parent for s in oma.sessions()}) == 1
     stub = Stub([{"say": "ok"}])
-    assert subprocess.run([OMA, "--resume", "more"], cwd=one, env={"PATH": os.environ["PATH"], "HOME": str(tmp_path / "home"), **stub_env(stub)}, capture_output=True).returncode == 0
+    assert subprocess.run([OMA, "--resume", "more"], cwd=one, env={"PATH": os.environ["PATH"], "AILANG_MCP_URL": "http://127.0.0.1:9/", "HOME": str(tmp_path / "home"), **stub_env(stub)}, capture_output=True).returncode == 0
     assert "FROM ONE" in json.dumps(stub.seen) and "FROM TWO" not in json.dumps(stub.seen)

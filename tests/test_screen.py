@@ -29,7 +29,7 @@ class Screen:
         self.term = pyte.HistoryScreen(columns, rows, history=5000)
         self.stream = pyte.ByteStream(self.term)
         self.raw = b""
-        env = {"PATH": os.environ["PATH"], "HOME": str(oma.dir.parent / "home"), "TERM": "xterm-256color", "OMA_MODEL": "ollama:stub",
+        env = {"PATH": os.environ["PATH"], "AILANG_MCP_URL": "http://127.0.0.1:9/", "HOME": str(oma.dir.parent / "home"), "TERM": "xterm-256color", "OMA_MODEL": "ollama:stub",
                "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1",
                "OMA_CLAUDE_URL": self.stub.url + "/v1", "OMA_GEMINI_URL": self.stub.url + "/v1beta", **env}
         self.pid, self.fd = pty.fork()

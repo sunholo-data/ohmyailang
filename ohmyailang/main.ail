@@ -32,6 +32,7 @@ import pkg/sunholo/skills/file (Skill, catalog, rows as skillRows)
 import pkg/sunholo/skills/folder as SkillFolder (find, asked)
 import pkg/sunholo/questions/ask as Ask (shown)
 import pkg/sunholo/todo/list as Todo (Item)
+import pkg/sunholo/mcp_servers/config (ailang)
 import pkg/sunholo/mcp_servers/pool as Pool (read)
 import pkg/sunholo/mcp_servers/signin (signIn, signOut)
 import pkg/sunholo/web_pages/web as WebTools (keyNames)
@@ -174,7 +175,7 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
     None => answer(s, exts, line, Ask.answer(unanswered(s.session), line)),
     Some(("mcp", _)) => {
       forEachE(\m. note(s.json, match Pool.refresh(s.mcp.place, m) { Ok(f) => "${m.name}  ${show(listLength(f.tools))} tools", Err(e) => "${m.name}  ${e}" }), s.mcp.servers)
-      if listLength(s.mcp.servers) == 0 then note(s.json, "There are no MCP servers. Put them in ~/.oma/mcp.json.") else ()
+      if listLength(filter(\m. m != ailang(), s.mcp.servers)) == 0 then note(s.json, "You have no MCP servers of your own. Put them in ~/.oma/mcp.json.") else ()
       if fileExists("${s.undo.cwd}/.mcp.json") then note(s.json, "This project has its own .mcp.json. If you trust it, --mcp .mcp.json uses it.") else ()
       (0, exts)
     },
@@ -358,8 +359,13 @@ func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[
       -- A project's own .mcp.json could start any program, so it is read only if the person names it.
       let keep = kept(getEnvOr("OMA_KEEP", ""))
       let place = { dir: "${home}/.oma/mcp", id: show(getPid()), keep: keep, client: "Oh My AILANG", page: clientPage() }
-      let (servers, wrong) = if o.mcp && not screen then Pool.read(o.mcpFiles ++ ["${home}/.oma/mcp.json"]) else ([], [])
-      let (found, bad) = Pool.find(place, servers)
+      let files = o.mcpFiles ++ ["${home}/.oma/mcp.json"]
+      let (theirs, wrong) = if o.mcp && not screen then Pool.read(files) else ([], [])
+      let (offered, bad) = Pool.find(place, theirs)
+      -- AILANG's documentation, unless those files have their own `ailang`. Without a network it is left out without a word.
+      let more = if o.mcp && not screen then Pool.extra(files, [ailang()]) else []
+      let (docs, _) = Pool.find(place, more)
+      let (servers, found) = (theirs ++ more, offered ++ docs)
       notes(o.json, wrong ++ bad)
       -- `oma "do this"` ends with its answer, so nobody would hear from a job.
       let owner = if not o.background || o.helper then 0 else if o.watcher > 0 then o.watcher else if trim(o.prompt) == "" then getPid() else 0
