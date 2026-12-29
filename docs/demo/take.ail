@@ -181,16 +181,19 @@ export func close(t: Take) -> () ! {Process, Stream, FS} {
   if startsWith(t.place.dir, "/") && contains(t.place.dir, "/tmp/oma-") then { let _ = sh("rm -rf \"$1\"", [t.place.dir]); () } else ()
 }
 
--- Films a demo: `Ok` has the frames, newest first.
-export func film(root: string, path: string, realHome: string, make: Place -> Demo) -> Result[Take, string] ! {FS, Process, Stream, Clock} {
+-- Films a demo, does `more` while the program still runs, and ends it. `Ok` has the frames, newest first.
+export func filmAnd(root: string, path: string, realHome: string, make: Place -> Demo, more: Take -> () ! {FS, Process, Stream, Clock, IO}) -> Result[Take, string] ! {FS, Process, Stream, Clock, IO} {
   let t = inTerminal(prepare(root, realHome, make), path)
   let r = steps(t, t.demo.steps)
+  match r { Ok(after) => more(after), Err(_) => () }
   -- The program leaves by itself, so that what it started ends too.
   press(t, "\x04")
   let _ = goOn(t, 500)
   close(t)
   r
 }
+
+export func film(root: string, path: string, realHome: string, make: Place -> Demo) -> Result[Take, string] ! {FS, Process, Stream, Clock, IO} = filmAnd(root, path, realHome, make, \_. ())
 
 -- Runs a program without a terminal, for what it prints and asks for.
 export func overhear(root: string, path: string, realHome: string, make: Place -> Demo) -> Take ! {FS, Process, Stream, Clock} {

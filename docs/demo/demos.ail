@@ -288,6 +288,14 @@ export pure func wire(api: string) -> Place -> Demo = \p. {
   { chat(p, 1, 1, [], [], \_ _. streamed(api, looked())) | command: ["ailang", "run", "--package-dir", p.root, "--caps", "IO,Stream", "--stream-allow-http", "--stream-allow-localhost", "--no-print", "--entry", "main", "--args-json", encode(a), "${p.root}/docs/demo/wire.ail"] }
 }
 
+-- ---- The picture of an app ----
+
+-- `server` is the program of an MCP server with a budget planner.
+export pure func budget(server: string) -> Place -> Demo = \p. {
+  let config = encode(jo([kv("mcpServers", jo([kv("ailang", jo([kv("enabled", jb(false))])), kv("budget", jo([kv("command", js("node")), kv("args", ja([js(server), js("--stdio")]))]))]))]))
+  withFiles(small(p, ask("Plan the marketing budget with me.") ++ [Until("/?k=")], [use([("mcp__budget__get-budget-data", [])]), say("Here is your budget.\n")]), [(".oma/mcp.json", config)])
+}
+
 -- ---- The pictures of oma in Tern ----
 
 pure func rich() -> string = "An order goes through four steps, and only one of them can fail:

@@ -1,8 +1,10 @@
 #!/bin/sh
 # Takes the pictures for the website and the README.
-#   docs/demo/pictures                the GIF, web.png and helpers.png for the README, and card.png for shared links, from the recordings
-#                                     (needs Chrome and ffmpeg), and oma in Tern (needs Tern)
-#   docs/demo/pictures recordings     only the first; tern-intro and tern-rich are the others
+#   docs/demo/pictures                all of them
+#   docs/demo/pictures recordings     the GIF, web.png and helpers.png for the README, and card.png for shared links, from the
+#                                     recordings (needs Chrome and ffmpeg)
+#   docs/demo/pictures app            a budget planner, opened from oma (needs Chrome, Node and npm)
+#   docs/demo/pictures tern-intro     oma in Tern (needs Tern and ffmpeg), and so does tern-rich
 # CHROME names the program if it isn't in the usual place.
 DEMO_ROOT=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
 export DEMO_ROOT

@@ -13,9 +13,10 @@ import std/option (Option, Some, None, getOrElse)
 import std/process (execWith)
 import std/result (Result, Ok, Err)
 import std/stream (StreamConn, StreamSource, Message, SourceText, asyncExecProcessLines, cancelProcessSource, connect, disconnect, selectEventsFold, sourceOfConn, transmit)
-import std/string (contains, join, length, lines, padLeft, replace, split, trim)
-import docs/demo/demos (inTern)
-import docs/demo/take (Take, close, goOn, prepare, sh)
+import std/string (contains, join, length, lines, padLeft, replace, split, startsWith, trim)
+import docs/demo/demos (budget, inTern)
+import docs/demo/screen (text)
+import docs/demo/take (Take, close, filmAnd, goOn, prepare, sh)
 
 -- Runs a command that must work, and gives what it prints.
 func must(cmd: string, args: [string]) -> string ! {Process, IO} {
@@ -73,12 +74,11 @@ func shot(c: Chrome, of: string, file: string) -> () ! {Stream, IO, Clock, FS} {
 func waitFor(file: string, left: int) -> () ! {FS, Clock, IO} =
   if fileExists(file) && trim(readFile(file)) != "" then () else if left == 0 then { println("no ${file}"); exit(1) } else { sleep(100); waitFor(file, left - 1) }
 
--- ---- The recordings: a GIF and two pictures for the README, and the picture for shared links ----
-
-func ofRecordings(root: string) -> () ! {FS, IO, Process, Stream, Clock, Env} {
+-- A Chrome of its own, with a folder for what is made on the way. Both are gone afterwards.
+func inChrome(flags: [string], use: (Chrome, string) -> () ! {FS, IO, Process, Stream, Clock}) -> () ! {FS, IO, Process, Stream, Clock, Env} {
   let tmp = must("mktemp", ["-d", "/tmp/demo-XXXXXXXX"])
   let app = getEnvOr("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-  let running = asyncExecProcessLines(app, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=${tmp}/chrome", "--no-first-run", "--hide-scrollbars", "about:blank"], "chrome", 1)
+  let running = asyncExecProcessLines(app, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=${tmp}/chrome", "--no-first-run", "--hide-scrollbars"] ++ flags ++ ["about:blank"], "chrome", 1)
   waitFor("${tmp}/chrome/DevToolsActivePort", 200)
   let port = nthOr(lines(readFile("${tmp}/chrome/DevToolsActivePort")), 0, "")
   let target = match decode(must("curl", ["-s", "-X", "PUT", "http://127.0.0.1:${port}/json/new?about:blank"])) { Ok(j) => getOrElse(getString(j, "webSocketDebuggerUrl"), ""), Err(e) => e }
@@ -86,30 +86,58 @@ func ofRecordings(root: string) -> () ! {FS, IO, Process, Stream, Clock, Env} {
     Err(e) => { println("Chrome: ${show(e)}"); exit(1) },
     Ok(conn) => {
       let c = { conn: conn, source: sourceOfConn(conn, "chrome", 1) }
-      let page = "file://${root}/docs/index.html"
-      show1(c, page, 1180, 1000)
-      let _ = ask(c, "document.head.insertAdjacentHTML('beforeend', '<style>#tabs,.under{display:none!important}.window{border-radius:0!important;box-shadow:none!important;width:980px}</style>'), player.choose(1), true")
-      let fps = 8
-      let seconds = getOrElse(asNumber(ask(c, "player.length()")), 0.0)
-      forEachE(\i. {
-        let _ = ask(c, "player.seek(${show(intToFloat(i) / intToFloat(fps))}), true")
-        shot(c, ".window", "${tmp}/${padLeft(show(i), 4, "0")}.png")
-      }, range(0, floatToInt(seconds * intToFloat(fps)) + 1))
-      let _ = must("ffmpeg", ["-v", "error", "-y", "-framerate", show(fps), "-i", "${tmp}/%04d.png", "-vf",
-        "tpad=stop_mode=clone:stop_duration=4,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", "${root}/assets/demo.gif"])
-      forEachE(\(n, name). {
-        let _ = ask(c, "player.choose(${show(n)}), true")
-        shot(c, ".window", "${root}/assets/${name}.png")
-      }, [(2, "web"), (3, "helpers")])
-      show1(c, "${page}?card", 1200, 630)
-      let _ = ask(c, "player.choose(1), true")
-      shot(c, "", "${root}/docs/demo/card.png")
+      use(c, tmp)
       disconnect(conn)
     }
   }
   let _ = cancelProcessSource(running)
   let _ = must("rm", ["-rf", tmp])
+  ()
+}
+
+-- ---- The recordings: a GIF and two pictures for the README, and the picture for shared links ----
+
+func ofRecordings(root: string) -> () ! {FS, IO, Process, Stream, Clock, Env} {
+  inChrome([], \c tmp. {
+    let page = "file://${root}/docs/index.html"
+    show1(c, page, 1180, 1000)
+    let _ = ask(c, "document.head.insertAdjacentHTML('beforeend', '<style>#tabs,.under{display:none!important}.window{border-radius:0!important;box-shadow:none!important;width:980px}</style>'), player.choose(1), true")
+    let fps = 8
+    let seconds = getOrElse(asNumber(ask(c, "player.length()")), 0.0)
+    forEachE(\i. {
+      let _ = ask(c, "player.seek(${show(intToFloat(i) / intToFloat(fps))}), true")
+      shot(c, ".window", "${tmp}/${padLeft(show(i), 4, "0")}.png")
+    }, range(0, floatToInt(seconds * intToFloat(fps)) + 1))
+    let _ = must("ffmpeg", ["-v", "error", "-y", "-framerate", show(fps), "-i", "${tmp}/%04d.png", "-vf",
+      "tpad=stop_mode=clone:stop_duration=4,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", "${root}/assets/demo.gif"])
+    forEachE(\(n, name). {
+      let _ = ask(c, "player.choose(${show(n)}), true")
+      shot(c, ".window", "${root}/assets/${name}.png")
+    }, [(2, "web"), (3, "helpers")])
+    show1(c, "${page}?card", 1200, 630)
+    let _ = ask(c, "player.choose(1), true")
+    shot(c, "", "${root}/docs/demo/card.png")
+  })
   println("Made demo.gif, web.png, helpers.png and card.png")
+}
+
+-- ---- An app of an MCP server, opened from oma ----
+
+pure func address(screen: string) -> string = match filter(\l. startsWith(l, "http://127.0.0.1:") && contains(l, "/?k="), map(trim, lines(screen))) { l :: _ => l, [] => "" }
+
+-- The scale is Chrome's own: the one for a page doesn't reach a frame from another site, and the app would be drawn at half its size.
+func ofApp(root: string) -> () ! {FS, IO, Process, Stream, Clock, Env} {
+  let dir = must("mktemp", ["-d", "/tmp/demo-XXXXXXXX"])
+  let _ = must("npm", ["install", "--silent", "--ignore-scripts", "--prefix", dir, "@modelcontextprotocol/server-budget-allocator@2.2.0"])
+  let server = "${dir}/node_modules/.bin/mcp-budget-allocator-server"
+  let made = filmAnd(root, getEnvOr("PATH", ""), getEnvOr("HOME", ""), budget(server), \t. inChrome(["--force-device-scale-factor=2", "--window-size=700,860"], \c _. {
+    let _ = command(c, "Emulation.setEmulatedMedia", [kv("features", ja([jo([kv("name", js("prefers-color-scheme")), kv("value", js("dark"))])]))])
+    let _ = command(c, "Page.navigate", [kv("url", js(address(text(t.screen))))])
+    sleep(2500)
+    shot(c, "", "${root}/docs/demo/app.png")
+  }))
+  let _ = must("rm", ["-rf", dir])
+  match made { Ok(_) => println("Made app.png"), Err(why) => { println(why); exit(1) } }
 }
 
 -- ---- oma in Tern ----
@@ -148,5 +176,6 @@ export func main() -> () ! {FS, IO, Process, Stream, Clock, Env} {
   let wanted = getArgs()
   let has = \n. wanted == [] || holds(wanted, n)
   if has("recordings") then ofRecordings(root) else ()
+  if has("app") then ofApp(root) else ()
   forEachE(\n. if has(n) then ofTern(root, n) else (), ["tern-intro", "tern-rich"])
 }
