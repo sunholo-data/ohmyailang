@@ -86,11 +86,13 @@ func withJobs(u: Ui) -> Ui ! {FS, Clock} = if not u.launch.background then u els
 pure func helping(u: Ui, name: string, doing: string) -> Ui =
   if any(\h. h.name == name, u.helpers) then { u | helpers: map(\h. if h.name == name then { h | doing: doing } else h, u.helpers) } else { u | helpers: u.helpers ++ [{ name: name, doing: doing }] }
 
+pure func doing(u: Ui, r: Run) -> string = if listLength(u.asked) > 0 then "Waiting for you" else match word(r.began) { (w, _) => w }
+
 func statusRows(u: Ui) -> [string] ! {Clock} = match u.run {
   None => map(\l. dim("  ${firstRow(l, edge(u) - 4)}"), jobLines(u)),
   Some(r) => {
     let at = now() - r.began
-    ["${pulse(u.launch.tint, at)} ${match word(r.began) { (doing, _) => glow(u.launch.tint, doing) }} ${dim("${show(at / 1000)} s · Esc stops")}"] ++ map(\l. dim("  ${firstRow(l, edge(u) - 4)}"), helperLines(u)) ++ map(\m. dim("  next: ${firstRow(m, edge(u) - 8)}"), u.waiting)
+    ["${pulse(u.launch.tint, at)} ${glow(u.launch.tint, doing(u, r))} ${dim("${show(at / 1000)} s · Esc stops")}"] ++ map(\l. dim("  ${firstRow(l, edge(u) - 4)}"), helperLines(u)) ++ map(\m. dim("  next: ${firstRow(m, edge(u) - 8)}"), u.waiting)
   }
 }
 
@@ -171,7 +173,7 @@ func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
   None => drawRows(u, new),
   Some(p) => {
     let (p2, ops) = pieces(p, new, facts(u), now())
-    let (began, doing) = match u.run { Some(r) => (r.began, match word(r.began) { (w, _) => w }), None => (0, "") }
+    let (began, doing) = match u.run { Some(r) => (r.began, doing(u, r)), None => (0, "") }
     let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, helpers: helperLines(u), waiting: u.waiting })
     print(frame(surface(), u.above + 1, ops ++ more))
     flush()

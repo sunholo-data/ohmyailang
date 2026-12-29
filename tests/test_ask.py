@@ -1,0 +1,146 @@
+"""`oma --ask`: the person decides about commands, and about changes outside the project."""
+import json
+import os
+
+from test_acp import client, stop  # noqa: F401
+from test_helpers import split, tasks
+from test_mcp import config
+from test_oma import oma  # noqa: F401
+from test_own_tools import READS, session, writes
+from test_screen import Screen, screen  # noqa: F401
+
+NO = "error: the person said no"
+
+
+def call(*calls):
+    return {"tools": list(calls)}
+
+
+def results(stub, request=-1):
+    return [m["content"] for m in stub.seen[request]["messages"] if m["role"] == "tool"]
+
+
+def test_without_anyone_to_ask_only_what_is_safe_goes_ahead(oma):
+    before = sorted((oma.dir / ".git").rglob("*"))
+    away = oma.dir.parent / "away"
+    away.mkdir()
+    (oma.dir / "link").symlink_to(away)
+    ext = oma.dir / "mine.ail"
+    ext.write_text('module mine\n\n-- Says hello.\nexport func hello() -> string = "hello"\n')
+    calls = [["write", {"path": "a.txt", "content": "x"}], ["read", {"path": "/etc/hosts"}], ["hello", {}],
+             ["bash", {"command": "touch ran"}], ["write", {"path": "../away/up", "content": "x"}], ["write", {"path": "link/through", "content": "x"}], ["write", {"path": str(away / "full"), "content": "x"}],
+             ["write", {"path": ".git/hooks/pre-commit", "content": "x"}], ["write", {"path": "mine.ail", "content": "x"}], ["write", {"path": ".mcp.json", "content": "{}"}]]
+    assert oma([{"tools": calls}, {"say": "ok"}], "--ask", "-e", "mine.ail", "go") == 0, oma.err
+    got = results(oma.stub)
+    assert not any(NO in r for r in got[:3]) and got[2] == "hello" and all(r.startswith(NO) and "nobody is there" in r for r in got[3:]), got
+    assert list(away.iterdir()) == [] and not (oma.dir / "ran").exists() and sorted((oma.dir / ".git").rglob("*")) == before and (oma.dir / "a.txt").exists()
+
+
+def test_without_the_flag_nothing_is_asked(oma):
+    assert oma([call(["bash", {"command": "touch ran"}]), {"say": "ok"}], "go") == 0 and (oma.dir / "ran").exists()
+
+
+def test_the_screen_asks(oma, screen):
+    long = "touch one # " + "word " * 700 + "THE-END"
+    s = screen([call(["bash", {"command": long}]), call(["bash", {"command": "touch two"}]), call(["bash", {"command": "touch two"}]), call(["bash", {"command": "touch three"}]), {"say": "all done"}], "--ask")
+    s.type("go").enter().wait("Allow?")
+    s.rest()
+    assert "THE-END" in s.now() and "Waiting for you" in s.now() and not (oma.dir / "one").exists()
+    s.enter().rest()  # an empty line is no answer
+    assert not (oma.dir / "one").exists()
+    s.type("y").enter().wait("touch two")
+    s.wait(lambda: "Allow?" in s.now().split("Allowed.")[-1])
+    assert (oma.dir / "one").exists() and not (oma.dir / "two").exists()
+    s.type("a").enter().wait("touch three")
+    s.wait(lambda: "Allow?" in s.now().split("Allowed for this session")[-1])
+    assert (oma.dir / "two").exists()
+    s.type("use make instead").enter().wait("all done")
+    assert results(s.stub)[-1] == NO + ": use make instead" and not (oma.dir / "three").exists()
+    s.rest().type("next message").enter().wait(lambda: s.stub.seen[-1]["messages"][-1]["content"] == "next message")
+
+
+def test_stopping_withdraws_the_question(oma, screen):
+    s = screen([call(["bash", {"command": "touch one"}]), {"say": "hi"}], "--ask")
+    s.type("go").enter().wait("Allow?")
+    s.type("\x1b").wait("Stopped.")
+    s.rest().type("y").enter().wait(lambda: s.stub.seen[-1]["messages"][-1]["content"] == "y")
+    assert not (oma.dir / "one").exists()
+
+
+def test_a_plain_terminal_asks(oma):
+    s = Screen(oma, [call(["bash", {"command": "touch one"}]), call(["bash", {"command": "touch two"}]), {"say": "all done"}], "--ask", "do it", ready="Allow?")
+    try:
+        assert not (oma.dir / "one").exists()
+        s.type("y").enter().wait("touch two")
+        s.wait(lambda: s.now().count("Allow?") == 2)
+        s.type("n").enter().wait("all done")
+        assert (oma.dir / "one").exists() and not (oma.dir / "two").exists()
+    finally:
+        s.kill()
+
+
+def test_helpers_ask_too(oma, screen):
+    def helper(task, body):
+        return {"say": "did it"} if body["messages"][-1]["role"] == "tool" else call(["bash", {"command": f"touch {task[3:]}"}])
+    s = screen(split(tasks("a", "b"), helper), "--ask")
+    s.type("go").enter().wait("Allow?")
+    s.rest(1.5)
+    first = "a" if "a: Run this" in s.now() else "b"
+    other = "ab".replace(first, "")
+    assert f"{other}: Run this" not in s.now()
+    s.type("y").enter().wait(f"{other}: Run this")
+    s.type("n").enter().wait("all done")
+    assert (oma.dir / first).exists() and not (oma.dir / other).exists()
+
+
+def test_an_editor_is_asked(oma, client):
+    c = client([call(["bash", {"command": "touch one"}]), call(["bash", {"command": "touch one"}]), call(["write", {"path": "/tmp/oma-none/x", "content": "new text"}]), {"say": "ok"}], "--ask")
+    s = c.new()
+    n = c.ask(s, "go")
+
+    def question():
+        while True:
+            m = c.next()
+            if m.get("method") == "session/request_permission":
+                return m
+
+    q = question()
+    assert q["params"]["sessionId"] == s and q["params"]["toolCall"]["toolCallId"] == c.ups("tool_call")[-1]["toolCallId"] and "touch one" in json.dumps(q["params"]["toolCall"])
+    assert [o["kind"] for o in q["params"]["options"]] == ["allow_once", "allow_always", "reject_once"] and not (oma.dir / "one").exists()
+    c.raw(json.dumps({"jsonrpc": "2.0", "id": q["id"], "result": {"outcome": {"outcome": "selected", "optionId": "always"}}}))
+    q = question()  # the same command isn't asked about again
+    assert (oma.dir / "one").exists() and "/tmp/oma-none/x" in json.dumps(q["params"]["toolCall"]) and "new text" in json.dumps(q["params"]["toolCall"])
+    c.raw(json.dumps({"jsonrpc": "2.0", "id": q["id"], "result": {"outcome": {"outcome": "selected", "optionId": "no"}}}))
+    assert stop(c.answer(n)) == "end_turn" and results(oma.stub)[-1].startswith(NO) and not os.path.exists("/tmp/oma-none")
+    assert c.end() == 0
+
+
+def test_other_peoples_tools_are_asked_about(oma):
+    config(oma.home / ".oma/mcp.json", s="look", m=",".join(f"t{n}" for n in range(20)))
+    assert oma([{"tools": [["mcp__s__look", {"x": "hi"}], ["mcp__m__", {"tool": "t7"}], ["mcp__m__", {"tool": "t7", "arguments": {"x": "1"}}]]}, {"say": "ok"}], "--ask", "go") == 0, oma.err
+    one, explained, many = results(oma.stub)
+    assert one.startswith(NO) and '"x"' in explained and many.startswith(NO)
+
+
+def test_its_own_tools_are_not(oma):
+    (oma.dir / "note").write_text("tea")
+    file, folder = session(oma)
+    assert oma([writes(folder, "see", READS), {"tools": [["see", {"path": "note"}]]}, {"say": "ok"}], "--ask", "--own-tools", "--session", str(file), "go") == 0, oma.err
+    assert results(oma.stub)[1] == "tea"
+
+
+def test_background_commands_are_asked_about(oma, screen):
+    s = screen([call(["background", {"do": "start", "name": "j", "command": "touch one"}]), {"say": "all done"}], "--ask")
+    s.type("go").enter().wait("Allow?").type("no").enter().wait("all done")
+    assert not (oma.dir / "one").exists() and results(s.stub)[0].startswith(NO)
+
+
+def test_a_helper_in_the_background_has_nobody_to_ask(oma, screen):
+    def script(body):
+        last = body["messages"][-1]
+        if any(m["role"] == "user" and "make the file" in str(m["content"]) and "please" not in str(m["content"]) for m in body["messages"]):
+            return {"say": "it said: " + last["content"]} if last["role"] == "tool" else call(["bash", {"command": "touch one"}])
+        return {"say": "all done"} if last["role"] == "tool" else call(["background", {"do": "start", "name": "j", "task": "make the file"}]) if last["content"] == "please go" else {"say": "ended"}
+    s = screen(script, "--ask")
+    s.type("please go").enter().wait("ended", 30)
+    assert not (oma.dir / "one").exists() and "nobody is there" in json.dumps(s.stub.seen)

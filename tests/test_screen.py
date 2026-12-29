@@ -24,7 +24,7 @@ ESC, CTRL_C, CTRL_D, UP = "\x1b", "\x03", "\x04", "\x1b[A"
 
 
 class Screen:
-    def __init__(self, oma, script, *args, columns=80, rows=30, **env):
+    def __init__(self, oma, script, *args, columns=80, rows=30, ready=" in, 0 out", **env):
         self.stub = oma.stub = Stub(script)
         self.term = pyte.HistoryScreen(columns, rows, history=5000)
         self.stream = pyte.ByteStream(self.term)
@@ -38,7 +38,7 @@ class Screen:
             os.chdir(oma.dir)
             os.execve(OMA, [str(OMA), *args], env)
         self.code = None
-        self.wait(" in, 0 out")
+        self.wait(ready)
 
     def pump(self, seconds=0.02):
         if select.select([self.fd], [], [], seconds)[0]:
