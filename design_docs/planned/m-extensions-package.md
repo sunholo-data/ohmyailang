@@ -26,7 +26,7 @@ not in untangling it, but in removing what it assumes about `oma`:
 |---|---|
 | Seven kinds of hook, all of which run | The harness says which hooks it runs |
 | The system prompt text describes `oma`'s hooks | Made from the hooks the harness runs, so the model is never told of one that does nothing |
-| Which key variables to hide | A list the harness gives, `modelKeys()` from `coding_tools` by default |
+| Which variables extensions get | A list the harness gives, such as `buildNames()` from `coding_tools`. They get no others |
 | A crashed stream rule is printed by the extension code | Given back, so the harness decides how to show it |
 
 Loading a file and calling a function each took about 10 ms here (AILANG 1.6.4, two small functions, median of 8).
@@ -60,7 +60,7 @@ unsupported hook would quietly become a tool.
 
 This moves code; it doesn't make extensions safer or less safe.
 
-- The compiler holds an extension to the effects in its type, and it can't use `AI` or `Secret`, or see the model keys named by the harness.
+- The compiler holds an extension to the effects in its type, and it can't use `AI` or `Secret`, or see a variable the harness doesn't name.
 - An extension with `Process` can do anything the person can. So can the model, through `bash`.
 - Extensions load only from the person's own folder. A project's folder would run a stranger's code as soon as it was opened.
 - `on_call` is a rule for a cooperating model, not a fence. AILANG World is meant for that.

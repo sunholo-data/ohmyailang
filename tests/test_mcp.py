@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from test_extensions import tools
-from test_oma import oma  # noqa: F401  (the fixture)
+from test_oma import OTHERS, oma  # noqa: F401  (the fixture)
 from test_screen import screen  # noqa: F401  (the fixture)
 
 SERVER = str(pathlib.Path(__file__).parent / "mcp_server.py")
@@ -19,8 +19,8 @@ def config(file, tag="", **servers):
 def test_the_model_uses_a_server(oma):
     config(oma.home / ".oma/mcp.json", oma.dir, s="look,find")
     script = [{"tools": [["mcp__s__look", {"x": "here"}], ["mcp__s__find", {"x": "it"}]]}, {"say": "ok"}]
-    assert oma(script, "hi", OPENAI_API_KEY="fake") == 0, oma.err
-    assert oma.results() == ["look here #1 key=False", "find it #2 key=False"] and "mcp__s__look" in tools(oma, 0) and "> mcp__s__look" in oma.err
+    assert oma(script, "hi", **OTHERS) == 0, oma.err
+    assert oma.results() == ["look here #1 env=se", "find it #2 env=se"] and "mcp__s__look" in tools(oma, 0) and "> mcp__s__look" in oma.err
     assert subprocess.run(["pgrep", "-f", str(oma.dir)], capture_output=True).stdout == b""
 
 

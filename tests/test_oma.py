@@ -100,9 +100,13 @@ def test_ailang_files_come_back_checked(oma):
     assert "ailang check failed" in broken
 
 
-def test_commands_do_not_see_model_keys(oma):
-    assert oma([{"tools": [["bash", {"command": "env"}]]}, {"say": "ok"}], "go", OPENAI_API_KEY="sk-secret", KEEP="kept") == 0
-    assert "kept" in oma.results()[0] and "sk-secret" not in oma.results()[0]
+# No list of keys to hide can name them all, so these get only the variables they need and those the person names.
+OTHERS = {"OPENAI_API_KEY": "sk-secret", "DB_PASSWORD": "sk-secret", "MY_OWN": "se", "MY_OTHER": "en", "GOPATH": "/go", "OMA_KEEP": "MY_OWN, MY_OTHER"}
+
+
+def test_commands_see_only_the_variables_they_need(oma):
+    assert oma([{"tools": [["bash", {"command": "env; echo $GOPATH.$MY_OWN$MY_OTHER"}]]}, {"say": "ok"}], "go", **OTHERS) == 0
+    assert "/go.seen" in oma.results()[0] and "PATH=" in oma.results()[0] and "sk-secret" not in oma.results()[0]
 
 
 def test_tries_again_after_an_outage(oma):

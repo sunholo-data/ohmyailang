@@ -15,5 +15,5 @@ while line := sys.stdin.readline():
         r = {"tools": [{"name": n, "description": f"Does {n}", "inputSchema": {"type": "object", "properties": {"x": {"type": "string"}}}} for n in names]}
     else:
         calls += 1
-        r = {"content": [{"type": "text", "text": f"{m['params']['name']} {m['params']['arguments'].get('x')} #{calls} key={'OPENAI_API_KEY' in os.environ}"}]}
+        r = {"content": [{"type": "text", "text": f"{m['params']['name']} {m['params']['arguments'].get('x')} #{calls} env={''.join(os.environ.get(n, '') for n in ('OPENAI_API_KEY', 'DB_PASSWORD', 'MY_OWN'))}"}]}
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)

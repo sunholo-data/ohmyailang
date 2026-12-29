@@ -271,10 +271,13 @@ The model can `read`, `write`, `edit`, `bash`, `grep` and `glob`. After it chang
 result includes what `ailang check` says, and `ailang verify` if the file has contracts.
 
 `AGENTS.md`, or else `CLAUDE.md`, is read from the current folder up to the repository root. Sessions are
-saved in `~/.oma/sessions`. Commands don't see the model and search API keys in your environment.
+saved in `~/.oma/sessions`. Commands, extensions
+and local MCP servers get only the environment variables they need, such as `PATH`, `HOME` and `GOPATH`, so no keys. If yours need
+another, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. (`git push` over SSH often needs `SSH_AUTH_SOCK`.) An MCP server's own go in the `env` of its settings.
+This is no sandbox: a command can still read your files.
 
 The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo`, `web_pages` and `worker_rpc`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
 
 Needs AILANG 1.7 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 

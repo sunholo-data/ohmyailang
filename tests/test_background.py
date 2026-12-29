@@ -3,7 +3,7 @@ import json
 import time
 
 from test_extensions import tools
-from test_oma import oma  # noqa: F401  (a fixture)
+from test_oma import OTHERS, oma  # noqa: F401  (a fixture)
 from test_screen import screen, tern  # noqa: F401  (fixtures)
 
 
@@ -88,6 +88,6 @@ def test_one_job_has_none(oma):
 
 
 def test_keys_stay_out_of_jobs(screen):
-    s = screen([job("start", name="k", command="sleep 0.5; echo key:$OPENAI_API_KEY."), job("wait"), {"say": "ok"}], OPENAI_API_KEY="fake")
+    s = screen([job("start", name="k", command="sleep 0.5; echo key:$OPENAI_API_KEY$DB_PASSWORD.$MY_OWN"), job("wait"), {"say": "ok"}], **OTHERS)
     s.type("go").enter().wait("ok")
-    assert "key:." in json.dumps(s.stub.seen[2]["messages"])
+    assert "key:.se" in json.dumps(s.stub.seen[2]["messages"])

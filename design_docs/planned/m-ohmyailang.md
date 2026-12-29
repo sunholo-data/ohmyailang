@@ -383,7 +383,7 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 | TST-OMA-02 | end to end | A model call in progress / Ctrl-C / it stops within 5 s, the worker is gone, `--resume` works |
 | TST-OMA-03 | end to end | A step limit reached mid-job / `--resume` / open tool calls are closed and the job goes on |
 | TST-OMA-04 | end to end | An AILANG edit that breaks a contract / saved / the model gets the counterexample |
-| TST-OMA-05 | end to end | An API key in the environment / the model runs `env` / the key is absent |
+| TST-OMA-05 | end to end | Keys and other variables in the environment / the model runs `env` / only the needed ones and those in `OMA_KEEP` are there |
 | TST-OMA-06 | end to end | A 503 from the model / a turn runs / it retries and finishes |
 | TST-OMA-07 | proof | Any step count, limit and call count / `next` / tools run only below the limit |
 | TST-OMA-08 | end to end | A file read with a tag / several line changes in one edit / all land, and the new tag works next |
