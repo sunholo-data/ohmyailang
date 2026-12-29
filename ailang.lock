@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T15:08:19.210793Z",
+  "generated_at": "2026-12-29T15:29:45.006065Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -19,6 +19,24 @@
       "name": "sunholo/a2ui",
       "source": "registry",
       "version": "0.4.0"
+    },
+    {
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:9987b680b39bbe1f461d9dea9f912ee2c6f52dea0648135463dcb7b75cb91a7e",
+      "effects": [
+        "IO",
+        "Process",
+        "Stream"
+      ],
+      "exports": [
+        "sunholo/acp/message",
+        "sunholo/acp/serve"
+      ],
+      "interface_hash": "sha256:4a4f930577ae83d2b007f114b9db322fbbd96209c49d9a72da5057a620eb0d90",
+      "name": "sunholo/acp",
+      "path": "../a4/packages/acp",
+      "source": "path",
+      "version": "0.1.0"
     },
     {
       "ailang": ">=1.7.0",

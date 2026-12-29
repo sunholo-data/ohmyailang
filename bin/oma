@@ -53,8 +53,21 @@ fi
 # The most a web page or file may hold.
 AILANG_NET_MAX_BYTES=${AILANG_NET_MAX_BYTES:-50MB}
 export AILANG_NET_MAX_BYTES
-exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,SharedMem,Clock,Net,Rand \
+set -- run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process,Stream,SharedMem,Clock,Net,Rand \
   --net-allow-http --net-allow-localhost --net-timeout 300s \
   --process-allowlist "$OMA_AILANG,$OMA_HOME/bin/oma,sh,grep,find,mktemp,pdftotext,pdftohtml,pdftoppm,pdfinfo,pdfimages" --process-timeout 600s \
   --stream-allow-domains none.invalid --stream-idle-timeout 1h --stream-max-duration 2h --stream-max-message 16MB \
   --no-print --entry main "$OMA_HOME/ohmyailang/main.ail" -- "$@"
+case " $* " in *" --acp "*) ;; *) exec "$OMA_AILANG" "$@" ;; esac
+# The program that drives oma may send secrets for its MCP servers. They are kept in a folder that goes when oma does,
+# also when it is cut off.
+OMA_ACP=$(mktemp -d "$HOME/.oma/acp-XXXXXXXX") || exit 1
+export OMA_ACP
+"$OMA_AILANG" "$@" <&0 &
+child=$!
+trap 'kill "$child" 2>/dev/null' HUP INT TERM
+wait "$child"
+code=$?
+while kill -0 "$child" 2>/dev/null; do wait "$child"; code=$?; done
+rm -rf "$OMA_ACP"
+exit "$code"

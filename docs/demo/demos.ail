@@ -242,6 +242,14 @@ pure func agui(p: Place) -> Demo {
   ]), [("cart/request.json", "${encode(request)}\n")])
 }
 
+-- A client small enough to read: it sends three requests, and shows what comes back.
+pure func editor() -> string = "mkfifo pipe\noma --acp <pipe | {\n  exec 3>pipe\n  send() { echo \"> $1\" | cut -c 1-70; echo \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":$2,\\\"method\\\":\\\"$1\\\",\\\"params\\\":$3}\" >&3; }\n  send initialize 0 '{\"protocolVersion\":1}'; read -r hello; echo '< ready'\n  send session/new 1 \"{\\\"cwd\\\":\\\"$PWD\\\",\\\"mcpServers\\\":[]}\"; read -r made\n  id=$(echo \"$made\" | sed 's/.*sessionId\":\"//; s/\".*//'); echo \"< $id\"\n  send session/prompt 2 \"{\\\"sessionId\\\":\\\"$id\\\",\\\"prompt\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"$1\\\"}]}\"\n  while read -r line; do\n    printf '%s\\n' \"$line\" | sed 's/.*\"update\":{\"sessionUpdate\":/< /; s/.*\"result\":/< /' | cut -c 1-70\n    case $line in *stopReason*) break ;; esac\n  done\n}\nrm pipe\n"
+
+pure func acp(p: Place) -> Demo =
+  withFiles(shell(p, 24, typed("sh editor \"Does cart.py pass its check?\"") ++ [Until("stopReason"), Rest(1500)], [
+    use([bash("python3 cart.py")]), say("No: three at 2.00 should cost 6.00.\n")
+  ]), [("cart/editor", editor())])
+
 pure func mcpServers(p: Place) -> Demo {
   let turns = [use([("mcp__town__weather", [])]), say("It is **3 degrees** in Ulm. Take a coat.\n")]
   withFiles(beside(p, small(p, line("/mcp", 3000) ++ ask("How cold is it in Ulm?"), []), weather, turns), [servers("town", "${p.url}/weather")])
@@ -298,7 +306,7 @@ pure func newHarness(p: Place) -> Demo = shell(p, 22,
 
 export pure func parts() -> [(string, Place -> Demo)] = [
   ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
-  ("web_pages", webPages), ("documents", documents), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
+  ("web_pages", webPages), ("documents", documents), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
 ]
 
 -- ---- Compaction: not a recording, but how much of the conversation went to the model in each request ----

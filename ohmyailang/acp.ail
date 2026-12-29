@@ -1,0 +1,125 @@
+module ohmyailang/acp
+
+-- `oma --acp`: an editor or another program drives oma over the Agent Client Protocol. sunholo/acp speaks it. This says what
+-- a session is here, and what oma's own events are in the protocol. Each turn is another `oma --json`, as on the screen.
+import std/clock (now)
+import std/fs (fileExists, isDir, mkdirAllResult, removeFileResult, writeFileResult)
+import std/json (Json, decode, getInt, getString)
+import std/list (filter, flatMap)
+import std/option (getOrElse, isSome)
+import std/rand (randInt)
+import std/result (Result, Ok, Err)
+import std/string (contains, split, startsWith, trim)
+import pkg/sunholo/acp/message (Broke, CallEnded, CallMore, CallStarted, Change, CutOff, Edits, Ending, Fetches, Finished, Kind, Other, PersonSaid, Plan, Reads, Runs, Said, Searches, Shown, StepLimit, Thinks, Thought, Update, Used, Step, NotYet, InProgress, Completed, Wish, Words, mcpFile)
+import pkg/sunholo/acp/serve as Protocol (serve)
+import pkg/sunholo/coding_tools/calls (Bash, Edit, Glob, Grep, Read, Write, decodeAction, describe)
+import pkg/sunholo/coding_tools/text (clip)
+import pkg/sunholo/compaction/log (isPerson)
+import pkg/sunholo/todo/list as Todo (Item, Open, Doing, Done, Dropped, parse)
+import ohmyailang/session (folder, load)
+
+-- `call` is the tool call at work, and `showing` says that it has shown something better than its result. `note` is the last
+-- thing oma said, which is the reason if the turn fails.
+type Now = { cwd: string, room: int, call: string, showing: bool, note: string }
+
+pure func full(cwd: string, path: string) -> string
+tests [(("/a", "b"), "/a/b"), (("/a", "/b"), "/b"), (("/a", ""), "")]
+{ if path == "" || startsWith(path, "/") then path else "${cwd}/${path}" }
+
+-- What a call is about: its title, its kind and its file.
+pure func about(cwd: string, name: string, arguments: string) -> (string, Kind, string) {
+  let a = decodeAction(name, arguments)
+  match a {
+    Read(p, _, _) => (describe(a), Reads, full(cwd, p)),
+    Write(p, _) => (describe(a), Edits, full(cwd, p)),
+    Edit(p, _, _) => (describe(a), Edits, full(cwd, p)),
+    Bash(_, _) => (describe(a), Runs, ""),
+    Grep(_, _) => (describe(a), Searches, ""),
+    Glob(_, _) => (describe(a), Searches, ""),
+    _ => ("${name} ${clip(arguments, 200)}", if name == "edit" then Edits else if name == "web_fetch" then Fetches else if name == "web_search" then Searches else if name == "todo" || name == "task" then Thinks else Other, "")
+  }
+}
+
+-- An edit as the protocol shows one. Those by line number are shown as oma writes them, in words.
+pure func changed(cwd: string, name: string, arguments: string) -> [Shown] = match decodeAction(name, arguments) {
+  Write(p, text) => [Change({ path: full(cwd, p), old: "", new: text })],
+  Edit(p, old, new) => [Change({ path: full(cwd, p), old: old, new: new })],
+  _ => []
+}
+
+pure func heard(w: Now, line: string) -> (Now, [Update]) = match decode(line) {
+  Err(_) => (w, []),
+  Ok(j) => {
+    let text = \key. getOrElse(getString(j, key), "")
+    let count = \key. getOrElse(getInt(j, key), 0)
+    if text("text") != "" then (w, [Said(text("text"))])
+    else if text("call") != "" then {
+      let (name, arguments) = (text("name"), text("arguments"))
+      let (title, kind, path) = about(w.cwd, name, arguments)
+      let change = changed(w.cwd, name, arguments)
+      ({ w | call: text("call"), showing: change != [] }, CallStarted({ id: text("call"), name: name, title: title, kind: kind, path: path, input: arguments }) :: (if change == [] then [] else [CallMore({ id: text("call"), title: "", shown: change })]))
+    }
+    else if text("returned") != "" then {
+      let failed = startsWith(text("content"), "error:")
+      ({ w | call: "", showing: false }, [CallEnded({ id: text("returned"), ok: not failed, shown: if w.showing && not failed then [] else [Words(clip(text("content"), 20000))] })])
+    }
+    else if text("change") != "" && w.call != "" && not w.showing then ({ w | showing: true }, [CallMore({ id: w.call, title: "", shown: [Words(text("change"))] })])
+    else if text("card") != "" && w.call != "" then ({ w | showing: true }, [CallMore({ id: w.call, title: "", shown: [Words(text("card"))] })])
+    else if text("doing") != "" && w.call != "" then (w, [CallMore({ id: w.call, title: "", shown: [Words("${text("helper")}: ${text("doing")}")] })])
+    else if text("todo") != "" then (w, match Todo.parse(text("todo")) { Ok(items) => [Plan(flatMap(step, items))], Err(_) => [] })
+    else if text("open") != "" then (w, [Said("\n${text("open")}\n")])
+    else if text("note") != "" then ({ w | note: text("note") }, [Thought("${text("note")}\n")])
+    else if isSome(getInt(j, "in")) && text("helper") == "" then (w, [Used({ tokens: count("in") + count("out") + count("thinking"), room: w.room })])
+    else (w, [])
+  }
+}
+
+pure func step(i: Item) -> [Step] = match i.state { Open => [{ text: i.text, state: NotYet }], Doing => [{ text: i.text, state: InProgress }], Done => [{ text: i.text, state: Completed }], Dropped => [] }
+
+pure func over(w: Now, code: int) -> ([Update], Ending) = if code == 0 then ([], Finished)
+  else if code == 2 then ([], if contains(w.note, "output limit") then CutOff else StepLimit)
+  else ([], Broke(if w.note == "" then "oma ended with code ${show(code)}" else w.note))
+
+-- What a client gets when it opens an old session: what was said, without the tool calls between.
+pure func before(role: string, content: string) -> [Update] = if trim(content) == "" then [] else if role == "assistant" then [Said(content)] else [PersonSaid(content)]
+
+-- A session's id comes back from the client, and becomes part of a path here.
+pure func safe(id: string) -> bool
+tests [("oma-12", true), ("", false), ("../x", false), ("a/b", false), ("a.b", false)]
+{ id != "" && filter(\c. not contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", c), split(id, "")) == [] }
+
+pure func fileOf(home: string, cwd: string, id: string) -> string = "${folder(home, cwd)}/${id}.jsonl"
+
+-- The client's servers, with the secrets they may hold. `dir` is this process's own; bin/oma makes it, for this user only, and removes it.
+pure func serversOf(dir: string, id: string) -> string = "${dir}/${id}.json"
+
+func open(home: string, dir: string, id: string, w: Wish) -> Result[string, string] ! {FS} = if not isDir(w.cwd) then Err("there is no folder ${w.cwd}") else match mkdirAllResult(folder(home, w.cwd)) {
+  Err(e) => Err(e),
+  Ok(_) => match writeFileResult(serversOf(dir, id), mcpFile(w.servers)) { Ok(_) => Ok(id), Err(e) => Err(e) }
+}
+
+func create(home: string, dir: string, w: Wish) -> Result[string, string] ! {FS, Clock, Rand} = open(home, dir, "acp-${show(now())}-${show(randInt(100000, 999999))}", w)
+
+func reopen(home: string, dir: string, id: string, w: Wish) -> Result[[Update], string] ! {FS, Clock, Rand} =
+  if not safe(id) || not fileExists(fileOf(home, w.cwd, id)) then Err("there is no session ${id} in ${w.cwd}") else match (load(fileOf(home, w.cwd, id)), open(home, dir, id, w)) {
+    (Ok(s), Ok(_)) => Ok(flatMap(\m. before(m.role, m.content), filter(\m. m.role == "assistant" || isPerson(m), s.messages))),
+    (Err(e), _) => Err(e),
+    (_, Err(e)) => Err(e)
+  }
+
+func forget(dir: string, id: string) -> () ! {FS, Clock, Rand} {
+  let _ = removeFileResult(serversOf(dir, id))
+  ()
+}
+
+-- `flags` go to every turn. The client's servers come first, so of two with one name its own counts.
+export func run(oma: string, home: string, dir: string, version: string, flags: [string], room: int) -> () ! {IO, FS, Process, Stream, Clock, Rand} =
+  Protocol.serve({ name: "ohmyailang", title: "Oh My AILANG", version: version }, {
+    create: \w. create(home, dir, w),
+    reopen: \id w. reopen(home, dir, id, w),
+    turn: \id w text. { command: "sh", args: ["-c", "cd \"$1\" || { echo '{\"note\":\"its folder is gone\"}'; exit 1; }; shift; exec \"$@\"", "sh", w.cwd, oma, "--json", "--session", fileOf(home, w.cwd, id), "--mcp", serversOf(dir, id)] ++ flags ++ ["--", text] },
+    start: \w. { cwd: w.cwd, room: room, call: "", showing: false, note: "" },
+    hear: heard,
+    finish: over,
+    close: \id. forget(dir, id)
+  })

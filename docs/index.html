@@ -85,6 +85,9 @@ footer{color:var(--soft);font-size:15px}
 footer p{max-width:none}
 @media(max-width:860px){.papers,.hero,.tern .two,.install .two{grid-template-columns:minmax(0,1fr)}.does{grid-template-columns:repeat(2,minmax(0,1fr))}.map{gap:16px}.map>div{grid-column:span 3}.map .loop{order:0}.map .loop,.map .do,.map .start{grid-column:span 6}.map .do ul{grid-template-columns:repeat(2,minmax(0,1fr))}.map .loop::before,.map .loop::after,.map .do::before{display:none}}
 @media(max-width:560px){.does,.map .do ul{grid-template-columns:minmax(0,1fr)}.map>div{grid-column:span 6}nav{gap:0 18px}}
+.looks .look{display:flex;height:190px;margin-bottom:18px;border-radius:10px;overflow:hidden;background:#171d2b;align-items:center;justify-content:center}
+.looks .look img{height:128px;width:auto}
+.looks .look img.whole{width:100%;height:100%;object-fit:cover}
 </style>
 </head>
 <body>
@@ -116,8 +119,9 @@ footer p{max-width:none}
     <div><h3>Asks when it's your call</h3><p>A question ends its turn. Type a number, or answer in your own words, now or tomorrow.</p></div>
     <div><h3>Uses the model you choose</h3><p>OpenAI, Claude, Gemini (also on Google Cloud), OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p></div>
     <div><h3>Shows more than text</h3><p>Tools on MCP servers can answer with a card or a small app. Tern draws the cards, other terminals show their text, and apps open in your browser.</p></div>
-    <div><h3>Works in other programs</h3><p><code>--json</code> gives a script one event per line. <code style="white-space:nowrap">--agui</code> does a run for a web app that speaks AG-UI.</p></div>
-    <div><h3>Asks no permission</h3><p>It runs the model's commands and edits files without asking first, in the current folder or not. Use it where you accept that.</p></div>
+    <div><h3>Works in other programs</h3><p><code>--json</code> gives a script one event per line. <code style="white-space:nowrap">--agui</code> does a run for a web app that speaks AG-UI. <code style="white-space:nowrap">--acp</code> puts it in an editor that speaks the Agent Client Protocol.</p></div>
+    <div><h3>Free to work, within limits</h3><p>AILANG holds each part to its type: the part that talks to the model can't run commands, and an extension can't touch more than it says. So <code>oma</code> doesn't stop to ask at every step. Its file tools and the shell are the exception: they reach whatever you can, in the current folder or not.</p></div>
+    <div style="grid-column:1/-1"><h3>Strong containment with World</h3><p>For a company, or work that has to be contained, there is <a href="https://github.com/sunholo-data/ailang-world">AILANG World</a>. It gives an agent only the tools you grant, and keeps a record. With <code style="white-space:nowrap">--acp --mcp-only</code>, <code>oma</code> has no tools but those.</p></div>
   </div>
 </section>
 
@@ -147,10 +151,10 @@ footer p{max-width:none}
   </div>
   <p class="wide"><a class="more" href="packages.html">See each package at work</a></p>
   <h2 class="next">Three harnesses to look at</h2>
-  <div class="does">
-    <div><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Run <code>oma new-harness</code>, choose the parts you want, and get a coding agent in one file of 260 to 440 lines. Change the prompt, the tools or the screen.</p></div>
-    <div><h3><a href="https://github.com/sunholo-data/ohmyailang">Oh My AILANG</a></h3><p>The one for trying tactics, in the style of oh-my-pi. Most have a switch, so you can measure a job with and without them.</p></div>
-    <div><h3><a href="https://github.com/arniwesth/motoko_agent">Motoko</a></h3><p>A separate project, also in AILANG, with its own extensions. Its session driver runs against a simulated world, so failures can be replayed and checked. Its code is written by agents.</p></div>
+  <div class="does looks">
+    <div><span class="look"><img src="starter.svg" loading="lazy" alt="A hexagon made of six parts, one of them being swapped"></span><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Run <code>oma new-harness</code>, choose the parts you want, and get a coding agent in one file of 260 to 440 lines. Change the prompt, the tools or the screen.</p></div>
+    <div><span class="look"><img src="logo.svg" loading="lazy" alt="Oh My AILANG's logo"></span><h3><a href="https://github.com/sunholo-data/ohmyailang">Oh My AILANG</a></h3><p>The one for trying tactics, in the style of oh-my-pi. Most have a switch, so you can measure a job with and without them.</p></div>
+    <div><span class="look"><img class="whole" src="motoko.webp" loading="lazy" alt="Motoko's start picture: a masked figure in violet goggles, in pixels"></span><h3><a href="https://github.com/arniwesth/motoko_agent">Motoko</a></h3><p>A separate project, also in AILANG, with its own extensions. Its session driver runs against a simulated world, so failures can be replayed and checked. Its code is written by agents.</p></div>
   </div>
 </section>
 

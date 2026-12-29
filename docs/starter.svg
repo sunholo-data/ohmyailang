@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- AILANG's hexagon in parts, one of them being swapped -->
+  <polygon points="487.0,265.4 379.6,451.3 325.4,358.1 379.1,265.1" fill="#e73c17"/>
+  <polygon points="363.4,460.7 148.7,460.7 202.3,367.2 309.7,367.2" fill="#dd6b20"/>
+  <polygon points="132.4,451.3 25.0,265.4 132.9,265.1 186.6,358.1" fill="#c08015"/>
+  <polygon points="25.0,246.6 132.4,60.7 186.6,153.9 132.9,246.9" fill="#0f9d8f"/>
+  <polygon points="148.6,51.3 363.4,51.3 309.7,144.8 202.3,144.8" fill="#7c4ddb"/>
+  <polygon points="401.3,48.2 508.6,234.1 400.8,234.4 347.1,141.4" fill="#d6336c"/>
+  <text x="256" y="252" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-size="170" fill="#fff">&#x03BB;</text>
+</svg>

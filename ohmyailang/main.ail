@@ -12,6 +12,7 @@ import std/terminal (info)
 import std/result (Result, Ok, Err)
 import std/string (startsWith, split, join, stringToInt, trim, endsWith, contains)
 import std/json (encode, jo, kv, js)
+import ohmyailang/acp as Acp (run)
 import ohmyailang/agui (serve)
 import ohmyailang/apps (show1)
 import ohmyailang/brand (short)
@@ -47,14 +48,14 @@ import ohmyailang/session (append, create, createAt, folder, latest, load, noteM
 import ohmyailang/models (available, lacking, refusal, usual)
 import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
-export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, web: bool, search: string, background: bool, watcher: int, app: string, apps: bool, aside: string, mcp: bool, mcpFiles: [string], extensions: bool, ownTools: bool, files: [string], json: bool, agui: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, web: bool, search: string, background: bool, watcher: int, app: string, apps: bool, aside: string, mcp: bool, mcpFiles: [string], extensions: bool, ownTools: bool, files: [string], json: bool, agui: bool, acp: bool, mcpOnly: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, web: true, search: "", background: true, watcher: 0, app: "", apps: false, aside: "", mcp: true, mcpFiles: [], extensions: true, ownTools: false, files: [], json: false, agui: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, web: true, search: "", background: true, watcher: 0, app: "", apps: false, aside: "", mcp: true, mcpFiles: [], extensions: true, ownTools: false, files: [], json: false, agui: false, acp: false, mcpOnly: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--own-tools] [--no-helpers] [--no-skills] [--no-questions] [--mcp FILE.json] [--no-mcp] [--search SERVICE] [--no-web] [--no-background] [--plain] [--json] [--agui] [--resume] [PROMPT]\n       oma new-harness [NAME]    make a harness of your own"
+pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--own-tools] [--no-helpers] [--no-skills] [--no-questions] [--mcp FILE.json] [--no-mcp] [--mcp-only] [--search SERVICE] [--no-web] [--no-background] [--plain] [--json] [--agui] [--acp] [--resume] [PROMPT]\n       oma new-harness [NAME]    make a harness of your own"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
-  [] => Ok(o),
+  [] => Ok(if o.mcpOnly then { o | extensions: false, files: [], ownTools: false, helpers: false, skills: false, web: false, background: false, questions: false } else o),
   "--help" :: _ => Err(usage()),
   "--models" :: rest => parseArgs(rest, { o | list: true }),
   "-m" :: m :: rest => parseArgs(rest, { o | model: m }),
@@ -76,6 +77,8 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   "--own-tools" :: rest => parseArgs(rest, { o | ownTools: true }),
   "--mcp" :: f :: rest => parseArgs(rest, { o | mcpFiles: o.mcpFiles ++ [f] }),
   "--no-mcp" :: rest => parseArgs(rest, { o | mcp: false }),
+  -- For a program that has its own rules for what an agent may do: the model gets no tools but those of the --mcp servers.
+  "--mcp-only" :: rest => parseArgs(rest, { o | mcpOnly: true }),
   "--search" :: name :: rest => parseArgs(rest, { o | search: name }),
   "--no-web" :: rest => parseArgs(rest, { o | web: false }),
   "--no-background" :: rest => parseArgs(rest, { o | background: false }),
@@ -92,6 +95,7 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   "--no-helpers" :: rest => parseArgs(rest, { o | helpers: false }),
   "--json" :: rest => parseArgs(rest, { o | json: true }),
   "--agui" :: rest => parseArgs(rest, { o | agui: true }),
+  "--acp" :: rest => parseArgs(rest, { o | acp: true }),
   "--plain" :: rest => parseArgs(rest, { o | plain: true }),
   -- For a helper: the folder where the run that started it keeps files for /undo.
   "--undo" :: dir :: rest => parseArgs(rest, { o | undo: dir }),
@@ -336,7 +340,7 @@ func tint() -> int ! {Env} {
   if getEnvOr("NO_COLOR", "") != "" then 0 else if has == "truecolor" || has == "24bit" then 2 else 1
 }
 
-pure func mcpFlags(o: Options) -> [string] = (if o.mcp then [] else ["--no-mcp"]) ++ flatMap(\f. ["--mcp", f], o.mcpFiles)
+pure func mcpFlags(o: Options) -> [string] = (if o.mcp then [] else ["--no-mcp"]) ++ (if o.mcpOnly then ["--mcp-only"] else []) ++ flatMap(\f. ["--mcp", f], o.mcpFiles)
 
 pure func webFlags(o: Options) -> [string] = (if o.web then [] else ["--no-web"]) ++ (if o.search == "" then [] else ["--search", o.search])
 
@@ -390,11 +394,11 @@ func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[
       -- A project's own .mcp.json could start any program, so it is read only if the person names it.
       let keep = kept(getEnvOr("OMA_KEEP", ""))
       let place = { dir: "${home}/.oma/mcp", id: show(getPid()), keep: keep, client: "Oh My AILANG", page: clientPage(), apps: true }
-      let files = o.mcpFiles ++ ["${home}/.oma/mcp.json"]
+      let files = o.mcpFiles ++ (if o.mcpOnly then [] else ["${home}/.oma/mcp.json"])
       let (theirs, wrong) = if o.mcp && not screen then Pool.read(files) else ([], [])
       let (offered, bad) = Pool.find(place, theirs)
       -- AILANG's documentation, unless those files have their own `ailang`. Without a network it is left out without a word.
-      let more = if o.mcp && not screen then Pool.extra(files, [ailang()]) else []
+      let more = if o.mcp && not o.mcpOnly && not screen then Pool.extra(files, [ailang()]) else []
       let (docs, _) = Pool.find(place, more)
       let (servers, found) = (theirs ++ more, offered ++ docs)
       notes(o.json, wrong ++ bad)
@@ -408,7 +412,7 @@ func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[
       let _ = match own { Some(p) if not screen => (match Own.untold(p, path) { "" => Ok(()), text => append(path, fromHarness(text)) }), _ => Ok(()) }
       -- `oma "do this"` ends with its answer, so nobody would hear from a job.
       let owner = if not o.background || o.helper then 0 else if o.watcher > 0 then o.watcher else if trim(o.prompt) == "" then getPid() else 0
-      let s = { jobs: if owner == 0 then None else Some({ dir: "${path}.jobs", owner: owner, keep: keep }), user: home, keep: keep, mcp: { place: place, servers: servers, found: found }, mcpFlags: mcpFlags(o), apps: o.apps, aside: o.aside, web: { on: o.web, search: search, flags: webFlags(o) }, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: match provider(model) { "claude" => getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1"), "gemini" => getEnvOr("OMA_GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"), "vertex" => getEnvOr("OMA_VERTEX_URL", ""), _ => getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }, extFiles: o.files, extDir: extensionDir(o, home), own: own, json: o.json, context: o.context, ocr: ocr }
+      let s = { jobs: if owner == 0 then None else Some({ dir: "${path}.jobs", owner: owner, keep: keep }), user: home, keep: keep, mcp: { place: place, servers: servers, found: found }, mcpFlags: mcpFlags(o), mcpOnly: o.mcpOnly, apps: o.apps, aside: o.aside, web: { on: o.web, search: search, flags: webFlags(o) }, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: match provider(model) { "claude" => getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1"), "gemini" => getEnvOr("OMA_GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"), "vertex" => getEnvOr("OMA_VERTEX_URL", ""), _ => getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }, extFiles: o.files, extDir: extensionDir(o, home), own: own, json: o.json, context: o.context, ocr: ocr }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         Pool.stop(place, servers)
@@ -438,9 +442,16 @@ export func needs() -> () ! {IO, FS, Env} = match parseArgs(getArgs(), defaults(
   Ok(o) => match choose(o, getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) { Ok(c) => print(lacking(c.model)), Err(_) => () }
 }
 
+pure func modelFlags(o: Options) -> [string] = (if o.model == "" then [] else ["-m", o.model]) ++ (if o.effort == "" then [] else ["--effort", o.effort]) ++ (if o.edit == "" then [] else ["--edit", o.edit])
+
 -- One run for a web app. The run itself chooses the model, since a thread may have one already.
 func forWeb(o: Options) -> int ! {IO, FS, Env, Process, Stream} =
-  serve("${getEnvOr("OMA_HOME", "")}/bin/oma", folder(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")), o.model, (if o.model == "" then [] else ["-m", o.model]) ++ (if o.effort == "" then [] else ["--effort", o.effort]) ++ passedOn(o))
+  serve("${getEnvOr("OMA_HOME", "")}/bin/oma", folder(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")), o.model, modelFlags(o) ++ passedOn(o))
+
+func forAcp(o: Options) -> int ! {IO, FS, Env, Process, Stream, Clock, Rand} {
+  Acp.run("${getEnvOr("OMA_HOME", "")}/bin/oma", getEnvOr("HOME", ""), getEnvOr("OMA_ACP", ""), getEnvOr("OMA_AILANG_VERSION", "AILANG"), modelFlags(o) ++ passedOn(o), o.context)
+  0
+}
 
 -- One app, for the screen that started this process.
 func forApp(o: Options) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net, Rand} {
@@ -465,5 +476,5 @@ export func main() -> () ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net,
     eprintln("oma: ${e}")
     exit(1)
   },
-  Ok(o) => exit(if o.list then listModels(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) else if o.agui then forWeb(o) else if o.app != "" then forApp(o) else start(o))
+  Ok(o) => exit(if o.list then listModels(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) else if o.acp then forAcp(o) else if o.agui then forWeb(o) else if o.app != "" then forApp(o) else start(o))
 }

@@ -301,6 +301,25 @@ from `oma` ends the run with an interrupt, and the app's next request has the an
 Each thread of the app is a session in the current folder, so `oma --resume` takes it up in the terminal. `oma` does not serve HTTP itself: put a
 small server in front that starts it for each request. Whoever can reach that server can run commands as you, so keep it private.
 
+## In an editor, or driven by another program
+
+`oma --acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com), so an editor such as Zed can have `oma` in its agent panel, and
+another program can give it work. The client sees the text, each tool call with its changes to files, the to-do list and token use, and can stop a turn.
+In Zed's `settings.json`:
+
+```json
+{ "agent_servers": { "Oh My AILANG": { "type": "custom", "command": "oma", "args": ["--acp"] } } }
+```
+
+Other flags go in `args` too, such as `-m haiku`. The model's key has to be in the client's environment, or come from a
+`key` line in `~/.oma/models`. `oma` doesn't ask the client for permission: it runs commands and edits files as it does in the terminal.
+
+A session is one of the folder's own, so `oma --resume` takes it up in the terminal, and the client can open it again. MCP servers from the client
+are used beside yours, and what they need to know is kept in a private folder that goes when `oma` ends.
+
+**`--mcp-only`** is for a program with its own rules for what an agent may do. The model then gets no tools but those of the MCP servers it is given
+(by the client, or with `--mcp`): no files, no `bash`, no web, no extensions or helpers, and none of your own servers.
+
 ## What limits it
 
 AILANG checks what each part may do, and refuses the rest:
@@ -314,8 +333,11 @@ AILANG checks what each part may do, and refuses the rest:
 **The file tools are not kept to the current folder.** `read`, `write` and `edit` take any path you could open yourself.
 
 **`bash` is not limited.** A shell command from the model can do anything you can, including change files elsewhere,
-use the network, or edit an extension. An extension with the `Process` effect can do the same. Limiting files and commands is
-[AILANG World](https://github.com/sunholo-data/ailang-world)'s job; running `oma` through it is planned, not built.
+use the network, or edit an extension. An extension with the `Process` effect can do the same.
+
+**For strong containment there is [AILANG World](https://github.com/sunholo-data/ailang-world)**, in a company for example. It gives an agent only the tools
+you grant, and keeps a record of what they did. `oma --acp --mcp-only` is made for it: the model has World's tools and no others. World's client can
+start and drive `oma` this way; a whole World session has not been tried yet.
 
 ## What it does
 
