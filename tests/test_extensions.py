@@ -243,10 +243,11 @@ def test_chat_sees_an_extension_added_from_outside(oma):
     import time
     p = oma.start([{"say": "a"}, {"say": "b"}])
     p.stdin.write("one\n"), p.stdin.flush()
-    for _ in range(100):
+    for _ in range(1000):
         if oma.stub.seen:
             break
         time.sleep(0.05)
+    assert oma.stub.seen
     time.sleep(1)
     (folder(oma) / "count.ail").write_text(COUNT)
     p.communicate("two\n", timeout=60)
