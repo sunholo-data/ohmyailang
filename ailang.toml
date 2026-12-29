@@ -16,12 +16,12 @@ modules = ["ohmyailang/text"]
 "sunholo/anthropic_messages" = "0.3.0"
 "sunholo/coding_tools" = "0.2.1"
 "sunholo/compaction" = "0.2.1"
-"sunholo/documents" = { path = "/private/tmp/claude-501/s/142683264422/scratchpad/a4/packages/documents" }
+"sunholo/documents" = "0.2.0"
 "sunholo/extensions" = "0.3.0"
 "sunholo/mcp_apps" = "0.1.1"
 "sunholo/mcp_servers" = "0.7.1"
 "sunholo/model_choice" = "0.2.0"
-"sunholo/new_harness" = "0.7.0"
+"sunholo/new_harness" = "0.8.0"
 "sunholo/openai_responses" = "0.3.0"
 "sunholo/questions" = "0.1.0"
 "sunholo/sessions" = "0.2.1"
@@ -30,7 +30,7 @@ modules = ["ohmyailang/text"]
 "sunholo/tern_surface" = "0.1.0"
 "sunholo/todo" = "0.1.0"
 "sunholo/undo" = "0.2.0"
-"sunholo/web_pages" = { path = "/private/tmp/claude-501/s/142683264422/scratchpad/a4/packages/web-pages" }
+"sunholo/web_pages" = "0.2.1"
 "sunholo/background_jobs" = "0.2.0"
 "sunholo/worker_rpc" = "0.2.0"
 "sunholo/terminal_ui" = "0.5.1"
