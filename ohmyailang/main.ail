@@ -7,7 +7,7 @@ import std/env (getArgs, getEnvOr, getPid)
 import std/fs (readFileResult, fileExists)
 import std/io (print, println, eprint, eprintln, readLineOpt, exit)
 import std/list (reverse, drop, filter, flatMap, forEachE, length as listLength)
-import std/option (Option, Some, None, getOrElse)
+import std/option (Option, Some, None, getOrElse, isSome)
 import std/terminal (info)
 import std/result (Result, Ok, Err)
 import std/string (startsWith, split, join, stringToInt, trim, endsWith, contains)
@@ -22,10 +22,10 @@ import pkg/sunholo/background_jobs/run (clear)
 import pkg/sunholo/extensions/file (Extension, changes, commandOf, findCommand, commandList)
 import pkg/sunholo/extensions/guide (guide)
 import pkg/sunholo/extensions/hook (all as allHooks)
-import pkg/sunholo/extensions/load (reload)
 import pkg/sunholo/extensions/run (call)
 import pkg/sunholo/compaction/room (Wanted)
-import ohmyailang/loop (turns, host, room)
+import ohmyailang/own as Own (agreed, keep, place, untold)
+import ohmyailang/loop (load as loadExtensions, turns, host, room)
 import ohmyailang/model (Setup)
 import ohmyailang/tools (kept)
 import pkg/sunholo/compaction/log (fromHarness, message)
@@ -46,11 +46,11 @@ import ohmyailang/session (append, create, createAt, folder, latest, load, noteM
 import ohmyailang/models (available, lacking, refusal, usual)
 import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
-export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, web: bool, search: string, background: bool, watcher: int, app: string, apps: bool, aside: string, mcp: bool, mcpFiles: [string], extensions: bool, files: [string], json: bool, agui: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, web: bool, search: string, background: bool, watcher: int, app: string, apps: bool, aside: string, mcp: bool, mcpFiles: [string], extensions: bool, ownTools: bool, files: [string], json: bool, agui: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, web: true, search: "", background: true, watcher: 0, app: "", apps: false, aside: "", mcp: true, mcpFiles: [], extensions: true, files: [], json: false, agui: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, web: true, search: "", background: true, watcher: 0, app: "", apps: false, aside: "", mcp: true, mcpFiles: [], extensions: true, ownTools: false, files: [], json: false, agui: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--no-skills] [--no-questions] [--mcp FILE.json] [--no-mcp] [--search SERVICE] [--no-web] [--no-background] [--plain] [--json] [--agui] [--resume] [PROMPT]\n       oma new-harness [NAME]    make a harness of your own"
+pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--own-tools] [--no-helpers] [--no-skills] [--no-questions] [--mcp FILE.json] [--no-mcp] [--search SERVICE] [--no-web] [--no-background] [--plain] [--json] [--agui] [--resume] [PROMPT]\n       oma new-harness [NAME]    make a harness of your own"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(o),
@@ -72,6 +72,7 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   },
   "-e" :: f :: rest => if endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
   "--no-extensions" :: rest => parseArgs(rest, { o | extensions: false }),
+  "--own-tools" :: rest => parseArgs(rest, { o | ownTools: true }),
   "--mcp" :: f :: rest => parseArgs(rest, { o | mcpFiles: o.mcpFiles ++ [f] }),
   "--no-mcp" :: rest => parseArgs(rest, { o | mcp: false }),
   "--search" :: name :: rest => parseArgs(rest, { o | search: name }),
@@ -173,7 +174,7 @@ func shown1(json: bool, line: string) -> () ! {IO} = if startsWith(line, "http")
 
 -- One line from the person: a command, or a message for the model.
 func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net, Rand} {
-  let exts = reload(host(s), old)
+  let exts = loadExtensions(s, old)
   -- The screen has already said what is loaded.
   notes(s.json, filter(\l. not s.json || contains(l, "was not loaded"), changes(old, exts)))
   match commandOf(line) {
@@ -199,8 +200,24 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
       (0, exts)
     },
     Some(("help", _)) => {
-      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/mcp  List the MCP servers, asking each what it offers. /login NAME signs in to one, /logout NAME forgets it." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/rewind  List your messages; /rewind N goes back to before one, with the files." :: "/compact  Leave old tool results out of what the model is sent." :: commandList(exts))
+      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/mcp  List the MCP servers, asking each what it offers. /login NAME signs in to one, /logout NAME forgets it." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/rewind  List your messages; /rewind N goes back to before one, with the files." :: "/compact  Leave old tool results out of what the model is sent." :: (if isSome(s.own) then ["/keep NAME  Keep a tool the model made, for every session."] else []) ++ commandList(exts))
       (0, exts)
+    },
+    Some(("keep", name)) => match s.own {
+      None => {
+        note(s.json, "The model makes tools of its own only with --own-tools.")
+        (1, exts)
+      },
+      Some(o) => match Own.keep(o, exts, "${s.user}/.oma/extensions", trim(name)) {
+        Ok(said) => {
+          note(s.json, said)
+          (0, loadExtensions(s, exts))
+        },
+        Err(why) => {
+          note(s.json, why)
+          (1, exts)
+        }
+      }
     },
     Some(("undo", _)) => turnedBack(s, exts, undo(s.undo)),
     Some(("redo", _)) => turnedBack(s, exts, redo(s.undo)),
@@ -324,7 +341,7 @@ pure func webFlags(o: Options) -> [string] = (if o.web then [] else ["--no-web"]
 
 -- Flags a screen gives each run it starts.
 pure func passedOn(o: Options) -> [string] =
-  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.helpers then [] else ["--no-helpers"]) ++ (if o.skills then [] else ["--no-skills"]) ++ (if o.questions then [] else ["--no-questions"]) ++ mcpFlags(o) ++ webFlags(o) ++ (if o.background then [] else ["--no-background"]) ++ flatMap(\f. ["-e", f], o.files)
+  ["--max-steps", show(o.maxSteps), "--context", show(o.context)] ++ (if o.extensions then [] else ["--no-extensions"]) ++ (if o.ownTools then ["--own-tools"] else []) ++ (if o.helpers then [] else ["--no-helpers"]) ++ (if o.skills then [] else ["--no-skills"]) ++ (if o.questions then [] else ["--no-questions"]) ++ mcpFlags(o) ++ webFlags(o) ++ (if o.background then [] else ["--no-background"]) ++ flatMap(\f. ["-e", f], o.files)
 
 func start(o: Options) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net, Rand} {
   let home = getEnvOr("HOME", "")
@@ -373,9 +390,17 @@ func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[
       let (docs, _) = Pool.find(place, more)
       let (servers, found) = (theirs ++ more, offered ++ docs)
       notes(o.json, wrong ++ bad)
+      let own = if not o.ownTools then None else match Own.agreed(home) {
+        Ok(policy) => Some(Own.place(getEnvOr("OMA_AILANG", "ailang"), getEnvOr("OMA_CWD", ""), path, keep, policy)),
+        Err(why) => {
+          note(o.json, why)
+          None
+        }
+      }
+      let _ = match own { Some(p) if not screen => (match Own.untold(p, path) { "" => Ok(()), text => append(path, fromHarness(text)) }), _ => Ok(()) }
       -- `oma "do this"` ends with its answer, so nobody would hear from a job.
       let owner = if not o.background || o.helper then 0 else if o.watcher > 0 then o.watcher else if trim(o.prompt) == "" then getPid() else 0
-      let s = { jobs: if owner == 0 then None else Some({ dir: "${path}.jobs", owner: owner, keep: keep }), user: home, keep: keep, mcp: { place: place, servers: servers, found: found }, mcpFlags: mcpFlags(o), apps: o.apps, aside: o.aside, web: { on: o.web, search: search, flags: webFlags(o) }, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: match provider(model) { "claude" => getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1"), "gemini" => getEnvOr("OMA_GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"), "vertex" => getEnvOr("OMA_VERTEX_URL", ""), _ => getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }, extFiles: o.files, extDir: extensionDir(o, home), json: o.json, context: o.context }
+      let s = { jobs: if owner == 0 then None else Some({ dir: "${path}.jobs", owner: owner, keep: keep }), user: home, keep: keep, mcp: { place: place, servers: servers, found: found }, mcpFlags: mcpFlags(o), apps: o.apps, aside: o.aside, web: { on: o.web, search: search, flags: webFlags(o) }, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: match provider(model) { "claude" => getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1"), "gemini" => getEnvOr("OMA_GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"), "vertex" => getEnvOr("OMA_VERTEX_URL", ""), _ => getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }, extFiles: o.files, extDir: extensionDir(o, home), own: own, json: o.json, context: o.context }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         Pool.stop(place, servers)
@@ -386,7 +411,7 @@ func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[
         place: short(getEnvOr("OMA_CWD", ""), home), version: getEnvOr("OMA_AILANG_VERSION", "AILANG"), tint: tint(), logo: if getEnvOr("OMA_TERN", "") == "1" then "${s.home}/assets/logo.png.b64" else ""
       }) else {
         eprintln("oma: chatting with ${shown(c)}. /help lists commands, Ctrl-D ends, --resume goes on later.")
-        let exts = reload(host(s), [])
+        let exts = loadExtensions(s, [])
         notes(false, changes([], exts))
         match unanswered(s.session) { [] => (), qs => eprintln("\n${printable(Ask.shown(qs))}") }
         let _ = clear("${path}.jobs")

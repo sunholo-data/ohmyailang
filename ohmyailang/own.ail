@@ -1,0 +1,57 @@
+module ohmyailang/own
+
+-- Tools the model writes for itself, with --own-tools. sunholo/extensions holds them to what the person agreed to in
+-- ~/.oma/tools.toml; this says where things are, and lets the person keep a tool.
+import std/fs (fileExists, mkdirAllResult, readFileResult, removeFileResult, writeFileResult)
+import std/list (find, map, filter, nthOr, length as listLength)
+import std/option (Option, Some, None)
+import std/result (Result, Ok, Err)
+import std/string (contains, endsWith, join, length, split, substring, trim)
+import pkg/sunholo/extensions/file (Extension)
+import pkg/sunholo/extensions/own (Own, guide, onlyFiles)
+
+pure func baseName(path: string) -> string tests [("/a/b.jsonl", "b"), ("b", "b")] {
+  let parts = split(path, "/")
+  let name = nthOr(parts, listLength(parts) - 1, path)
+  if endsWith(name, ".jsonl") then substring(name, 0, length(name) - 6) else name
+}
+
+-- What the person agreed to. A file that is there but can't be read may have allowed less than we would, so it is not passed over.
+export func agreed(home: string) -> Result[string, string] ! {FS} {
+  let file = "${home}/.oma/tools.toml"
+  if not fileExists(file) then Ok(onlyFiles()) else match readFileResult(file) { Ok(t) => Ok(t), Err(e) => Err("--own-tools is off, because ~/.oma/tools.toml can't be read: ${e}") }
+}
+
+-- The session's tools are in the project, since AILANG runs a tool only from inside the folder it may touch.
+export pure func place(ailang: string, cwd: string, session: string, keep: [string], policy: string) -> Own =
+  { ailang: ailang, root: cwd, dir: "${cwd}/.oma/tools/${baseName(session)}", scratch: session, keep: keep, policy: policy, taken: [] }
+
+-- What the model must still be told in this session: nothing if it has read it already.
+export func untold(o: Own, session: string) -> string ! {FS} = match readFileResult(session) {
+  Ok(t) => if contains(t, "# Your own tools") && contains(t, "${o.dir}/NAME.ail") then "" else trim(guide(o)),
+  Err(_) => ""
+}
+
+pure func names(es: [Extension]) -> [string] = map(\e. baseOf(e.file), es)
+
+pure func baseOf(file: string) -> string = substring(baseName(file), 0, length(baseName(file)) - 4)
+
+-- /keep NAME moves a tool to the person's own extensions. There it is loaded in every session, and no longer held to the limits.
+export func keep(o: Own, exts: [Extension], to: string, name: string) -> Result[string, string] ! {FS} {
+  let mine = filter(\e. e.file == "${o.dir}/${baseOf(e.file)}.ail", exts)
+  let target = "${to}/${name}.ail"
+  let wanted = find(\e. baseOf(e.file) == name, mine)
+  match wanted {
+    None => Err(if listLength(mine) == 0 then "The model has made no tools in this session." else "Which one? /keep NAME, with one of: ${join(", ", names(mine))}"),
+    Some(e) => if e.problem != "" then Err("${name} does not work: ${e.problem}") else if fileExists(target) then Err("There is an extension ${name} already: ${target}") else match mkdirAllResult(to) {
+      Err(why) => Err(why),
+      Ok(_) => match writeFileResult(target, e.text) {
+        Err(why) => Err(why),
+        Ok(_) => {
+          let _ = removeFileResult(e.file)
+          Ok("Kept ${name} as ${target}. Every session loads it now, and the limits in tools.toml no longer hold for it.")
+        }
+      }
+    }
+  }
+}

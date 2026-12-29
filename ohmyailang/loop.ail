@@ -2,19 +2,20 @@ module ohmyailang/loop
 
 -- Ask the model, run the tools it calls, repeat. Everything is saved before the next step,
 -- so a stopped run can go on with --resume.
-import std/ai (ToolCall)
+import std/ai (ToolCall, ToolSchema)
 import std/clock (sleep)
-import std/list (forEachE, length as listLength)
+import std/list (forEachE, map, length as listLength)
 import std/json (getString)
-import std/option (Some, None, getOrElse, isSome)
+import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
-import std/string (join, startsWith, trim)
+import std/string (join, length, substring, startsWith, trim)
 import pkg/sunholo/compaction/log (message, toolResult)
 import pkg/sunholo/compaction/room (Why, Full, Refused, goOn, recallTool, tooLong)
 import ohmyailang/compact as Compact (onlyNotes, recall)
 import pkg/sunholo/extensions/file (Extension, changes, findTool, withBuiltIns)
 import pkg/sunholo/extensions/hook (all as allHooks)
 import pkg/sunholo/extensions/load (Host, reload)
+import pkg/sunholo/extensions/own as Own (isOwn)
 import pkg/sunholo/extensions/run (call, refusal, rewrite)
 import ohmyailang/helpers (help, helperTools, inBackground)
 import pkg/sunholo/background_jobs/job as Background (news, tool)
@@ -50,9 +51,23 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
   }
 }
 
+func builtIns(s: Setup) -> [ToolSchema] ! {FS} = schemas(s.edit) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools())
+
+-- The extensions, and after them the tools the model made for itself. Only files that changed are read again.
+export func load(s: Setup, old: [Extension]) -> [Extension] ! {FS, Process} {
+  let theirs = reload(host(s), old)
+  match s.own {
+    None => theirs,
+    Some(o) => {
+      let others = map(\t. t.name, withBuiltIns(builtIns(s), theirs))
+      theirs ++ Own.reload({ o | taken: "recall" :: others }, old)
+    }
+  }
+}
+
 func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
   let (trimmed, _) = room(s, exts, Full)
-  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(schemas(s.edit) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools()) ++ (if trimmed then [recallTool()] else []), exts)) {
+  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(builtIns(s) ++ (if trimmed then [recallTool()] else []), exts)) {
   Ok(r) => Ok(r),
   Err(f) => if tooLong(f.why) then {
     note(s.json, f.why)
@@ -75,10 +90,14 @@ export pure func mostTools() -> int = 12
 
 export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles, dir: s.extDir, scratch: s.session, keep: s.keep, hooks: allHooks() }
 
+-- As the model may write it: from the root, or from the project.
+pure func ownFolders(s: Setup) -> [string] = match s.own { Some(o) => [o.dir, substring(o.dir, length(o.root) + 1, length(o.dir))], None => [] }
+
 func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match findTool(exts, c.name) {
   Some(t) => {
     started(s.json, "${c.name} ${clip(c.arguments, 200)}", join(", ", t.effects), "")
-    match call(host(s), t, if trim(c.arguments) == "" then "{}" else c.arguments, 120000) { Ok(out) => clip(out, 60000), Err(e) => "error: ${clip(e, 4000)}" }
+    let made = match s.own { Some(o) if Own.isOwn(o, t) => Own.call(o, t, c.arguments, 120000), _ => call(host(s), t, if trim(c.arguments) == "" then "{}" else c.arguments, 120000) }
+    match made { Ok(out) => clip(out, 60000), Err(e) => "error: ${clip(e, 4000)}" }
   },
   None => if c.name == "task" && s.helpers then help(s, c.arguments) else if c.name == "recall" then {
     started(s.json, "recall ${clip(c.arguments, 200)}", "FS", "")
@@ -110,7 +129,7 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env,
   } else {
     let action = decodeAction(c.name, c.arguments)
     started(s.json, describe(action), effectsOf(action), change(action))
-    let done = saving(s.undo, fileOf(action), \_. run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir, keep: s.keep }))
+    let done = saving(s.undo, fileOf(action), \_. run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir :: ownFolders(s), keep: s.keep }))
     if done.problem == "" then () else note(s.json, done.problem)
     done.result
   }
@@ -148,7 +167,7 @@ func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extensi
     let no = refusal(host(s), exts, c.name, c.arguments)
     let out = if no != "" then "error: ${no}" else rewrite(host(s), exts, c.name, c.arguments, perform(s, exts, c))
     if no != "" then note(s.json, no) else if saysItAll(exts, c.name) && not startsWith(out, "error:") then () else finished(s.json, out)
-    let exts2 = reload(host(s), exts)
+    let exts2 = load(s, exts)
     let news = changes(exts, exts2)
     returned(s.json, c.id, out)
     notes(s.json, news)

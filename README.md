@@ -232,6 +232,23 @@ A function named `cmd_review(a: { text: string })` is your command `/review`: wh
 where the code should be, and `keep_edits.ail` is another way to make room. Load one with `-e extensions/look.ail`, or copy it into the folder.
 `--no-extensions` starts without the folder.
 
+**Tools of its own.** With `--own-tools` the model makes tools whenever they help, without asking. They last for the session, are kept in
+the project under `.oma/tools` (which git ignores), and can't replace other tools or be hooks. Each may touch only what you agreed to:
+files in the project, unless you write `~/.oma/tools.toml`:
+
+```toml
+allowed_caps = ["FS", "Net"]
+net_allow = ["api.example.com"]
+timeout_ms = 20000
+
+[budgets]
+Net = 100
+```
+
+AILANG holds every run to it, whatever the tool says. If a tool needs more, it doesn't load, and the model hears why. `/keep NAME` moves a
+tool to your extensions. There every session loads it, and these limits no longer hold for it, so read it first.
+This limits the tools the model makes, not the model: with `bash` it can still do what you can, and even change that file.
+
 **Extensions from packages.** An extension can import any AILANG package. Put an `ailang.toml` that names the package
 in the extensions folder and run `ailang lock` there. The extension is then a few lines that pass the call on:
 

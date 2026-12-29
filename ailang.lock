@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T10:59:17.550931Z",
+  "generated_at": "2026-12-29T13:17:58.23013Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -211,7 +211,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:8c0e6c8423faca453dfb82cdc26846a80076c5074bd1311f22e29c0dd8414281",
+      "content_hash": "sha256:fe777a7606596343cbe41176bc712849d43be7cba1b870af66a226d0dc4d0a53",
       "effects": [
         "FS",
         "IO",
@@ -227,7 +227,7 @@
       "interface_hash": "sha256:69ff9780a9aafba8017245fca0a452ebbdb5f9d6faeeffd669baad886d8395c7",
       "name": "sunholo/coding_tools",
       "source": "registry",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "ailang": ">=1.3.0",
@@ -247,7 +247,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:488b0f86c3156e5da64a710ce4414a01b6474d9e6b703f1c320c476b3f32b6e0",
+      "content_hash": "sha256:25945d8dc350b2a88b6ee12a607416502e9796c54198b17dc0efc9050e8667dd",
       "effects": [
         "FS",
         "IO",
@@ -258,12 +258,13 @@
         "sunholo/extensions/guide",
         "sunholo/extensions/hook",
         "sunholo/extensions/load",
+        "sunholo/extensions/own",
         "sunholo/extensions/run"
       ],
-      "interface_hash": "sha256:90c2aae59ed1260c1c21ccb2146780c821253bb98e69f334e004c411bec1f957",
+      "interface_hash": "sha256:b480365c5b94605f84e2f7494c35c6d76b5ca934893e33fec78042f03096a2ed",
       "name": "sunholo/extensions",
       "source": "registry",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     {
       "ailang": ">=1.1.0",
@@ -349,7 +350,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:13df553873d371a17e19d4133ffdee573fffa1d17da44c0d4071d0b779ad1900",
+      "content_hash": "sha256:20d72ae04f7f1db131da3f251b0d564fac78cbb06d6b9ed9adb72784e9f7a00d",
       "effects": [
         "Clock",
         "Env",
@@ -367,7 +368,7 @@
       "interface_hash": "sha256:a315798580880338ce81232eb0ddc88b8d5f10c8338703cb58137f2f58fa5390",
       "name": "sunholo/mcp_apps",
       "source": "registry",
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "ailang": ">=1.0.0-rc.4",
@@ -410,7 +411,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:4b669b207892dcb79734ca677834e36007e55796f320c7b99bc6869e0bd38ead",
+      "content_hash": "sha256:20efd4b8fcd0baad768ff7334a2d666be94f3a99f15593e379f1cbcf7dc3db42",
       "effects": [
         "Clock",
         "Env",
@@ -433,7 +434,7 @@
       "interface_hash": "sha256:4dead66f0adadcc6e2b2667fa9e1b007d16db071faa0e6c20f586c5f579cba22",
       "name": "sunholo/mcp_servers",
       "source": "registry",
-      "version": "0.7.0"
+      "version": "0.7.1"
     },
     {
       "ailang": ">=1.3.0",
@@ -456,7 +457,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:fc24976db4eab20c9b0063791cc36f25f3ba9f5a8cfe7527770f5a308bd12439",
+      "content_hash": "sha256:e654365d3f90d5467d0fe608e7868ccaed862bb29550bfe3d900524940111025",
       "effects": [
         "Env",
         "FS",
@@ -471,7 +472,7 @@
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.6.2"
+      "version": "0.6.3"
     },
     {
       "ailang": ">=1.7.0",
@@ -523,8 +524,8 @@
       "version": "0.2.1"
     },
     {
-      "ailang": ">=1.3.0",
-      "content_hash": "sha256:0b75b545925e250510fad62cad1c8e2768a6d77af48583e236d1c6f30784d9c6",
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:c7e793ec0b55d8227f7b180b2daa5f87cbe7eced6d99557024c71c34bf0165ce",
       "effects": [
         "FS",
         "IO"
@@ -533,10 +534,10 @@
         "sunholo/skills/file",
         "sunholo/skills/folder"
       ],
-      "interface_hash": "sha256:0d652044d5851079f9caaf89d88812c21ecccd3c0b77a86560b4ac6c12fde74e",
+      "interface_hash": "sha256:6b0734cf5c0028c2925cad9d11b3617c6bdbdf1b110df0fb8667c7fe5135a0f4",
       "name": "sunholo/skills",
       "source": "registry",
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     {
       "ailang": ">=1.7.0",
