@@ -119,8 +119,43 @@ def test_a_card_in_tern(oma, tern):
     s = tern(CARD)
     s.type("go").enter().wait(lambda: any("Wrap up." in p["text"] for p in kinds(s, "md"))).rest()
     nodes = s.tree()
-    (card,) = [p for k, p, up in nodes.values() if k == "md" and up and nodes[up][0] == "card"]
-    assert card["text"] == "## Ulm\n\n3 degrees"
+    (card,) = [i for i, (k, _, _) in nodes.items() if k == "card" and i != "n0"]
+    column = next(i for i, n in nodes.items() if n[2] == card)
+    assert [p["text"] for k, p, up in nodes.values() if up == column] == ["## Ulm", "3 degrees"]
+
+
+def node(s, kind):
+    (it,) = [i for i, (k, _, _) in s.tree().items() if k == kind and i != "ed"]
+    return it
+
+
+def test_a_cards_controls_in_tern(oma, tern):
+    config(oma.home / ".oma/mcp.json", s="order")
+    s = tern([{"tools": [["mcp__s__order", {}]]}, {"say": "Choose."}, {"say": "Thanks."}])
+    s.type("go").enter().wait(lambda: any("Choose." in p["text"] for p in kinds(s, "md"))).type("Please: ").rest()
+    size, who, go = node(s, "select"), node(s, "input"), node(s, "button")
+    box = lambda: s.tree()["ed"][1]["text"]
+    s.say(ev="change", id=size, value="l").wait(lambda: s.tree()[size][1]["value"] == "l")
+    s.say(ev="focus", id=who).rest().type(" B").rest()  # what is typed goes into the card's field, and the message box keeps its own
+    assert s.tree()[who][1]["text"] == "Ada B" and box() == "Please: "
+    s.type("\x1b[A").say(ev="edit", id=who, **{"from": 0, "to": 3}, text="Eve", cursor=3, len=5).rest()
+    s.type("\r").wait(lambda: any(p.get("text") == "Eve B" for p in kinds(s, "md")))  # the part that shows it follows
+    s.say(ev="change", id=size, value="none of them").say(ev="action", id=who, act="click").rest()
+    s.say(ev="action", id=go, act="click").wait(lambda: "I pressed" in box()).rest()
+    assert box() == 'Please: \nI pressed "Order[31m" on the card.\norder {"size":["l"],"who":"Eve B"}' and len(users(s.stub)) == 1  # nothing was sent
+    s.enter().wait(lambda: any("Thanks." in p["text"] for p in kinds(s, "md")))
+    assert users(s.stub)[-1] == 'Please: \nI pressed "Order[31m" on the card.\norder {"size":["l"],"who":"Eve B"}'
+
+
+def test_leaving_a_cards_field_by_the_box_or_a_button_keeps_its_text(oma, tern):
+    config(oma.home / ".oma/mcp.json", s="order")
+    s = tern([{"tools": [["mcp__s__order", {}]]}, {"say": "Choose."}])
+    s.type("go").enter().wait(lambda: any("Choose." in p["text"] for p in kinds(s, "md"))).rest()
+    who, go = node(s, "input"), node(s, "button")
+    s.say(ev="focus", id=who).rest().type("m").say(ev="focus", id="ed").rest().type("x").rest()
+    assert s.tree()["ed"][1]["text"] == "x" and s.tree()[who][1]["text"] == "Adam"
+    s.say(ev="focus", id=who).rest().type("s").say(ev="action", id=go, act="click").rest()
+    assert s.tree()["ed"][1]["text"].endswith('"who":"Adams"}') and s.tree()["ed"][1]["text"].startswith("x\nI pressed")
 
 
 def test_a_helpers_card_is_not_said_to_be_seen(oma):

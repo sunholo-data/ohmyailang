@@ -3,15 +3,28 @@ module ohmyailang/tern
 -- Draws the screen as Tern's own components: Markdown, tool cards with diffs, a real input box.
 -- Pure: pieces go in, operations on Tern's document come out. Tern does the layout and the motion.
 import std/json (Json, encode, jo, ja, kv, js, jint, jnum, jb)
-import std/list (map, foldl, filter, last)
+import std/list (any, map, foldl, filter, find, last)
 import std/math (intToFloat)
-import std/option (Some, None, getOrElse)
+import std/option (Option, Some, None, getOrElse)
+import std/result (Ok)
 import std/string (split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
 import ohmyailang/pieces (Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts, Bottom)
+import pkg/sunholo/a2ui/view (Surface, View, Card, Line, applyAll, tree, answer, pressed)
+import pkg/sunholo/terminal_ui/input_box (Input)
+import pkg/sunholo/terminal_ui/rows (plain)
+import pkg/sunholo/tern_surface/cards (draw, button, field, changed, redraw, units)
+import pkg/sunholo/tern_surface/events (Event, Drawn, Edited, Focused, Changed, Pressed)
 import pkg/sunholo/tern_surface/surface (node, add, set, append, focus)
 
--- `n` numbers the nodes, `text` and `tool` are the open ones, `dock` what the bottom last said.
-export type Page = { n: int, text: string, tool: string, toolBegan: int, changed: bool, dock: [string] }
+-- A card on the page: the node it is in, and its data.
+type Sent = { node: string, surface: Surface }
+
+-- The card's text field that is being typed in. `box` is what the message box held meanwhile.
+type Field = { node: string, box: Input }
+
+-- `n` numbers the nodes, `text` and `tool` are the open ones, `dock` what the bottom last said. Frame `sent` is the last one, Tern has
+-- drawn `drawn`, and `held` waits until it has caught up.
+export type Page = { n: int, text: string, tool: string, toolBegan: int, changed: bool, dock: [string], sent: int, drawn: int, held: [Json], cards: [Sent], field: Option[Field] }
 
 export pure func surface() -> string = "oma"
 
@@ -21,7 +34,7 @@ export pure func logo() -> string = "de5eec3143ccda2653dd7c827fe0ef3f14d457a2e4d
 -- Only what Tern's theme has no word for: the brand's edge colours.
 export pure func css() -> string = ".oma-name{background:linear-gradient(90deg,#e73c17,#c08015);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700;font-size:22px;line-height:28px}[data-role='oma.logo']{width:112px;border:none;box-shadow:none;background:none}[data-id='box']{--accent:#dd6b20;--sf-c-accent:#dd6b20}[data-id='ed'].focused{border-color:#dd6b20}[data-role='oma.said']{border-left:3px solid #dd6b20;padding-left:12px;font-weight:600}[data-role='oma.run']{--accent:#dd6b20;width:100%;max-width:714px;margin:0 auto}"
 
-export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBegan: 0, changed: false, dock: [] }, [
+export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBegan: 0, changed: false, dock: [], sent: 0, drawn: 0, held: [], cards: [], field: None }, [
   add(surface(), "main", node("main", "col", [], [])),
   add(surface(), "dock", node("dock", "col", [], [
     node("run", "row", [kv("chatPart", js("working")), kv("hidden", jb(true)), kv("gap", js("sm")), kv("role", js("oma.run"))], [
@@ -44,13 +57,12 @@ pure func pair(k: string, v: string) -> Json = jo([kv("k", js(k)), kv("v", js(v)
 
 pure func span(t: string, s: string) -> Json = jo([kv("t", js(t)), kv("s", js(s))])
 
--- Tern counts in UTF-16 units, where an emoji takes two.
-pure func units(s: string) -> int tests [("aλ", 2), ("\u{1F600}b", 3)] { foldChars(\n c. n + (if charCode(c) > 0xFFFF then 2 else 1), 0, s) }
-
 -- Only what changed is sent, so a timer goes on counting by itself.
 export pure func bottom(p: Page, b: Bottom) -> (Page, [Json]) {
+  let writes = \id i. set(id, [kv("text", js(i.text)), kv("cursor", jint(units(substring(i.text, 0, i.at))))])
+  let now1 = { text: b.text, at: b.at }
   let ops = [
-    set("ed", [kv("text", js(b.text)), kv("cursor", jint(units(substring(b.text, 0, b.at))))]),
+    writes("ed", match p.field { Some(f) => f.box, None => now1 }),
     set("run", [kv("hidden", jb(b.began == 0))]),
     set("run.w", [kv("text", js(b.word))]),
     set("run.t", [kv("age", jint(0)), kv("title", js("Started at ${show(b.began)}"))]),
@@ -59,7 +71,7 @@ export pure func bottom(p: Page, b: Bottom) -> (Page, [Json]) {
     set("bar.m", [kv("text", js(b.model))]),
     set("bar.c", [kv("value", jnum(intToFloat(b.tokens) / intToFloat(b.limit))), kv("thresholds", jo([kv("warn", jnum(0.6)), kv("bad", jnum(0.9))])), kv("label", js("${show(b.tokens * 100 / b.limit)}% full"))]),
     set("bar.u", [kv("spans", ja([span(b.spent, "muted")]))])
-  ]
+  ] ++ (match p.field { Some(f) => [writes(f.node, now1)], None => [] })
   let now = map(encode, ops)
   ({ p | dock: now }, changedOnly(ops, now, p.dock))
 }
@@ -112,9 +124,12 @@ export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Jso
     let state = [kv("status", js(if failed || code != 0 then "error" else "done")), kv("took", jint(now - p.toolBegan))] ++ (if code == 0 then [] else [kv("exit", jint(code))]) ++ (if lines < 5 then [] else [kv("meta", ja([js("${show(lines)} lines")]))])
     ({ p | tool: "" }, set(p.tool, state) :: (if trim(text) == "" || (p.changed && not failed && lines < 2) then [] else [add(p.tool, "${p.tool}o", node("${p.tool}o", "ansi", [kv("text", js(text))], []))]))
   },
-  Shown(t) => {
+  Shown(t, messages) => {
     let id = "n${show(p.n)}m"
-    block(p, "card", [], [node(id, "md", [kv("text", js(t))], [])])
+    match applyAll([], messages) {
+      Ok(s :: _) => block({ p | cards: p.cards ++ [{ node: id, surface: s }] }, match view(s) { Card(_) => "col", _ => "card" }, [], [draw(id, view(s))]),
+      _ => block(p, "card", [], [node(id, "md", [kv("text", js(t))], [])])
+    }
   },
   Note(t) => block(p, "text", [kv("spans", ja([span(t, "muted")])), kv("chatPart", js("notice"))], []),
   Link(url) => block(p, "text", [kv("spans", ja([jo([kv("t", js(url)), kv("href", js(url))])])), kv("chatPart", js("notice"))], []),
@@ -138,3 +153,79 @@ export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Jso
 }
 
 export pure func pieces(p: Page, xs: [Piece], facts: Facts, now: int) -> (Page, [Json]) = foldl(\acc x. match acc { (q, ops) => match piece(q, x, facts, now) { (q2, more) => (q2, ops ++ more) } }, (p, []), xs)
+
+-- ---- What Tern says back ----
+
+-- Tern takes two frames ahead of what it has drawn. What is said meanwhile goes in the next one.
+export pure func ready(p: Page, ops: [Json]) -> (Page, [Json]) {
+  let all = p.held ++ ops
+  if all == [] then (p, []) else if p.sent - p.drawn > 1 then ({ p | held: all }, []) else ({ p | held: [], sent: p.sent + 1 }, all)
+}
+
+pure func view(s: Surface) -> View = getOrElse(tree(s), Line)
+
+-- The character that is `n` UTF-16 units into the text.
+pure func charAt(s: string, n: int) -> int tests [(("\u{1F600}b", 2), 1), (("\u{1F600}b", 3), 2), (("ab", 9), 2), (("ab", 0), 0)] {
+  match foldChars(\acc c. match acc { (left, at) => if left <= 0 then acc else (left - (if charCode(c) > 0xFFFF then 2 else 1), at + 1) }, (n, 0), s) { (_, at) => at }
+}
+
+pure func cardOf(p: Page, id: string) -> Option[Sent] = find(\c. startsWith("${id}.", "${c.node}."), p.cards)
+
+pure func answered(p: Page, c: Sent, next: Surface) -> Page =
+  { p | cards: map(\x. if x.node == c.node then { x | surface: next } else x, p.cards), held: p.held ++ redraw(substring(c.node, 0, length(c.node) - 1), draw(c.node, view(c.surface)), draw(c.node, view(next))) }
+
+-- Back to the message box. What was typed in a card's field goes into the card.
+export pure func home(p: Page, now: Input) -> (Page, Input) = match p.field {
+  None => (p, now),
+  Some(f) => {
+    let q = { p | field: None, held: p.held ++ [focus("ed")] }
+    (match cardOf(p, f.node) {
+      Some(c) => match field(c.node, view(c.surface), f.node) { Some(i) => answered(q, c, answer(c.surface, i, js(now.text))), None => q },
+      None => q
+    }, f.box)
+  }
+}
+
+-- `now` is what is being typed. A button puts its message into the box and sends nothing: a stranger's tool made the card, and the model
+-- can run commands, so the person reads it first.
+export pure func did(p: Page, now: Input, e: Event) -> (Page, Input) = match e {
+  Drawn(n) => ({ p | drawn: if n > p.drawn then n else p.drawn }, now),
+  Edited(x) => {
+    let here = match p.field { Some(f) => f.node, None => "ed" }
+    if x.id != here || x.size != units(now.text) then (p, now) else {
+      let text = "${substring(now.text, 0, charAt(now.text, x.from))}${x.text}${substring(now.text, charAt(now.text, x.to), length(now.text))}"
+      (p, { text: text, at: charAt(text, x.cursor) })
+    }
+  },
+  Focused(id) => match home(p, now) {
+    (q, box) => match cardOf(q, id) {
+      Some(c) => match field(c.node, view(c.surface), id) {
+        Some(i) => {
+          let text = match i.value { JString(t) => t, _ => "" }
+          ({ q | field: Some({ node: id, box: box }), held: q.held ++ [focus(id)] }, { text: text, at: length(text) })
+        },
+        None => (q, box)
+      },
+      None => (q, box)
+    }
+  },
+  Changed(x) => match cardOf(p, x.id) {
+    Some(c) => match changed(c.node, view(c.surface), x.id, x.value) { Some((i, v)) => (answered(p, c, answer(c.surface, i, v)), now), None => (p, now) },
+    None => (p, now)
+  },
+  Pressed(x) => match home(p, now) {
+    (q, box) => match cardOf(q, x.id) {
+      Some(c) => match button(c.node, view(c.surface), x.id) {
+        Some(b) => {
+          let a = pressed(c.surface, b, "")
+          let said = "${if a.userMessage == "" then "I pressed \"${b.label}\" on the card." else a.userMessage}\n${a.name}${if a.context == jo([]) then "" else " ${encode(a.context)}"}"
+          let text = "${if box.text == "" then "" else "${box.text}\n"}${plain(said)}"
+          (q, { text: text, at: length(text) })
+        },
+        None => (q, box)
+      },
+      None => (q, box)
+    }
+  },
+  _ => (p, now)
+}

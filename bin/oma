@@ -21,22 +21,11 @@ fi
 OMA_AILANG_VERSION=$("$OMA_AILANG" --version 2>/dev/null | head -1)
 OMA_AILANG_VERSION=${OMA_AILANG_VERSION%%-*} OMA_TERN=
 export OMA_AILANG_VERSION OMA_TERN
-# Ask Tern whether it will draw oma's screen itself. AILANG can't read the answer yet, so it is read here.
-# Every terminal answers the second question (ESC [ c), which ends the wait. TERN_TSP=0 turns this off.
+# Whether to ask the terminal if it is Tern, which then draws oma's screen itself. TERN_TSP=0 turns this off.
 # ssh doesn't pass the terminal's name on, so without one, ask there too.
-case $TERM_PROGRAM${SSH_CONNECTION:+/ssh} in tern | tern/ssh | /ssh) maybe=1 ;; *) maybe= ;; esac
-if [ -n "$maybe" ] && [ "${TERN_TSP:-1}" != 0 ] && [ -z "$TMUX$STY$ZELLIJ" ] && [ -t 0 ] && [ -t 1 ]; then
-  saved=$(stty -g)
-  stty raw -echo min 0 time 10
-  printf '\033_tsp;q;{"q":"hello","v":[1],"app":"oma"}\033\\\033[c'
-  answer=
-  while part=$(dd bs=4096 count=1 2>/dev/null) && [ -n "$part" ]; do
-    answer=$answer$part
-    case $answer in *'[?'*c) break ;; esac
-  done
-  stty "$saved"
-  case $answer in *'_tsp;r;'*) OMA_TERN=1 ;; esac
-fi
+case $TERM_PROGRAM${SSH_CONNECTION:+/ssh} in
+  tern | tern/ssh | /ssh) [ "${TERN_TSP:-1}" = 0 ] || [ -n "$TMUX$STY$ZELLIJ" ] || OMA_TERN=1 ;;
+esac
 [ -d "$HOME/.oma" ] || mkdir -m 700 "$HOME/.oma" 2>/dev/null || [ -d "$HOME/.oma" ] || { echo "oma: could not create $HOME/.oma" >&2; exit 1; }
 # A key that isn't set can come from a command in ~/.oma/models: `key ANTHROPIC_API_KEY op read ...`. It is
 # run only when the model in use needs that key, and only this run of oma gets the value.

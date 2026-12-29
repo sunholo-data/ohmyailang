@@ -400,7 +400,7 @@ The other two were measured on a Linux server with a screen, so this is a rough 
 |---|---|---|
 | One unsupported key breaks all later input | **Fixed**, seen with 1.7.0 | None since 28 December |
 | A function kept in a program's state can make the type checker give up ("information-flow analysis limit exceeded") | Seen 23 December | Keep plain data instead |
-| A program can't read a terminal's answer to a question, such as whether it is Tern | Reported: [#2983](https://github.com/sunholo-data/ailang/issues/2983) | The start script asks before `oma` starts, and Tern is told to send nothing back |
+| A program can't read a terminal's answer to a question, such as whether it is Tern | **Fixed** after 1.9.0: [#2983](https://github.com/sunholo-data/ailang/issues/2983), `Reply` | None: `oma` asks and listens itself |
 | Model calls can't be cancelled | Planned: M-AI-CALL-CONTEXT (#231, #578); `ssePost` reported | Worker process |
 | The terminal can't join `selectEvents` | Reported | Poll every 30–50 ms |
 | A `selectEvents` handler can't carry state between events | **Fixed** in 1.7.0: `selectEventsFold` | None since 28 December: files and shared memory were replaced in seven places |

@@ -84,7 +84,8 @@ doesn't remember the last one. One with more than 12 tools is shown to the model
 `--no-mcp` turns servers off.
 
 A tool can also send you a card, as [A2UI](https://a2ui.org) 1.0. Tern draws it as one, other terminals show its text, and a web app on `oma --agui`
-gets the data to draw it itself. The buttons on a card don't work yet: type your answer instead.
+gets the data to draw it itself. In Tern its menus, switches, fields and buttons work: a button writes its message into the box, and
+Enter sends it. In other terminals, type your answer.
 
 Some tools answer with a small web page, an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview). `oma` serves it on your machine and
 shows its address; in Tern, ⌘-click opens it, over `tern remote` too. The page is shut off from everything but its own server and the public addresses
@@ -199,7 +200,8 @@ A key AILANG doesn't know, such as Ctrl-A, is ignored.
 ### In Tern
 
 In [Tern](https://stencil.so/tern), `oma` hands the drawing over: Tern shows the conversation with its own components, such as
-tool cards that open and close, highlighted code, and tables. It is on by itself, over `ssh` too; `TERN_TSP=0` turns it off. Inside
+tool cards that open and close, highlighted code, and tables. You can click and
+select in the message box. It is on by itself, over `ssh` too; `TERN_TSP=0` turns it off. Inside
 tmux, screen or zellij you get the usual screen.
 
 ![An answer in Tern, with a flow chart, a formula, a tip and a table](docs/demo/tern-rich.png)
@@ -353,7 +355,7 @@ To give them more, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. This is no sand
 The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
 `anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_apps`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
 
-Needs AILANG 1.7 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
+Needs AILANG 1.10 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 
 ## Build your own harness
 

@@ -9,13 +9,13 @@ import std/clock (now)
 import std/env (getPid)
 import std/fs (readFileResult)
 import std/io (print, flush)
-import std/json (Json, decode, encode, getString, getInt, jo, kv, jint)
+import std/json (Json, decode, encode, getString, getInt, getArray, jo, kv, jint)
 import std/list (any, map, dropWhile, flatMap, filter, foldl, length as listLength, reverse, take, drop, nth, last)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsFold, StreamSource, StreamEvent, SourceText, ProcessExited)
 import std/string (split, join, length, substring, trim, startsWith)
-import std/terminal (TerminalError, withTerminal, readEvent, info, TerminalSession, TerminalEvent, InputFailure, Key, Resize, EndOfInput, Interrupted, Idle, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Tab, Home, End, Delete)
+import std/terminal (TerminalError, withTerminal, readEvent, info, TerminalSession, TerminalEvent, InputFailure, Key, Resize, EndOfInput, Interrupted, Idle, Reply, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Tab, Home, End, Delete)
 import pkg/sunholo/extensions/file (changes, commandList)
 import pkg/sunholo/extensions/load (Host, reload)
 import pkg/sunholo/compaction/log (message)
@@ -33,8 +33,9 @@ import pkg/sunholo/terminal_ui/markdown (Held, start as plainStart, line, end, u
 import pkg/sunholo/terminal_ui/rows (wrap, hardWrap, plain, paint, dim, firstRows, bare)
 import pkg/sunholo/terminal_ui/input_box (Input, insert, erase, delete, move, box)
 import ohmyailang/pieces (Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts)
-import ohmyailang/tern (Page, start, bottom, pieces, surface, css)
-import pkg/sunholo/tern_surface/surface (open, close, style, frame, picture)
+import ohmyailang/tern (Page, start, bottom, pieces, surface, css, ready, home, did)
+import pkg/sunholo/tern_surface/events (read, Hello, Attributes)
+import pkg/sunholo/tern_surface/surface (hello, listen as openSurface, close, style, frame, picture)
 import ohmyailang/view (changeRows, short)
 
 -- How to start a run. `flags` are the person's own flags, passed on to it.
@@ -146,7 +147,7 @@ pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [st
     Call(what, effects, change) => also(state, called(firstRow(what, 2000), effects, edge(u)) :: changeRows(change, edge(u))),
     -- "edited FILE" says nothing the change above it did not.
     Result(text, lines) => if before == "change" && lines < 2 && not startsWith(text, "error:") then state else also(state, map(\l. dim("  │ ${l}"), firstRows(trim(text), lines, 4, edge(u) - 4))),
-    Shown(t) => also(state, map(\l. "${gold("  ┃")} ${l}", cardRows(t, edge(u) - 4)) ++ [""]),
+    Shown(t, _) => also(state, map(\l. "${gold("  ┃")} ${l}", cardRows(t, edge(u) - 4)) ++ [""]),
     Note(t) => also(state, map(gold, wrapAll(t, edge(u)))),
     -- The terminal wraps it, so it stays one address.
     Link(url) => also(state, [plain(url)]),
@@ -165,9 +166,10 @@ func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
     let (p2, ops) = pieces(p, new, facts(u), now())
     let (began, doing) = match u.run { Some(r) => (r.began, match word(r.began) { (w, _) => w }), None => (0, "") }
     let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, helpers: helperLines(u), waiting: u.waiting })
-    print(frame(surface(), u.above + 1, ops ++ more))
+    let (p4, out) = ready(p3, ops ++ more)
+    print(frame(surface(), p4.sent, out))
     flush()
-    { u | page: Some(p3), above: u.above + 1 }
+    { u | page: Some(p4) }
   }
 }
 
@@ -178,7 +180,7 @@ pure func facts(u: Ui) -> Facts = { model: shown(u.model), place: u.launch.place
 pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = match state {
   (u, out) => match (getString(j, "helper"), getString(j, "doing")) {
     (None, _) if isSome(getString(j, "todo")) => (match parse(getOrElse(getString(j, "todo"), "")) { Ok(items) => { u | todo: items }, Err(_) => u }, out),
-    (None, _) if isSome(getString(j, "card")) => (u, out ++ [Shown(getOrElse(getString(j, "card"), ""))]),
+    (None, _) if isSome(getString(j, "card")) => (u, out ++ [Shown(getOrElse(getString(j, "card"), ""), getOrElse(getArray(j, "messages"), []))]),
     (None, _) if isSome(getString(j, "app")) => ({ u | coming: u.coming ++ [{ file: getOrElse(getString(j, "app"), ""), name: getOrElse(getString(j, "name"), ""), server: getOrElse(getString(j, "server"), "") }] }, out),
     (None, _) if isSome(getString(j, "open")) => (u, out ++ [Link(getOrElse(getString(j, "open"), ""))]),
     (Some(name), Some(doing)) => (helping(u, name, doing), out),
@@ -215,6 +217,16 @@ func listen(u: Ui, r: Run) -> (Ui, [Piece]) ! {Stream, Clock} {
   let seconds = (now() - r.began) / 1000
   let (state, _) = selectEventsFold([r.source], { idleTimeoutMs: 30, maxDurationMs: 50 }, (u, []), \so e. heard(so, seconds, e))
   state
+}
+
+-- What is typed goes into the message box again, and not into a card's field.
+pure func inBox(u: Ui) -> Ui = match u.page { Some(p) => (match home(p, u.input) { (q, i) => { u | page: Some(q), input: i } }), None => u }
+
+pure func inField(u: Ui) -> bool = match u.page { Some(p) => isSome(p.field), None => false }
+
+pure func replied(u: Ui, reply: string) -> Ui = match (u.page, read(reply)) {
+  (Some(p), Some(e)) => match did(p, u.input, e) { (q, i) => { u | page: Some(q), input: i } },
+  _ => u
 }
 
 -- ---- Apps ----
@@ -265,8 +277,9 @@ func withApps(u: Ui) -> (Ui, [Piece]) ! {Env, Process, Stream} = if listLength(u
   let tooMany = listLength(all) - most()
   let _ = if tooMany > 0 then closeAll(take(tooMany, all)) else []
   let (apps, typed, out) = hearApps(if tooMany > 0 then drop(tooMany, all) else all)
-  let words = if typed == "" then u.input.text else if u.input.text == "" then typed else "${u.input.text}\n${typed}"
-  ({ u | apps: apps, coming: [], input: if typed == "" then u.input else { text: words, at: length(words) } }, out)
+  let v = if typed == "" then u else inBox(u)
+  let words = if v.input.text == "" then typed else "${v.input.text}\n${typed}"
+  ({ v | apps: apps, coming: [], input: if typed == "" then v.input else { text: words, at: length(words) } }, out)
 }
 
 -- What the open apps say, for the model. It is a stranger's text, like all that a tool returns.
@@ -379,7 +392,7 @@ func submit(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} {
 func stopRun(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match u.run {
   None => u,
   Some(r) => {
-    let (u2, out) = listen(u, r)
+    let (u2, out) = listen(inBox(u), r)
     let _ = cancelProcessSource(r.source)
     let waiting = join("\n", u.waiting)
     draw({ u2 | run: None, helpers: [], waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
@@ -399,11 +412,13 @@ pure func recall(u: Ui, by: int) -> Ui {
 
 func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Env, Process, Stream, Clock} =
   if u.input.at > 0 && substring(u.input.text, u.input.at - 1, u.input.at) == "\\" then keys(s, { u | input: insert(erase(u.input), "\n") })
+  else if inField(u) then keys(s, inBox(u))
   else match readEvent(s, 5) {
     -- Text straight after Enter was pasted, not typed, so the message goes on.
     Ok(Key(Text(t))) => keys(s, { u | input: insert(insert(u.input, "\n"), t) }),
     Ok(Key(Enter)) => keys(s, { u | input: insert(u.input, "\n\n") }),
     Ok(Resize(size)) => Again(submit({ u | columns: size.columns, rows: size.rows })),
+    Ok(Reply(t)) => enter(s, replied(u, t)),
     Err(_) => Leave(submit(u)),
     _ => Again(submit(u))
   }
@@ -417,10 +432,11 @@ func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, 
   Key(Right) => keys(s, { u | input: move(u.input, 1) }),
   Key(Home) => keys(s, { u | input: { u.input | at: 0 } }),
   Key(End) => keys(s, { u | input: { u.input | at: length(u.input.text) } }),
-  Key(Tab) => keys(s, if u.input.text == "" then nextModel(u) else u),
-  Key(Up) => keys(s, recall(u, 1)),
-  Key(Down) => keys(s, recall(u, 0 - 1)),
-  Key(Escape) => if busy(u) then Again(stopRun(u)) else keys(s, { u | input: { text: "", at: 0 } }),
+  Reply(t) => keys(s, replied(u, t)),
+  Key(Tab) => keys(s, if inField(u) then inBox(u) else if u.input.text == "" then nextModel(u) else u),
+  Key(Up) => keys(s, if inField(u) then u else recall(u, 1)),
+  Key(Down) => keys(s, if inField(u) then u else recall(u, 0 - 1)),
+  Key(Escape) => if inField(u) then keys(s, inBox(u)) else if busy(u) then Again(stopRun(u)) else keys(s, { u | input: { text: "", at: 0 } }),
   Interrupted => if busy(u) then Again(stopRun(u)) else if u.input.text != "" then keys(s, { u | input: { text: "", at: 0 } }) else Again({ u | quit: true }),
   EndOfInput => if u.input.text == "" then Again({ u | quit: true }) else keys(s, u),
   Resize(size) => keys(s, { u | columns: size.columns, rows: size.rows }),
@@ -473,9 +489,41 @@ func next(s: TerminalSession, before: Ui, step: Step, out: [Piece]) -> Ui ! {IO,
   Again(u) => loop(s, draw(u, out))
 }
 
+-- Whether Tern will draw the screen, and what was typed while it made up its mind.
+func isTern(s: TerminalSession, until: int, typed: Input) -> (bool, Input) ! {IO, Clock} = {
+  let left = until - now()
+  if left <= 0 then (false, typed) else match readEvent(s, left) {
+    Ok(Reply(t)) => (match read(t) { Some(Hello(_)) => (true, typed), Some(Attributes) => (false, typed), _ => isTern(s, until, typed) }),
+    Ok(Key(Text(t))) => isTern(s, until, insert(typed, t)),
+    Ok(EndOfInput) => (false, typed),
+    Err(why) => if unknownKey(why) then isTern(s, until, typed) else (false, typed),
+    _ => isTern(s, until, typed)
+  }
+}
+
+func begin(s: TerminalSession, u: Ui, opening: [Piece]) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = if listLength(opening) == 0 then loop(s, u) else {
+  if u.launch.logo != "" then print(hello("oma", ["edit"])) else ()
+  flush()
+  let (tern, typed) = if u.launch.logo == "" then (false, u.input) else isTern(s, now() + 1000, u.input)
+  loop(s, draw(if tern then onTern({ u | input: typed }) else { u | input: typed }, opening))
+}
+
+-- Closes Tern's surface while its last answers can still be read, so that they don't end up in the shell.
+func leave(s: TerminalSession, u: Ui) -> Ui ! {IO} = match u.page {
+  Some(_) if u.quit => {
+    print(close(surface()))
+    flush()
+    quiet(s, 50)
+    { u | page: None, above: 0 }
+  },
+  _ => u
+}
+
+func quiet(s: TerminalSession, most: int) -> () ! {IO} = if most == 0 then () else match readEvent(s, 100) { Ok(Reply(_)) => quiet(s, most - 1), _ => () }
+
 -- If reading fails some other way, another terminal session may still work.
-func sessions(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. loop(s, u)) {
-  Ok(u2) => if u2.quit then u2 else sessions(u2),
+func sessions(u: Ui, opening: [Piece]) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = match withTerminal({ alternate_screen: false, hide_cursor: false }, \s. leave(s, begin(s, u, opening))) {
+  Ok(u2) => if u2.quit then u2 else sessions(u2, []),
   Err(e) => {
     print("\r\noma: ${show(e)}\r\n")
     { u | quit: true }
@@ -496,7 +544,7 @@ export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
   let loaded = changes([], reload(launch.host, []))
   let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session) ++ (match unanswered(launch.session) { [] => [], qs => [Words("${questionsShown(qs)}\n"), Ended(false, "", 0)] })
-  let end = sessions(draw(if launch.logo == "" then u else onTern(u), opening))
+  let end = sessions(u, opening)
   let _ = closeAll(end.apps)
   let _ = match end.run { Some(r) => cancelProcessSource(r.source), None => Ok(()) }
   print(match end.page { Some(_) => close(surface()), None => "${if end.above > 0 then "\u{1B}[${show(end.above)}A" else ""}\r\u{1B}[J" })
@@ -508,6 +556,6 @@ export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
 
 func onTern(u: Ui) -> Ui ! {IO, FS} {
   let (page, ops) = start()
-  print("${match readFileResult(u.launch.logo) { Ok(b) => picture(trim(b)), Err(_) => "" }}${open(surface(), "oma")}${style(surface(), css())}${frame(surface(), 1, ops)}")
-  { u | page: Some(page), above: 1 }
+  print("${match readFileResult(u.launch.logo) { Ok(b) => picture(trim(b)), Err(_) => "" }}${openSurface(surface(), "oma")}${style(surface(), css())}${frame(surface(), 1, ops)}")
+  { u | page: Some({ page | sent: 1 }) }
 }

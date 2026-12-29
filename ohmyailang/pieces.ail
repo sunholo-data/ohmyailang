@@ -1,5 +1,7 @@
 module ohmyailang/pieces
 
+import std/json (Json)
+
 -- What the screen can show, whoever draws it: plain.ail for any terminal, tern.ail for Tern.
 
 export type Piece =
@@ -7,7 +9,7 @@ export type Piece =
   | Said(string)                     -- a message from the person
   | Call(string, string, string)     -- a tool call: what, its effects, what it changes
   | Result(string, int)              -- the start of its result, and how many lines there are in all
-  | Shown(string)                    -- a card that a tool sent, as Markdown
+  | Shown(string, [Json])            -- a card that a tool sent, as Markdown and as the A2UI messages that make it
   | Note(string)                     -- from the harness
   | Link(string)                     -- an address to open, in one piece
   | Hint([string])                   -- help and answers to commands

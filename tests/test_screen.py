@@ -319,7 +319,9 @@ def test_no_terminal_or_plain_stays_line_by_line(oma):
 
 
 class Tern(Screen):
-    """A stand-in for Tern: it answers the first question, and collects what it is sent."""
+    """A stand-in for Tern: it answers the first question, says what it has drawn, and collects what it is sent."""
+    drawn, slow = 0, False
+
     def pump(self, seconds=0.02):
         going = super().pump(seconds)
         if not getattr(self, "answered", False) and b"\x1b[c" in self.raw:
@@ -327,7 +329,18 @@ class Tern(Screen):
             os.write(self.fd, b"\x1b_ts")
             time.sleep(0.05)  # an answer may come in parts
             os.write(self.fd, b'p;r;{"r":"hello","v":1,"term":"tern"}\x1b\\\x1b[?62;52;c')
+        frames = [json.loads(b)["s"] for v, b in self.messages() if v == "f"] if b"_tsp;f;" in self.raw[self.seen:] else []
+        if frames and frames[-1] > self.drawn and not self.slow:
+            assert frames[-1] - self.drawn <= 2, "more frames than Tern takes at once"
+            self.seen, self.drawn = len(self.raw), frames[-1]
+            self.say(ev="ack", s=self.drawn)
         return going
+
+    seen = 0
+
+    def say(self, **event):
+        os.write(self.fd, b"\x1b_tsp;e;" + json.dumps({"sf": "oma", **event}).encode() + b"\x1b\\")
+        return self
 
     def messages(self):
         """(verb, body) of each whole message, with its parts joined."""
@@ -422,6 +435,44 @@ def test_tern_shows_waiting_messages_and_a_stop(oma, tern):
     s.type(ESC).wait("Stopped.").rest()
     assert "This run failed." not in str(s.tree())
     assert kinds(s, "tool")[0]["status"] == "cancelled" and s.tree()["run"][1]["hidden"] and s.tree()["ed"][1]["text"] == "later"
+
+
+def box(s):
+    p = s.tree()["ed"][1]
+    return p["text"], p["cursor"]
+
+
+def test_tern_edits_the_message_box(oma, tern):
+    s = tern([{"say": "hi"}]).type("a \U0001f600 cat").rest()
+    s.say(ev="edit", id="ed", **{"from": 5, "to": 8}, text="dog", cursor=8, len=8).rest()  # a selection typed over; the emoji counts twice
+    assert box(s) == ("a \U0001f600 dog", 8)
+    s.say(ev="edit", id="ed", **{"from": 2, "to": 2}, text="", cursor=2, len=8).rest()  # a click
+    s.type("big ").rest()
+    assert box(s) == ("a big \U0001f600 dog", 6)
+    s.say(ev="edit", id="ed", **{"from": 0, "to": 9}, text="late", cursor=4, len=9).rest()  # made for a text that has changed since
+    s.say(ev="nothing we know").say(ev="action", id="gone", act="click").rest()
+    assert box(s) == ("a big \U0001f600 dog", 6)
+    s.enter().wait(lambda: any(p["text"].strip() == "hi" for p in kinds(s, "md")))
+    assert users(s.stub) == ["a big \U0001f600 dog"]
+
+
+def test_a_slow_tern_gets_fewer_and_larger_frames(oma, tern):
+    s = tern([{"say": "hi"}]).rest()
+    s.slow = True
+    s.type("slowly").rest()
+    before = [v for v, _ in s.messages()].count("f")
+    assert before - s.drawn == 2 and box(s)[0] != "slowly"
+    s.slow = False
+    s.wait(lambda: box(s)[0] == "slowly")
+
+
+def test_nothing_from_tern_is_left_for_the_shell(oma, tern):
+    s = tern([]).rest()
+    s.type(CTRL_D).wait(lambda: s.messages()[-1][0] == "x").say(ev="ack", s=99)
+    left = []
+    while s.pump():
+        left = select.select([s.fd], [], [], 0)[0]
+    assert s.kill() == 0 and b"tsp;e" not in s.raw
 
 
 def test_a_long_conversation_reaches_tern_in_parts(oma, tern):

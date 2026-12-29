@@ -1,7 +1,7 @@
 {
-  "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T15:40:12.169695Z",
-  "generator": "ailang lock v1.7.0",
+  "ailang_version": "dev",
+  "generated_at": "2026-12-29T15:45:55.81853Z",
+  "generator": "ailang lock dev",
   "packages": [
     {
       "ailang": ">=1.7.0",
@@ -622,18 +622,21 @@
       "version": "0.5.1"
     },
     {
-      "ailang": ">=1.3.0",
-      "content_hash": "sha256:db9ce40e31ec9c37605ee576c40daf4fdfe8ffde10f8953e5c067d67d7e3f41d",
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:bca7264f8884645c12a546857141ee54d926605d31c9fae6a4201facb26ae05a",
       "effects": [
         "IO"
       ],
       "exports": [
+        "sunholo/tern_surface/cards",
+        "sunholo/tern_surface/events",
         "sunholo/tern_surface/surface"
       ],
-      "interface_hash": "sha256:a0081a4c9612dff4e2d97687556fd933e04803f865ccb855fb278f11233d29ef",
+      "interface_hash": "sha256:0760362bd40bc94982e8d197a666d921f48f6be1d4dcb3a313b56e14b35fe5ba",
       "name": "sunholo/tern_surface",
-      "source": "registry",
-      "version": "0.1.0"
+      "path": "../a4/packages/tern-surface",
+      "source": "path",
+      "version": "0.2.0"
     },
     {
       "ailang": ">=1.3.0",
