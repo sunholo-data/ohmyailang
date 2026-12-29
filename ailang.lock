@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T09:05:29.031085Z",
+  "generated_at": "2026-12-29T09:12:27.611404Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -14,6 +14,22 @@
       "name": "sunholo/a2ui",
       "source": "registry",
       "version": "0.2.0"
+    },
+    {
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:593ac97f35b08e3c5f678e9b0acdd0fa76c3919f4cbced5dfd354dee59331bb3",
+      "effects": [
+        "IO"
+      ],
+      "exports": [
+        "sunholo/agui/events",
+        "sunholo/agui/input"
+      ],
+      "interface_hash": "sha256:8d2d45d5c07640b9cdf13b64afeb2d2010e5b171eccf88e0b5ddcf472ce41456",
+      "name": "sunholo/agui",
+      "path": "../pub/packages/agui",
+      "source": "path",
+      "version": "0.3.0"
     },
     {
       "ailang": ">=1.3.0",

@@ -249,6 +249,15 @@ room and tries again; if there is no room left to ask for a summary, it goes on 
 
 Your own messages are never shortened, so a conversation made mostly of those can still run out of room.
 
+## In a web app
+
+`oma --agui` does one run for an app that speaks [AG-UI](https://docs.ag-ui.com) 1.0. It reads the app's request from standard input and
+prints the event stream, which is the body of the answer. Text, tool calls, helpers, the to-do list and token use all arrive as events. A question
+from `oma` ends the run with an interrupt, and the app's next request has the answer.
+
+Each thread of the app is a session in the current folder, so `oma --resume` takes it up in the terminal. `oma` does not serve HTTP itself: put a
+small server in front that starts it for each request. Whoever can reach that server can run commands as you, so keep it private.
+
 ## What limits it
 
 AILANG checks what each part may do, and refuses the rest:

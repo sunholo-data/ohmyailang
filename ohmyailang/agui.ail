@@ -1,0 +1,148 @@
+module ohmyailang/agui
+
+-- `oma --agui`: one run for a web app that speaks AG-UI (docs.ag-ui.com). It reads the app's request from standard input
+-- and prints the event stream, ready to be the body of the answer. The run is another `oma --json`, as on the screen.
+import std/crypto (sha256Hex)
+import std/fs (mkdirAllResult)
+import std/io (eprintln, flush, print, readLineOpt)
+import std/json (Json, JString, decode, encode, getInt, getString, jo, js, kv)
+import std/list (filter, foldl, forEachE, map, reverse)
+import std/option (Option, Some, None, getOrElse, isSome)
+import std/result (Result, Ok, Err, isOk)
+import std/stream (asyncExecProcessLines, selectEventsFold, StreamEvent, SourceText, ProcessExited)
+import std/string (join, substring, trim)
+import pkg/sunholo/agui/events (Event, Usage, RunStarted, RunError, RunEnded, Success, Interrupted, TextStart, TextContent, TextEnd, ToolStart, ToolArgs, ToolEnd, ToolResult, SubagentStarted, SubagentFinished, SubagentError, ActivitySnapshot, Custom, sseFrame, validateRun)
+import pkg/sunholo/agui/input (RunAgentInput, decodeRunAgentInput)
+
+type Helper = { name: string, id: string }
+
+-- `text` is the message being written, or "". `n` numbers messages and helpers. `helpers` are those at work, with their ids.
+-- `note` is the last thing oma said, which is the reason if the run fails. `asked` is a question for the person.
+type Now = { thread: string, run: string, text: string, n: int, helpers: [Helper], note: string, asked: string, used: Usage, over: bool }
+
+pure func begin(thread: string, run: string, model: string) -> Now =
+  { thread: thread, run: run, text: "", n: 0, helpers: [], note: "", asked: "", used: { provider: "", model: model, input: 0, output: 0, cached: 0, reasoning: 0 }, over: false }
+
+pure func closed(w: Now) -> (Now, [Event]) = if w.text == "" then (w, []) else ({ w | text: "" }, [TextEnd(w.text)])
+
+-- What oma's own event `j` is in AG-UI.
+pure func heard(w: Now, j: Json) -> (Now, [Event]) = match getString(j, "text") {
+  Some(t) => if t == "" || (w.text == "" && trim(t) == "") then (w, []) else if w.text != "" then (w, [TextContent(w.text, t)]) else {
+    let id = "${w.run}-${show(w.n + 1)}"
+    ({ w | text: id, n: w.n + 1 }, [TextStart(id), TextContent(id, t)])
+  },
+  None => match closed(w) { (w2, ends) => match other(w2, j) { (w3, es) => (w3, ends ++ es) } }
+}
+
+pure func other(w: Now, j: Json) -> (Now, [Event]) {
+  let text = \key. getOrElse(getString(j, key), "")
+  let count = \key. getOrElse(getInt(j, key), 0)
+  if text("call") != "" then (w, [ToolStart(text("call"), text("name")), ToolArgs(text("call"), if trim(text("arguments")) == "" then "{}" else text("arguments")), ToolEnd(text("call"))])
+  else if text("returned") != "" then (w, [ToolResult("${text("returned")}-result", text("returned"), text("content"))])
+  else if text("helper") != "" then helper(w, text("helper"), getString(j, "doing"), count("in"), count("out"))
+  else if isSome(getString(j, "todo")) then (w, match decode(text("todo")) { Ok(list) => [ActivitySnapshot("${w.thread}-todo", "todo", list)], Err(_) => [] })
+  else if text("asked") != "" then ({ w | asked: text("asked") }, [])
+  else if text("open") != "" then (w, [Custom("open", js(text("open")))])
+  else if text("note") != "" then ({ w | note: text("note") }, [Custom("note", js(text("note")))])
+  else if isSome(getInt(j, "in")) then (used(w, count("in"), count("cached"), count("out") + count("thinking"), count("thinking")), [])
+  else match getInt(j, "done") { Some(code) => end(w, code), None => (w, []) }
+}
+
+pure func used(w: Now, input: int, cached: int, output: int, thinking: int) -> Now {
+  let u = w.used
+  { w | used: { u | input: u.input + input, cached: u.cached + cached, output: u.output + output, reasoning: u.reasoning + thinking } }
+}
+
+-- A helper's first word starts it, and its last ends it.
+pure func helper(w: Now, name: string, doing: Option[string], input: int, output: int) -> (Now, [Event]) = match doing {
+  None => (used(w, input, 0, output, 0), []),
+  Some(what) => match filter(\h. h.name == name, w.helpers) {
+    [] => {
+      let id = "${w.run}-${name}-${show(w.n + 1)}"
+      ({ w | n: w.n + 1, helpers: { name: name, id: id } :: w.helpers }, [SubagentStarted(id, name), at(id, name, what)])
+    },
+    h :: _ => {
+      let id = h.id
+      let rest = { w | helpers: filter(\h. h.name != name, w.helpers) }
+      if what == "done" then (rest, [SubagentFinished(id)]) else if what == "failed" then (rest, [SubagentError(id, "${name} failed")]) else (w, [at(id, name, what)])
+    }
+  }
+}
+
+pure func at(id: string, name: string, what: string) -> Event = ActivitySnapshot("${id}-doing", "helper", jo([kv("name", js(name)), kv("doing", js(what))]))
+
+-- The person's next message answers a question, so the run ends there and the app asks.
+pure func end(w: Now, code: int) -> (Now, [Event]) = if w.over then (w, []) else {
+  let left = map(\h. SubagentFinished(h.id), w.helpers)
+  let outcome = if w.asked == "" then Success else Interrupted([{ id: "${w.run}-ask", reason: "input_required", message: w.asked, toolCallId: "", schema: Some(jo([kv("type", js("string"))])) }])
+  ({ w | over: true, helpers: [] }, left ++ [if code == 0 then RunEnded(w.thread, w.run, outcome, [w.used]) else RunError(if w.note == "" then "oma ended with code ${show(code)}" else w.note)])
+}
+
+-- For the tests: the whole stream of a run that says these lines.
+pure func told(lines: [string]) -> [Event] =
+  match foldl(\so line. match (so, decode(line)) { ((w, before), Ok(j)) => (match heard(w, j) { (w2, es) => (w2, before ++ es) }), _ => so }, (begin("t", "r", "m"), [RunStarted("t", "r")]), lines) { (_, es) => es }
+
+test "a run is a legal AG-UI run" {
+  let legal = \lines. isOk(validateRun(told(lines)))
+  legal(["{\"text\":\"Hel\"}", "{\"text\":\"lo\"}", "{\"text\":\"\\n\"}", "{\"in\":5,\"cached\":1,\"thinking\":2,\"out\":3}", "{\"call\":\"c\",\"name\":\"bash\",\"arguments\":\"\"}", "{\"tool\":\"bash\"}", "{\"result\":\"x\"}", "{\"returned\":\"c\",\"content\":\"x\"}", "{\"done\":0}"])
+    && legal(["{\"helper\":\"a\",\"doing\":\"waiting\"}", "{\"helper\":\"b\",\"doing\":\"waiting\"}", "{\"helper\":\"a\",\"doing\":\"done\"}", "{\"helper\":\"a\",\"doing\":\"again\"}", "{\"done\":0}"])
+    && legal(["{\"text\":\"half\"}", "{\"asked\":\"Which?\"}", "{\"done\":0}"])
+    && legal(["{\"text\":\"half\"}", "{\"note\":\"no\"}", "{\"done\":1}", "{\"done\":1}"])
+}
+
+-- What the person says: the answer to a question oma asked, or else the newest message. The session has the older ones.
+pure func said(r: RunAgentInput) -> Result[string, string] = match (r.resume, reverse(r.messages)) {
+  (a :: _, _) => Ok(if a.cancelled then "I don't want to answer that." else match a.payload { JString(s) => s, p => match getString(p, "answer") { Some(s) => s, None => encode(p) } }),
+  ([], m :: _) => if m.role == "user" && trim(m.content) != "" then Ok(m.content) else Err("the last message must be from the user, and have text"),
+  _ => Err("there is no message")
+}
+
+func request(before: string) -> string ! {IO} = match readLineOpt() { None => before, Some(l) => request("${before}\n${l}") }
+
+func tell(es: [Event]) -> () ! {IO} {
+  forEachE(\e. print(sseFrame(e)), es)
+  flush()
+}
+
+func hear(w: Now, e: StreamEvent) -> (Now, bool) ! {IO} = match e {
+  SourceText(_, line) => match decode(line) {
+    Ok(j) => {
+      let (w2, es) = heard(w, j)
+      tell(es)
+      (w2, true)
+    },
+    Err(_) => (w, true)
+  },
+  ProcessExited(_, code) => {
+    -- A run says itself how it ended, unless something stopped it.
+    let (w2, es) = if w.over then (w, []) else match closed(w) { (c, ends) => match end(c, if code == 0 then 1 else code) { (d, more) => (d, ends ++ more) } }
+    tell(es)
+    (w2, false)
+  },
+  _ => (w, true)
+}
+
+-- `dir` holds this folder's sessions. Each thread of the app is one of them, so --resume can take it up in the terminal.
+export func serve(oma: string, dir: string, model: string, flags: [string]) -> int ! {IO, FS, Process, Stream} = match decodeRunAgentInput(request("")) {
+  Err(e) => refuse(e),
+  Ok(r) => match said(r) {
+    Err(e) => refuse(e),
+    Ok(message) => {
+      let _ = mkdirAllResult(dir)
+      let session = "${dir}/thread-${substring(sha256Hex(r.threadId), 0, 32)}.jsonl"
+      tell([RunStarted(r.threadId, r.runId)])
+      let run = asyncExecProcessLines(oma, ["--json", "--session", session] ++ flags ++ ["--", message], "run", 1)
+      let (w, _) = selectEventsFold([run], { idleTimeoutMs: 3600000, maxDurationMs: 7200000 }, begin(r.threadId, r.runId, model), hear)
+      if w.over then 0 else {
+        tell([RunError("the run took too long")])
+        1
+      }
+    }
+  }
+}
+
+-- Nothing goes to standard output, so whoever serves this can answer with an error instead of a stream.
+func refuse(why: string) -> int ! {IO} {
+  eprintln("oma: this is not an AG-UI request: ${why}")
+  2
+}

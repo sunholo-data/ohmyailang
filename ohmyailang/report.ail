@@ -35,6 +35,13 @@ export func started(json: bool, what: string, effects: string, change: string) -
 
 export func finished(json: bool, result: string) -> () ! {IO} = if json then event(jo([kv("result", js(clip(result, 2000))), kv("lines", jint(listLength(split(result, "\n"))))])) else ()
 
+-- For `oma --agui`: a tool call and what came of it, whole, and a question that ends the turn. The screen shows these in other ways.
+export func calling(json: bool, id: string, name: string, arguments: string) -> () ! {IO} = if json then event(jo([kv("call", js(id)), kv("name", js(name)), kv("arguments", js(arguments))])) else ()
+
+export func returned(json: bool, id: string, content: string) -> () ! {IO} = if json then event(jo([kv("returned", js(id)), kv("content", js(content))])) else ()
+
+export func asked(json: bool, text: string) -> () ! {IO} = if json then event(jo([kv("asked", js(text))])) else ()
+
 -- What a helper is doing, and what it has used.
 export func helperDid(json: bool, name: string, what: string) -> () ! {IO} = if json then event(jo([kv("helper", js(name)), kv("doing", js(clip(what, 200)))])) else eprintln("  ${printable(name)} > ${printable(what)}")
 

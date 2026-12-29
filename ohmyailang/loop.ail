@@ -20,7 +20,7 @@ import pkg/sunholo/background_jobs/job as Background (news, tool)
 import pkg/sunholo/background_jobs/run as Jobs (ended)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
-import ohmyailang/report (endOfText, listed, note, notes, piece, started, finished, used)
+import ohmyailang/report (asked, calling, returned, endOfText, listed, note, notes, piece, started, finished, used)
 import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider, unanswered)
 import pkg/sunholo/coding_tools/text (clip)
 import ohmyailang/tools (effectsOf, fileOf, run)
@@ -121,11 +121,13 @@ pure func saysItAll(exts: [Extension], name: string) -> bool = (name == "todo" |
 func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extension], string] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match calls {
   [] => Ok(exts),
   c :: rest => {
+    calling(s.json, c.id, c.name, c.arguments)
     let no = refusal(host(s), exts, c.name, c.arguments)
     let out = if no != "" then "error: ${no}" else rewrite(host(s), exts, c.name, c.arguments, perform(s, exts, c))
     if no != "" then note(s.json, no) else if saysItAll(exts, c.name) && not startsWith(out, "error:") then () else finished(s.json, out)
     let exts2 = reload(host(s), exts)
     let news = changes(exts, exts2)
+    returned(s.json, c.id, out)
     notes(s.json, news)
     match append(s.session, toolResult(c.id, join("\n", out :: news))) {
       Err(e) => Err(e),
@@ -213,6 +215,7 @@ func turn(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) 
             qs => {
               piece(s.json, "\n${Ask.shown(qs)}")
               endOfText(s.json)
+              asked(s.json, Ask.shown(qs))
               (0, t2, exts2)
             }
           }

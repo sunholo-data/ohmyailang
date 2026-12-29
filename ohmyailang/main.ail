@@ -12,6 +12,7 @@ import std/terminal (info)
 import std/result (Result, Ok, Err)
 import std/string (startsWith, split, join, stringToInt, trim, endsWith, contains)
 import std/json (encode, jo, kv, js)
+import ohmyailang/agui (serve)
 import ohmyailang/brand (short)
 import ohmyailang/report (address, done, note, notes)
 import ohmyailang/ui (run as openScreen)
@@ -43,11 +44,11 @@ import ohmyailang/session (append, create, createAt, folder, latest, load, noteM
 import ohmyailang/models (available, lacking, refusal, usual)
 import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
-export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, web: bool, search: string, background: bool, watcher: int, mcp: bool, mcpFiles: [string], extensions: bool, files: [string], json: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, web: bool, search: string, background: bool, watcher: int, mcp: bool, mcpFiles: [string], extensions: bool, files: [string], json: bool, agui: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, web: true, search: "", background: true, watcher: 0, mcp: true, mcpFiles: [], extensions: true, files: [], json: false, plain: false, session: "", context: 100000, prompt: "" }
+pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, web: true, search: "", background: true, watcher: 0, mcp: true, mcpFiles: [], extensions: true, files: [], json: false, agui: false, plain: false, session: "", context: 100000, prompt: "" }
 
-pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--no-skills] [--no-questions] [--mcp FILE.json] [--no-mcp] [--search SERVICE] [--no-web] [--no-background] [--plain] [--json] [--resume] [PROMPT]\n       oma new-harness [NAME]    make a harness of your own"
+pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--no-helpers] [--no-skills] [--no-questions] [--mcp FILE.json] [--no-mcp] [--search SERVICE] [--no-web] [--no-background] [--plain] [--json] [--agui] [--resume] [PROMPT]\n       oma new-harness [NAME]    make a harness of your own"
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(o),
@@ -82,6 +83,7 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   "--no-skills" :: rest => parseArgs(rest, { o | skills: false }),
   "--no-helpers" :: rest => parseArgs(rest, { o | helpers: false }),
   "--json" :: rest => parseArgs(rest, { o | json: true }),
+  "--agui" :: rest => parseArgs(rest, { o | agui: true }),
   "--plain" :: rest => parseArgs(rest, { o | plain: true }),
   -- For a helper: the folder where the run that started it keeps files for /undo.
   "--undo" :: dir :: rest => parseArgs(rest, { o | undo: dir }),
@@ -391,6 +393,10 @@ export func needs() -> () ! {IO, FS, Env} = match parseArgs(getArgs(), defaults(
   Ok(o) => match choose(o, getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) { Ok(c) => print(lacking(c.model)), Err(_) => () }
 }
 
+-- One run for a web app. The run itself chooses the model, since a thread may have one already.
+func forWeb(o: Options) -> int ! {IO, FS, Env, Process, Stream} =
+  serve("${getEnvOr("OMA_HOME", "")}/bin/oma", folder(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")), o.model, (if o.model == "" then [] else ["-m", o.model]) ++ (if o.effort == "" then [] else ["--effort", o.effort]) ++ passedOn(o))
+
 func listModels(home: string, cwd: string) -> int ! {IO, FS, Env} {
   let now = match choose(defaults(), home, cwd) { Ok(c) => c.model, Err(_) => "" }
   println(join("\n", rows(available(home), now)))
@@ -402,5 +408,5 @@ export func main() -> () ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net,
     eprintln("oma: ${e}")
     exit(1)
   },
-  Ok(o) => exit(if o.list then listModels(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) else start(o))
+  Ok(o) => exit(if o.list then listModels(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) else if o.agui then forWeb(o) else start(o))
 }
