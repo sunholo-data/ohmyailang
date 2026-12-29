@@ -31,7 +31,7 @@ def test_a_summary_stands_in_for_the_older_part(oma):
     assert [ASK in json.dumps(r) for r in oma.stub.seen] == [False] * 3 + [True] * 3
     assert "text1" in json.dumps(oma.stub.seen[3])
     after = texts(oma, 4)
-    assert after[1] == "please change x" and CUT in after[2] and SUMMARY in after and GO_ON in after[-1]
+    assert after[1] == "please change x" and CUT in after[2] and SUMMARY in after and GO_ON in after[-2] and "Counted by the harness" in after[-1]
     assert "text1 text1" not in json.dumps(oma.stub.seen[4]) and "summary further down" in after[2]
     assert after.index(SUMMARY) > 2 and "recall" in tools(oma, 4)
     assert oma.out.strip().endswith("done") and "a summary now stands in" in oma.err
@@ -167,4 +167,12 @@ def test_results_left_out_after_a_cut_are_the_right_ones(oma):
     assert oma(script, *LIMIT, "go") == 0, oma.err
     assert SUMMARY in texts(oma) and "NOTES" in texts(oma)
     assert left_out(oma.results())[-2:] == [True, True] and "text1 text1" not in json.dumps(oma.stub.seen[-1])
+    paired(oma)
+
+
+def test_how_to_make_tools_is_told_again_after_a_summary(oma):
+    script = [write(1), write(2), write(3, **{"in": 4100}), {"say": SUMMARY, "in": 6000}, read("w1"), {"say": "done"}]
+    assert oma(script, *LIMIT, "--own-tools", "please change x") == 0, oma.err
+    guides = [json.dumps(r["messages"]).count("# Your own tools") for r in oma.stub.seen]
+    assert CUT in json.dumps(oma.stub.seen[4]) and guides == [1] * 6, guides
     paired(oma)

@@ -201,7 +201,8 @@ A key AILANG doesn't know, such as Ctrl-A, is ignored.
 
 In [Tern](https://stencil.so/tern), `oma` hands the drawing over: Tern shows the conversation with its own components, such as
 tool cards that open and close, highlighted code, and tables. You can click and
-select in the message box. It is on by itself, over `ssh` too; `TERN_TSP=0` turns it off. Inside
+select in the message box. A question from `oma --ask` comes with buttons, and Tern shows whether `oma` is working, waiting for you or
+finished. It is on by itself, over `ssh` too; `TERN_TSP=0` turns it off. Inside
 tmux, screen or zellij you get the usual screen.
 
 ![An answer in Tern, with a flow chart, a formula, a tip and a table](docs/demo/tern-rich.png)
@@ -279,8 +280,13 @@ Add the file to use that way, remove it to go back to the built-in one.
 
 ## Long conversations
 
-At 100,000 tokens (`--context` changes it), `oma` asks the model to write down what it still needs. Then it leaves the
-oldest file reads and command output out of what it sends, down to half.
+When a conversation gets long, `oma` asks the model to write down what it still needs. Then it leaves the oldest file reads and
+command output out of what it sends, down to half. If the model writes no notes, it is asked once more and then for a summary, so
+that nothing goes unrecorded.
+
+How long is too long depends on the model. For a large model in Ollama's cloud it is 400,000 tokens, or three quarters of what the
+model takes if that is less. A local Ollama model counts with its own `num_ctx`. For all others it is 100,000 tokens, because every
+step sends the whole conversation again and some providers charge more for long ones. `--context` sets it yourself.
 
 If that would still leave the conversation over three quarters full, `oma` asks the model for a summary instead: the
 goal, what is done, what failed, decisions, and next steps. The summary then stands in for the model's older replies and
@@ -290,9 +296,27 @@ Your messages and results the model hasn't seen yet always stay, whichever exten
 keeps everything, and the model can `recall` an old result. If the provider says a conversation is too long, `oma` makes
 room and tries again; if there is no room left to ask for a summary, it goes on without a new one and says so.
 
-`/compact` leaves old results out now. For a model with a small context, such as many local ones, set `--context` below its size.
+`/compact` leaves old results out now. For a local Ollama model without a `num_ctx` of its own, set `--context` below the size your server gives it.
 
 Your own messages are never shortened, so a conversation made mostly of those can still run out of room.
+
+**Going round in circles.** If the model spends 30 steps mostly rereading what it had been given before, without changing a file, `oma`
+tells it so and asks for a first version of the work. After old results are left out, it also tells the model how many steps are used and which files it
+changed. With `--own-tools`, it suggests a tool once the model has written 8 throwaway scripts. This comes from the
+[`progress`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/progress) package.
+
+**Try a limit on a conversation you already had:**
+
+```sh
+oma replay                                      # the last one in this folder
+oma replay --context 100000 --context 400000    # compare limits
+oma replay SESSION.jsonl --events               # what happened at which step
+```
+
+It shows how many tokens each limit would have sent, and how much the model read again because it had been left out. No model is asked, so it
+costs nothing, and it only reads. The model's replies stay as they were: it can't show what the model would have done instead.
+
+Conversations are in `~/.oma/sessions`, one file each, with one JSON line for each thing that happened and when.
 
 ## In a web app
 

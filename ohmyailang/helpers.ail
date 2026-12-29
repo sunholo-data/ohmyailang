@@ -61,7 +61,7 @@ export func inBackground(s: Setup) -> ((string, string) -> [string]) ! {FS, Cloc
 
 pure func flags(s: Setup, t: Task, session: string, c: Choice) -> [string] =
   ["--helper", "--no-helpers", "--session", session, "--undo", s.undo.dir, "-m", c.model] ++ (if c.effort == "" then [] else ["--effort", c.effort])
-    ++ ["--edit", s.edit, "--max-steps", show(steps(s.maxSteps)), "--context", show(s.context)] ++ (if s.extDir == "" then ["--no-extensions"] else []) ++ (if isSome(s.own) then ["--own-tools"] else []) ++ (if isSome(s.permits) then ["--ask"] else []) ++ (if listLength(s.skills) == 0 then ["--no-skills"] else []) ++ s.mcpFlags ++ s.web.flags ++ extensionFlags(s.extFiles) ++ ["--", brief(t)]
+    ++ ["--edit", s.edit, "--max-steps", show(steps(s.maxSteps))] ++ s.contextFlags ++ (if s.extDir == "" then ["--no-extensions"] else []) ++ (if isSome(s.own) then ["--own-tools"] else []) ++ (if isSome(s.permits) then ["--ask"] else []) ++ (if listLength(s.skills) == 0 then ["--no-skills"] else []) ++ s.mcpFlags ++ s.web.flags ++ extensionFlags(s.extFiles) ++ ["--", brief(t)]
 
 pure func extensionFlags(files: [string]) -> [string] = match files { [] => [], f :: rest => "-e" :: f :: extensionFlags(rest) }
 

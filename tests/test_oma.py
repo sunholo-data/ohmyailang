@@ -31,8 +31,11 @@ def oma(tmp_path):
     class Run:
         dir, exe, home = work, OMA, tmp_path / "home"
 
+        size = None  # what the stub's /api/show says
+
         def start(self, script, *args, **env):
             self.stub = Stub(script)
+            self.stub.size = self.size
             env = {"PATH": os.environ["PATH"], "AILANG_MCP_URL": "http://127.0.0.1:9/", "HOME": str(home), "OMA_MODEL": "ollama:stub",
                    "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1", "OMA_CLAUDE_URL": self.stub.url + "/v1", "OMA_GEMINI_URL": self.stub.url + "/v1beta", "OMA_VERTEX_URL": self.stub.url, **env}
             return subprocess.Popen([self.exe, *args], cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

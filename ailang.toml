@@ -2,7 +2,7 @@
 name = "sunholo/ohmyailang"
 version = "0.1.0"
 edition = "1"
-ailang = ">=1.9.0"
+ailang = ">=1.10.0"
 module_prefix = "ohmyailang"
 description = "Oh My AILANG: a small terminal coding agent written only in AILANG"
 license = "Apache-2.0"
@@ -17,16 +17,18 @@ modules = ["ohmyailang/text"]
 "sunholo/gemini_messages" = "0.1.0"
 "sunholo/anthropic_messages" = "0.3.0"
 "sunholo/coding_tools" = "0.2.1"
-"sunholo/compaction" = "0.2.1"
+"sunholo/compaction" = { path = "../prog/packages/compaction" }
 "sunholo/documents" = "0.2.0"
 "sunholo/extensions" = "0.3.0"
 "sunholo/mcp_apps" = "0.1.1"
 "sunholo/mcp_servers" = "0.7.1"
-"sunholo/model_choice" = "0.2.0"
+"sunholo/model_choice" = "0.3.0"
 "sunholo/new_harness" = "0.8.0"
 "sunholo/openai_responses" = "0.3.0"
+"sunholo/progress" = { path = "../prog/packages/progress" }
+"sunholo/replay" = { path = "../prog/packages/replay" }
 "sunholo/questions" = "0.1.0"
-"sunholo/sessions" = "0.2.1"
+"sunholo/sessions" = { path = "../prog/packages/sessions" }
 "sunholo/skills" = "0.1.1"
 "sunholo/subagents" = "0.3.0"
 "sunholo/tern_surface" = "0.2.0"
@@ -36,10 +38,13 @@ modules = ["ohmyailang/text"]
 "sunholo/web_pages" = "0.2.1"
 "sunholo/background_jobs" = "0.2.0"
 "sunholo/worker_rpc" = "0.2.0"
-"sunholo/terminal_ui" = { path = "../a4/packages/terminal-ui" }
+"sunholo/terminal_ui" = "0.6.0"
 
 [effects]
 max = ["IO", "FS", "Env", "AI", "Process", "Clock", "Stream", "SharedMem", "Net", "Rand"]
 
 [stability]
 level = "experimental"
+
+[overrides]
+"sunholo/compaction" = { path = "../prog/packages/compaction" }

@@ -1,7 +1,7 @@
 {
-  "ailang_version": "dev",
-  "generated_at": "2026-12-29T18:40:42.40711Z",
-  "generator": "ailang lock dev",
+  "ailang_version": "v1.10.0",
+  "generated_at": "2026-12-29T20:07:11.655515Z",
+  "generator": "ailang lock v1.10.0",
   "packages": [
     {
       "ailang": ">=1.7.0",
@@ -248,7 +248,7 @@
     },
     {
       "ailang": ">=1.3.0",
-      "content_hash": "sha256:e3214c2b2657b74137f6b54558a6f3427a9eccf3b48663d0c6c927c3bfd5ca95",
+      "content_hash": "sha256:a95e6cdc038c589a0e359b09b4db4ed64753d7f97181a0f4f6500a0b7d707b2c",
       "effects": [
         "IO"
       ],
@@ -259,8 +259,13 @@
       ],
       "interface_hash": "sha256:3aada14c95a8332696c8a979923f09bbb0e40447d73c1129bc2d66d9e373f322",
       "name": "sunholo/compaction",
-      "source": "registry",
-      "version": "0.2.1"
+      "overridden_from": [
+        "sunholo/replay@0.1.0->path",
+        "sunholo/sessions@0.3.0->path"
+      ],
+      "path": "../prog/packages/compaction",
+      "source": "path",
+      "version": "0.2.2"
     },
     {
       "ailang": ">=1.7.0",
@@ -477,22 +482,24 @@
     },
     {
       "ailang": ">=1.3.0",
-      "content_hash": "sha256:37bc9e7ef2540ffb56c4d7263410c8ddead53704ed74359207f4799162c75336",
+      "content_hash": "sha256:45351070a805fed3d64787dbd2654a1ffb07996ab23486ef65033a27b1a0fea6",
       "effects": [
         "Env",
         "FS",
         "IO",
+        "Net",
         "Process"
       ],
       "exports": [
         "sunholo/model_choice/key",
         "sunholo/model_choice/list",
+        "sunholo/model_choice/size",
         "sunholo/model_choice/store"
       ],
-      "interface_hash": "sha256:cd300ac0f44ea563601dec0371e891ee1db4082ede7e775998f02a17026633ec",
+      "interface_hash": "sha256:ab0eda58b5443d4abe434ada66be60a6cfb24d86100298173ed2eff5a602033d",
       "name": "sunholo/model_choice",
       "source": "registry",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     {
       "ailang": ">=1.7.0",
@@ -553,6 +560,21 @@
     },
     {
       "ailang": ">=1.3.0",
+      "content_hash": "sha256:f0843c6767e3da3ed8c90ec7897602b92c637858fef6efc6521ce742977b7695",
+      "effects": [
+        "IO"
+      ],
+      "exports": [
+        "sunholo/progress/watch"
+      ],
+      "interface_hash": "sha256:6f5d9191a945315d57e104b27057e60821f423e7ebdf606a1410097ffe3c3832",
+      "name": "sunholo/progress",
+      "path": "../prog/packages/progress",
+      "source": "path",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.3.0",
       "content_hash": "sha256:e8b0ffcc65b90aa710d709e4ecf2c997132ac67d71efec689b2912a57fa8fc43",
       "effects": [
         "IO"
@@ -567,8 +589,25 @@
     },
     {
       "ailang": ">=1.3.0",
-      "content_hash": "sha256:04e6a039c1de01ac7d6f8b345568f545a91a4de403f9d7d4b0c7f1350aefc23e",
+      "content_hash": "sha256:6b024545ab55079db278ebaa005f578ce02d4e1858430fa90d6eafb42a0a650a",
       "effects": [
+        "IO"
+      ],
+      "exports": [
+        "sunholo/replay/run",
+        "sunholo/replay/table"
+      ],
+      "interface_hash": "sha256:a2aa5baae8eed62233394464bfca39f1e1823d680dbdf0c9c15b8f57f4f3e250",
+      "name": "sunholo/replay",
+      "path": "../prog/packages/replay",
+      "source": "path",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.3.0",
+      "content_hash": "sha256:9ffc2ea9572160141438554745d0feac852f72d992e5b27f91a95e64d57c12bf",
+      "effects": [
+        "Clock",
         "FS",
         "IO"
       ],
@@ -576,10 +615,11 @@
         "sunholo/sessions/file",
         "sunholo/sessions/store"
       ],
-      "interface_hash": "sha256:4b53ffb30baed4be40fd2e171e626dfda440eca2c2ed69226236042f42524f03",
+      "interface_hash": "sha256:db4f8341da7cc754003baaeba9f4533cd662ea6ffb367eb70404907c3cbf1b6f",
       "name": "sunholo/sessions",
-      "source": "registry",
-      "version": "0.2.1"
+      "path": "../prog/packages/sessions",
+      "source": "path",
+      "version": "0.3.0"
     },
     {
       "ailang": ">=1.7.0",
@@ -616,7 +656,7 @@
     },
     {
       "ailang": ">=1.0.0",
-      "content_hash": "sha256:036e6e2b56e8626ee8ba8d14a0d62e4d9a3faca7d60923ca613c18b361e6a66e",
+      "content_hash": "sha256:efb1966c6569d1d0f13fa9df99680f5fb0375ca0d64a8824b78eda94e6b36dd4",
       "effects": [
         "Env",
         "IO"
@@ -638,8 +678,7 @@
       ],
       "interface_hash": "sha256:1c883d834eb6e5574ba807ddd34e504ffec5309bfe2ffb3daf269cc139011792",
       "name": "sunholo/terminal_ui",
-      "path": "../a4/packages/terminal-ui",
-      "source": "path",
+      "source": "registry",
       "version": "0.6.0"
     },
     {

@@ -9,7 +9,7 @@ import std/json (getString)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
 import std/string (join, length, substring, startsWith, trim)
-import pkg/sunholo/compaction/log (message, toolResult)
+import pkg/sunholo/compaction/log (fromHarness, message, toolResult)
 import pkg/sunholo/compaction/room (Why, Full, Refused, goOn, recallTool, tooLong)
 import ohmyailang/compact as Compact (onlyNotes, recall)
 import pkg/sunholo/extensions/file (Extension, changes, findTool, withBuiltIns)
@@ -24,6 +24,9 @@ import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/apps (save)
 import ohmyailang/report (app, card, asked, calling, returned, endOfText, listed, note, notes, piece, started, finished, used)
+import ohmyailang/own (untold)
+import ohmyailang/watch (heard)
+import pkg/sunholo/progress/watch as Progress (Call, Watch, hint, hinted, nudge, status, told)
 import ohmyailang/permit (refused)
 import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider, unanswered)
 import pkg/sunholo/coding_tools/text (clip)
@@ -39,16 +42,29 @@ import pkg/sunholo/web_pages/web as WebTools (keyNames)
 import pkg/sunholo/skills/folder as SkillFolder (open)
 import pkg/sunholo/coding_tools/calls (decodeAction, describe, change, schemas)
 
-export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
+export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int, watch: Watch }
+
+-- How to write tools of its own, unless the model still sees it.
+export func tellOwn(s: Setup) -> () ! {FS, Clock} = match s.own {
+  None => (),
+  Some(o) => match untold(o, s.session) {
+    "" => (),
+    text => {
+      let _ = append(s.session, fromHarness(text))
+      ()
+    }
+  }
+}
 
 -- Says what it did. True if old results are left out, now or before.
-export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS, Process} = match Compact.room(host(s), exts, s.session, s.context, why) {
+export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS, Process, Clock} = match Compact.room(host(s), exts, s.session, s.context, why) {
   Err(e) => {
     note(s.json, "could not make room: ${e}")
     (false, 0)
   },
   Ok(made) => {
     notes(s.json, made.say)
+    if made.saved > 0 then tellOwn(s) else ()
     (made.recall, made.saved)
   }
 }
@@ -67,21 +83,23 @@ export func load(s: Setup, old: [Extension]) -> [Extension] ! {FS, Process} {
   }
 }
 
-func askAgain(s: Setup, exts: [Extension], stops: int, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
-  let (trimmed, _) = room(s, exts, Full)
-  match ask(s, host(s), exts, mayStop(stops), withBuiltIns(builtIns(s) ++ (if trimmed then [recallTool()] else []), exts)) {
+func askAgain(s: Setup, exts: [Extension], t: Totals, attempt: int) -> Result[Reply, Failure] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} {
+  let (trimmed, made) = room(s, exts, Full)
+  -- What it did is counted here, since the model may no longer see it.
+  if made > 0 && t.watch.steps > 0 then tell(s, status(t.watch, s.maxSteps)) else ()
+  match ask(s, host(s), exts, mayStop(t.stops), withBuiltIns(builtIns(s) ++ (if trimmed then [recallTool()] else []), exts)) {
   Ok(r) => Ok(r),
   Err(f) => if tooLong(f.why) then {
     note(s.json, f.why)
     -- Each round drops at least one more result or message, so this ends.
     let (_, saved) = room(s, exts, Refused)
-    if saved > 0 then askAgain(s, exts, stops, attempt) else Err({ why: "the conversation is too long for the model, and nothing more can be left out; start a new session", retryable: false })
+    if saved > 0 then askAgain(s, exts, t, attempt) else Err({ why: "the conversation is too long for the model, and nothing more can be left out; start a new session", retryable: false })
   } else {
     let wait = retryWaitMs(attempt, f.retryable)
     if wait < 0 then Err(f) else {
       note(s.json, "${f.why}; trying again in ${show(wait / 1000)} s")
       sleep(wait)
-      askAgain(s, exts, stops, attempt + 1)
+      askAgain(s, exts, t, attempt + 1)
     }
   }
   }
@@ -172,8 +190,8 @@ func showApp(s: Setup, a: Pool.ToolAnswer) -> string ! {IO, FS} = match a.app {
 pure func saysItAll(exts: [Extension], name: string) -> bool = (name == "todo" || name == "ask") && not isSome(findTool(exts, name))
 
 -- Extensions are read again after each call, so a new one is ready for the model's next step.
-func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extension], string] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match calls {
-  [] => Ok(exts),
+func runCalls(s: Setup, exts: [Extension], calls: [ToolCall], done: [Call]) -> Result[([Extension], [Call]), string] ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match calls {
+  [] => Ok((exts, done)),
   c :: rest => {
     calling(s.json, c.id, c.name, c.arguments)
     let no = refusal(host(s), exts, c.name, c.arguments)
@@ -185,7 +203,7 @@ func runCalls(s: Setup, exts: [Extension], calls: [ToolCall]) -> Result[[Extensi
     notes(s.json, news)
     match append(s.session, toolResult(c.id, join("\n", out :: news))) {
       Err(e) => Err(e),
-      Ok(_) => runCalls(s, exts2, rest)
+      Ok(_) => runCalls(s, exts2, rest, heard(c, out) :: done)
     }
   }
 }
@@ -195,7 +213,7 @@ func again(s: Setup, exts: [Extension], t: Totals, r: Reply) -> (int, Totals, [E
   endOfText(s.json)
   note(s.json, "reply stopped by ${r.objection}")
   let _ = if r.tokensIn == 0 then noteStopped(s.session, r.objection) else noteUsage(s.session, r.tokensIn, r.cached, r.thinking, r.tokensOut)
-  let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut, stops: t.stops + 1, uncounted: t.uncounted + (if r.tokensIn == 0 then 1 else 0) }
+  let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut, stops: t.stops + 1, uncounted: t.uncounted + (if r.tokensIn == 0 then 1 else 0), watch: t.watch }
   match append(s.session, message("user", "<harness>Your last reply was stopped and thrown away by ${r.objection}\nNothing in it was run. Write it again without that.</harness>")) {
     Err(e) => {
       note(s.json, "could not save the session: ${e}")
@@ -208,8 +226,28 @@ func again(s: Setup, exts: [Extension], t: Totals, r: Reply) -> (int, Totals, [E
   }
 }
 
+func tell(s: Setup, text: string) -> () ! {FS, Clock} {
+  let _ = append(s.session, fromHarness(text))
+  ()
+}
+
+-- Tells the model when it goes round in circles, and once that a tool of its own would help.
+func watched(s: Setup, w: Watch) -> Watch ! {IO, FS, Clock} {
+  let n = nudge(w, s.maxSteps)
+  let w2 = if n == "" then w else {
+    tell(s, n)
+    note(s.json, "the model keeps reading the same things; it has been told")
+    told(w)
+  }
+  let h = if isSome(s.own) then hint(w2) else ""
+  if h == "" then w2 else {
+    tell(s, h)
+    hinted(w2)
+  }
+}
+
 -- What background jobs have to say goes into the conversation before the model's next step.
-func tellNews(s: Setup) -> () ! {IO, FS, Process} = match s.jobs {
+func tellNews(s: Setup) -> () ! {IO, FS, Process, Clock} = match s.jobs {
   None => (),
   Some(place) => match jobNews(place.dir) {
     "" => (),
@@ -229,17 +267,17 @@ export func turns(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Exte
   turn(s, exts, t)
 }
 
-func turn(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match askAgain(s, exts, t.stops, 0) {
+func turn(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match askAgain(s, exts, t, 0) {
   Err(f) => {
     note(s.json, "${f.why}")
     (1, t, exts)
   },
   Ok(r) => if r.objection != "" then again(s, exts, t, r) else {
     if r.content != "" then endOfText(s.json) else ()
-    let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut, stops: 0, uncounted: t.uncounted }
+    let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut, stops: 0, uncounted: t.uncounted, watch: t.watch }
     let _ = match (r.calls, r.native) { (c :: _, _ :: _) => noteNative(s.session, provider(s.model), c.id, r.native), _ => Ok(()) }
     let _ = noteUsage(s.session, r.tokensIn, r.cached, r.thinking, r.tokensOut)
-    used(s.json, r.tokensIn, r.cached, r.thinking, r.tokensOut)
+    used(s.json, s.context, r.tokensIn, r.cached, r.thinking, r.tokensOut)
     match append(s.session, { message("assistant", r.content) | tool_calls: r.calls }) {
       Err(e) => {
         note(s.json, "could not save the session: ${e}")
@@ -258,14 +296,14 @@ func turn(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) 
           note(s.json, "stopped after ${show(t2.steps)} steps; use --resume to go on")
           (2, t2, exts)
         },
-        RunTools => match runCalls(s, exts, r.calls) {
+        RunTools => match runCalls(s, exts, r.calls, []) {
           Err(e) => {
             note(s.json, "could not save the session: ${e}")
             (1, t2, exts)
           },
           -- A question ends the turn: the next message answers it.
-          Ok(exts2) => match (if s.asks then unanswered(s.session) else []) {
-            [] => turns(s, exts2, t2),
+          Ok((exts2, did)) => match (if s.asks then unanswered(s.session) else []) {
+            [] => turns(s, exts2, { t2 | watch: watched(s, Progress.step(t.watch, did)) }),
             qs => {
               piece(s.json, "\n${Ask.shown(qs)}")
               endOfText(s.json)

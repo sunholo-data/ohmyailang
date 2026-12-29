@@ -18,6 +18,10 @@ if [ "$1" = new-harness ]; then
   exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env,Process --process-allowlist sh --process-timeout 180s \
     --no-print --entry main "$OMA_HOME/ohmyailang/new_harness.ail" -- "$@"
 fi
+if [ "$1" = replay ]; then
+  shift
+  exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env --no-print --entry main "$OMA_HOME/ohmyailang/replay.ail" -- "$@"
+fi
 OMA_AILANG_VERSION=$("$OMA_AILANG" --version 2>/dev/null | head -1)
 OMA_AILANG_VERSION=${OMA_AILANG_VERSION%%-*} OMA_TERN=
 export OMA_AILANG_VERSION OMA_TERN

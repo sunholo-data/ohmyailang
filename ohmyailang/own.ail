@@ -3,12 +3,14 @@ module ohmyailang/own
 -- Tools the model writes for itself, with --own-tools. sunholo/extensions holds them to what the person agreed to in
 -- ~/.oma/tools.toml; this says where things are, and lets the person keep a tool.
 import std/fs (fileExists, mkdirAllResult, readFileResult, removeFileResult, writeFileResult)
-import std/list (find, map, filter, nthOr, length as listLength)
+import std/list (any, find, map, filter, nthOr, length as listLength)
 import std/option (Option, Some, None)
 import std/result (Result, Ok, Err)
 import std/string (contains, endsWith, join, length, split, substring, trim)
 import pkg/sunholo/extensions/file (Extension)
 import pkg/sunholo/extensions/own (Own, guide, onlyFiles)
+import pkg/sunholo/compaction/log (sent)
+import ohmyailang/session (entries)
 
 pure func baseName(path: string) -> string tests [("/a/b.jsonl", "b"), ("b", "b")] {
   let parts = split(path, "/")
@@ -26,9 +28,9 @@ export func agreed(home: string) -> Result[string, string] ! {FS} {
 export pure func place(ailang: string, cwd: string, session: string, keep: [string], policy: string) -> Own =
   { ailang: ailang, root: cwd, dir: "${cwd}/.oma/tools/${baseName(session)}", scratch: session, keep: keep, policy: policy, taken: [] }
 
--- What the model must still be told in this session: nothing if it has read it already.
+-- What the model must still be told: nothing if it still sees it. A summary that stands in for the older part takes it away.
 export func untold(o: Own, session: string) -> string ! {FS} = match readFileResult(session) {
-  Ok(t) => if contains(t, "# Your own tools") && contains(t, "${o.dir}/NAME.ail") then "" else trim(guide(o)),
+  Ok(t) => if contains(t, "# Your own tools") && any(\m. contains(m.content, "# Your own tools") && contains(m.content, "${o.dir}/NAME.ail"), sent(entries(t))) then "" else trim(guide(o)),
   Err(_) => ""
 }
 

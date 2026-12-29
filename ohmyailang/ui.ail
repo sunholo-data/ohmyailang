@@ -222,7 +222,7 @@ pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = m
     _ => match (getInt(j, "in"), getInt(j, "exit")) {
       (Some(n), _) => {
         let wrote = getOrElse(getInt(j, "out"), 0)
-        ({ u | full: if n == 0 then u.full else n + wrote, tokensIn: u.tokensIn + n, tokensOut: u.tokensOut + wrote + getOrElse(getInt(j, "thinking"), 0) }, out)
+        ({ u | launch: match getInt(j, "limit") { Some(k) => { u.launch | context: k }, None => u.launch }, full: if n == 0 then u.full else n + wrote, tokensIn: u.tokensIn + n, tokensOut: u.tokensOut + wrote + getOrElse(getInt(j, "thinking"), 0) }, out)
       },
       (_, Some(code)) => ({ u | run: None, helpers: [], asked: [] }, out ++ [Ended(code == 1, match u.run { Some(r) => (match word(r.began) { (_, done) => done }), None => "" }, seconds)]),
       _ => state

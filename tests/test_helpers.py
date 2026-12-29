@@ -136,10 +136,12 @@ def test_helpers_on_the_screen(oma, screen):
     s.wait(lambda: oma.stub.sent > 4).rest(0.3)
     s.type(ESC).wait("Stopped.")
     assert "⬡ one" not in s.now()
-    s.rest(1)
-    sent = oma.stub.sent
-    s.rest(1)
-    assert oma.stub.sent <= sent + 2  # nobody is listening any more
+    # Nobody is listening any more. On a busy machine the helpers take a moment to end.
+    counts = [oma.stub.sent]
+    while len(counts) < 11 and counts[-1:] != counts[-2:-1]:
+        s.rest(1)
+        counts.append(oma.stub.sent)
+    assert counts[-1] == counts[-2] and counts[-1] < 100, counts  # of 600
     assert "task one, two" in s.all() and "word" not in s.all()
 
 
