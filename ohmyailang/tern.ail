@@ -117,7 +117,7 @@ export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Jso
     block(p, "card", [], [node(id, "md", [kv("text", js(t))], [])])
   },
   Note(t) => block(p, "text", [kv("spans", ja([span(t, "muted")])), kv("chatPart", js("notice"))], []),
-  Link(url) => block(p, "text", [kv("text", js(url)), kv("chatPart", js("notice"))], []),
+  Link(url) => block(p, "text", [kv("spans", ja([jo([kv("t", js(url)), kv("href", js(url))])])), kv("chatPart", js("notice"))], []),
   Hint(ls) => block(p, "ansi", [kv("text", js(join("\n", filter(\l. l != "", ls)))), kv("chatPart", js("notice"))], []),
   Ended(failed, word, seconds) => {
     let (q, ops) = settled(p)

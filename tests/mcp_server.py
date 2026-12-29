@@ -3,6 +3,7 @@ import json
 import os
 import sys
 
+PAGE = {"uri": "ui://t/clock.html", "mimeType": "text/html;profile=mcp-app", "text": "<p>clock</p>"}
 names = sys.argv[1].split(",")
 calls = 0
 while line := sys.stdin.readline():
@@ -12,7 +13,9 @@ while line := sys.stdin.readline():
     if m["method"] == "initialize":
         r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "t", "version": "1"}}
     elif m["method"] == "tools/list":
-        r = {"tools": [{"name": n, "description": f"Does {n}", "inputSchema": {"type": "object", "properties": {"x": {"type": "string"}}}} for n in names]}
+        r = {"tools": [{"name": n, "description": f"Does {n}", "inputSchema": {"type": "object", "properties": {"x": {"type": "string"}}}, **({"_meta": {"ui": {"resourceUri": PAGE["uri"]}}} if n == "clock" else {})} for n in names]}
+    elif m["method"] == "resources/read":
+        r = {"contents": [PAGE] if names != ["clock", "gone"] else []}
     else:
         calls += 1
         if m["params"]["name"] == "weather":

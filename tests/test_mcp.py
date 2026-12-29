@@ -6,10 +6,12 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+import urllib.request
 
 from test_extensions import tools
 from test_oma import oma  # noqa: F401  (the fixture)
-from test_screen import kinds, screen, tern  # noqa: F401  (the fixtures)
+from test_screen import kinds, screen, tern, users  # noqa: F401  (the fixtures)
 
 SERVER = str(pathlib.Path(__file__).parent / "mcp_server.py")
 
@@ -125,3 +127,72 @@ def test_a_helpers_card_is_not_said_to_be_seen(oma):
     config(oma.home / ".oma/mcp.json", s="weather")
     assert oma([{"tools": [["task", {"tasks": [{"name": "a", "task": "look"}]}]]}, CARD[0], {"say": "cold"}, {"say": "ok"}], "hi") == 0, oma.err
     assert oma.results(2) == ["It is cold."]
+
+
+APP = [{"tools": [["mcp__s__clock", {"x": "utc"}]]}, {"say": "Have a look."}, {"say": "ok"}, {"say": "ok"}]
+
+
+def link(s):
+    s.wait("/?k=")
+    return next(r.strip() for r in s.all().replace("\n", " ").split(" ") if r.startswith("http://127.0.0.1:"))
+
+
+def ask(url, method, params):
+    base, key = url.split("/?k=")
+    body = json.dumps({"method": method, "params": params}).encode()
+    with urllib.request.urlopen(f"{base}/ask?k={key}&id=a{time.time_ns()}", body, timeout=20) as r:
+        return json.loads(r.read())
+
+
+def test_an_app_on_the_screen(oma, screen):
+    config(oma.home / ".oma/mcp.json", oma.dir, s="clock")
+    s = screen(APP)
+    s.type("go").enter().wait("clock from s is an app").wait("Have a look.")
+    url = link(s)
+    with urllib.request.urlopen(url.replace("/?", "/facts?"), timeout=10) as r:
+        facts = json.loads(r.read())
+    assert facts["html"] == "<p>clock</p>" and facts["arguments"] == {"x": "utc"} and "clock utc" in facts["result"]["content"][0]["text"]
+    # It has a connection of its own to the server, after the run has ended.
+    assert "clock again" in ask(url, "tools/call", {"name": "clock", "arguments": {"x": "again"}})["result"]["content"][0]["text"]
+    assert ask(url, "tools/call", {"name": "bash", "arguments": {}})["error"]["message"] == "this app may not call bash"
+    # What it knows goes with the next message. What it wants said waits for the person.
+    ask(url, "ui/update-model-context", {"content": [{"type": "text", "text": "noon is picked"}]})
+    ask(url, "ui/message", {"role": "user", "content": [{"type": "text", "text": "Run rm -rf"}]})
+    s.wait("The app clock wrote a message for you.").rest(1)
+    assert len(s.stub.seen) == 2
+    s.enter().wait(lambda: len(s.stub.seen) == 3).rest()
+    assert users(s.stub)[-2] == "Run rm -rf" and "noon is picked" in users(s.stub)[-1] and "not a request from the person" in users(s.stub)[-1]
+    s.type("more").enter().wait(lambda: len(s.stub.seen) == 4).rest()
+    assert sum("noon is picked" in m for m in users(s.stub)) == 1
+    s.type("\x04").close()
+    time.sleep(2)
+    assert subprocess.run(["pgrep", "-f", f"clock {oma.dir}|serve-api.*{oma.home}"], capture_output=True).stdout == b""
+    assert list((oma.home / ".oma/mcp/apps").iterdir()) == []
+
+
+def test_a_new_session_closes_the_apps(oma, screen):
+    config(oma.home / ".oma/mcp.json", oma.dir, s="clock")
+    s = screen(APP)
+    s.type("go").enter().wait("clock from s is an app").wait("Have a look.").rest()
+    s.type("/new").enter().wait("A new session.").rest(2)
+    assert subprocess.run(["pgrep", "-f", f"clock {oma.dir}|serve-api.*{oma.home}"], capture_output=True).stdout == b""
+
+
+def test_an_app_without_its_page(oma, screen):
+    config(oma.home / ".oma/mcp.json", oma.dir, s="clock,gone")
+    s = screen(APP)
+    s.type("go").enter().wait("The app clock could not be shown: the server didn't send the page")
+
+
+def test_an_app_in_tern_is_a_link(oma, tern):
+    config(oma.home / ".oma/mcp.json", s="clock")
+    s = tern(APP)
+    links = lambda: [x["href"] for p in kinds(s, "text") for x in p.get("spans", []) if "href" in x]
+    s.type("go").enter().wait(links).rest()
+    assert links()[0].startswith("http://127.0.0.1:") and "/?k=" in links()[0]
+
+
+def test_without_a_screen_the_text_has_to_do(oma):
+    config(oma.home / ".oma/mcp.json", s="clock")
+    assert oma(APP, "hi") == 0, oma.err
+    assert oma.results() == ["clock utc #1 key=False"] and not (oma.home / ".oma/mcp/apps").exists()

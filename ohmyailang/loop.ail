@@ -5,7 +5,8 @@ module ohmyailang/loop
 import std/ai (ToolCall)
 import std/clock (sleep)
 import std/list (forEachE, length as listLength)
-import std/option (Some, None, isSome)
+import std/json (getString)
+import std/option (Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
 import std/string (join, startsWith, trim)
 import pkg/sunholo/compaction/log (message, toolResult)
@@ -20,7 +21,8 @@ import pkg/sunholo/background_jobs/job as Background (news, tool)
 import pkg/sunholo/background_jobs/run as Jobs (ended)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
-import ohmyailang/report (card, asked, calling, returned, endOfText, listed, note, notes, piece, started, finished, used)
+import ohmyailang/apps (save)
+import ohmyailang/report (app, card, asked, calling, returned, endOfText, listed, note, notes, piece, started, finished, used)
 import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider, unanswered)
 import pkg/sunholo/coding_tools/text (clip)
 import ohmyailang/tools (effectsOf, fileOf, run)
@@ -115,12 +117,24 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env,
 }
 
 -- Draws the cards a tool sent, and gives what the model is told. What a helper does isn't shown, so neither are its cards.
-func showCards(s: Setup, a: Pool.ToolAnswer) -> string ! {IO} {
+func showCards(s: Setup, a: Pool.ToolAnswer) -> string ! {IO, FS} {
   let text = clip(a.text, 60000)
-  if s.helper || listLength(a.cards) == 0 then text else {
+  if s.helper then text else {
     forEachE(\k. card(s.json, k), a.cards)
-    "${text}\n(The person has seen this as a card.)"
+    "${text}${if listLength(a.cards) == 0 then "" else "\n(The person has seen this as a card.)"}${showApp(s, a)}"
   }
+}
+
+-- Hands an app to the screen. Without a screen the text has to do.
+func showApp(s: Setup, a: Pool.ToolAnswer) -> string ! {IO, FS} = match a.app {
+  Some(x) if s.apps => match save("${s.mcp.place.dir}/apps", x) {
+    Ok(file) => {
+      app(file, getOrElse(getString(x.tool, "name"), "app"), x.server)
+      "\n(The person can open this as an app in the browser.)"
+    },
+    Err(_) => ""
+  },
+  _ => ""
 }
 
 -- The person sees the list or the question itself, so the answer to the call would only repeat it.

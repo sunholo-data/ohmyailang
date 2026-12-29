@@ -1,0 +1,52 @@
+module ohmyailang/apps
+
+-- MCP Apps: pages that a tool answers with. A run ends with its answer, but an app goes on, so the screen gives each app
+-- a process of its own (`oma --app FILE`), with its own connection to the app's server.
+import std/fs (createTemp, mkdirAllResult, readFileResult, removeFileResult, writeFileResult)
+import std/json (Json, decode, encode, getObject, getString, getStringArrayOrEmpty, ja, jo, js, kv)
+import std/list (find, map)
+import std/option (Option, Some, None, getOrElse)
+import std/result (Result, Ok, Err)
+import pkg/sunholo/mcp_apps/app as Page (read)
+import pkg/sunholo/mcp_apps/host (Called, Context, Ready, Said, run)
+import pkg/sunholo/mcp_servers/config (Server)
+import pkg/sunholo/mcp_servers/pool (AppCall, Place, request)
+import ohmyailang/report (appSays)
+
+-- Keeps what a call gave for `oma --app`, which removes the file once it has read it.
+export func save(dir: string, a: AppCall) -> Result[string, string] ! {FS} = match mkdirAllResult(dir) {
+  Err(e) => Err(e),
+  Ok(_) => match createTemp(dir, "app") {
+    Err(e) => Err(e),
+    Ok(f) => match writeFileResult(f, encode(jo([kv("server", js(a.server)), kv("page", js(a.page)), kv("tool", a.tool), kv("arguments", a.arguments), kv("result", a.result), kv("mayCall", ja(map(js, a.mayCall)))]))) { Ok(_) => Ok(f), Err(e) => Err(e) }
+  }
+}
+
+pure func text(j: Json, field: string) -> string = getOrElse(getString(j, field), "")
+
+pure func part(j: Json, field: string) -> Json = getOrElse(getObject(j, field), jo([]))
+
+-- Shows one app until the process `owner` ends. What it says goes to the screen, one event per line.
+export func show1(file: string, place: Place, servers: [Server], ailang: string, dir: string, owner: int) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net, Rand} {
+  let given = match readFileResult(file) { Ok(t) => decode(t), Err(e) => Err(e) }
+  let _ = removeFileResult(file)
+  let done = match given {
+    Err(e) => Err(e),
+    Ok(j) => match find(\s. s.name == text(j, "server"), servers) {
+      None => Err("its server is not in the settings any more"),
+      Some(s) => match (match request(place, s, "resources/read", jo([kv("uri", js(text(j, "page")))])) { Ok(r) => Page.read(text(j, "page"), r), Err(e) => Err(e) }) {
+        Err(e) => Err(e),
+        Ok(app) => run({ ailang: ailang, dir: dir, owner: owner, client: "Oh My AILANG" }, { server: s.name, tool: part(j, "tool"), arguments: part(j, "arguments"), result: part(j, "result"), mayCall: getStringArrayOrEmpty(j, "mayCall"), app: app },
+          \method params. request(place, s, method, params),
+          \e. match e { Ready(url) => appSays("ready", url), Said(t) => appSays("said", t), Context(t) => appSays("context", t), Called(_) => () })
+      }
+    }
+  }
+  match done {
+    Ok(_) => 0,
+    Err(e) => {
+      appSays("failed", e)
+      1
+    }
+  }
+}

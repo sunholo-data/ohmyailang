@@ -86,6 +86,11 @@ doesn't remember the last one. One with more than 12 tools is shown to the model
 A tool can also send you a card, as [A2UI](https://a2ui.org) 1.0. Tern draws it as one, other terminals show its text, and a web app on `oma --agui`
 gets the data to draw it itself. The buttons on a card don't work yet: type your answer instead.
 
+Some tools answer with a small web page, an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview). `oma` serves it on your machine and
+shows its address; in Tern, ⌘-click opens it, over `tern remote` too. The page is shut off from everything but its own server and the public addresses
+that server names. What it wants to say goes into your input box, and is sent only when you press Enter. The four newest apps stay open until you leave
+`oma` or start a new session. Over plain `ssh`, forward the port in the address first.
+
 `/login NAME` signs in to a remote server through your browser, and `/logout NAME` forgets it. If your browser is on another machine, as
 over `ssh`, the page you end on doesn't load. Copy its address and type `/login NAME ADDRESS`. Logins are kept in `~/.oma/mcp/logins`, in
 files only you can read, and renewed as needed. A service that knows only programs registered by hand, such as GitHub's, needs an id from it:
@@ -294,7 +299,7 @@ Commands, extensions and MCP servers get `PATH`, `HOME` and what compilers need 
 To give them more, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. This is no sandbox: they can still read your files.
 
 The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_apps`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
 
 Needs AILANG 1.7 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 

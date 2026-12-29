@@ -39,6 +39,12 @@ export func finished(json: bool, result: string) -> () ! {IO} = if json then eve
 -- A card that a tool sent. A web app gets its messages, to draw it with its own parts.
 export func card(json: bool, c: Card) -> () ! {IO} = if json then event(jo([kv("card", js(clip(c.text, 20000))), kv("surface", js(c.id)), kv("messages", ja(c.messages))])) else eprintln(printable(clip(c.text, 20000)))
 
+-- A tool answered with an app. The screen shows it with `oma --app FILE`.
+export func app(file: string, name: string, server: string) -> () ! {IO} = event(jo([kv("app", js(file)), kv("name", js(name)), kv("server", js(server))]))
+
+-- For the screen, from an app: "ready" with its address, "said", "context" or "failed".
+export func appSays(what: string, words: string) -> () ! {IO} = event(jo([kv(what, js(words))]))
+
 -- For `oma --agui`: a tool call and what came of it, whole, and a question that ends the turn. The screen shows these in other ways.
 export func calling(json: bool, id: string, name: string, arguments: string) -> () ! {IO} = if json then event(jo([kv("call", js(id)), kv("name", js(name)), kv("arguments", js(arguments))])) else ()
 
