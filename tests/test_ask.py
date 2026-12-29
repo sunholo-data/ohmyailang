@@ -1,6 +1,8 @@
 """`oma --ask`: the person decides about commands, and about changes outside the project."""
+import base64
 import json
 import os
+import re
 
 from test_acp import client, stop  # noqa: F401
 from test_helpers import split, tasks
@@ -86,6 +88,23 @@ def test_tern_has_buttons_for_it(oma, tern):
     os.write(s.fd, b"y\r\x1b_tsp;e;" + json.dumps({"ev": "action", "sf": "oma", "id": last, "act": "deny"}).encode() + b"\x1b\\")  # the line came first
     s.wait(lambda: any("all done" in p["text"] for p in kinds(s, "md")))
     assert away.exists() and s.tree()[last][1]["approved"] == "once"
+
+
+def told(s):
+    """What the terminal was told that oma does, without repeats of the same."""
+    return re.findall(rb"\x1b\]7501;state=([a-z]+(?::kind=[a-z]+)?)", s.raw)
+
+
+def test_tern_is_told_who_is_waiting(oma, tern):
+    s = tern([call(["bash", {"command": "true"}]), {"say": "all done"}, {"status": 400}, call(["bash", {"command": "sleep 20"}])], "--ask").rest()
+    assert told(s) == []
+    s.type("go").enter().wait(lambda: question(s)).rest()
+    assert told(s) == [b"working", b"blocked:kind=permission"] and b"msg=" + base64.b64encode(b"Run this command?") in s.raw
+    s.type("y").enter().wait(lambda: told(s)[-1] == b"done").rest()
+    s.type("more").enter().wait(lambda: told(s)[-1] == b"error").rest()
+    s.type("again").enter().wait(lambda: question(s)).rest().type("\x1b").wait(lambda: told(s)[-1] == b"idle").rest()
+    s.type("\x04").wait(lambda: told(s)[-1] == b"clear")
+    assert told(s) == [b"working", b"blocked:kind=permission", b"working", b"done", b"working", b"error", b"working", b"blocked:kind=permission", b"idle", b"clear"]
 
 
 def test_a_stopped_run_takes_its_buttons_away(oma, tern):

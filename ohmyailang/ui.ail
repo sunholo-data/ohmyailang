@@ -32,6 +32,7 @@ import ohmyailang/brand (orange, gold, red, rule, pulse, glow, word, called, foo
 import pkg/sunholo/terminal_ui/markdown (Held, start as plainStart, line, end, unfinished)
 import pkg/sunholo/terminal_ui/rows (wrap, hardWrap, plain, paint, dim, firstRows, bare)
 import pkg/sunholo/terminal_ui/input_box (Input, insert, erase, delete, move, box)
+import pkg/sunholo/terminal_ui/status as Status (Busy, Failed, Finished, Gone, Permission, Resting, Status, Waiting, report)
 import ohmyailang/permit (choices, folderOf)
 import pkg/sunholo/permissions/relay as Relay (reply)
 import pkg/sunholo/permissions/rule (Always, No, Once, answer)
@@ -52,7 +53,7 @@ type Run = { source: StreamSource, began: int }
 -- An app that is open, and what it wants the model to know at the next message.
 type Open = { source: StreamSource, name: string, server: string, says: string }
 
-type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
+type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
 
 type Step = Again(Ui) | Leave(Ui)
 
@@ -178,10 +179,21 @@ func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
     let (began, doing) = match u.run { Some(r) => (r.began, doing(u, r)), None => (0, "") }
     let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, helpers: helperLines(u), waiting: u.waiting })
     let (p4, out) = ready(p3, ops ++ more)
-    print(frame(surface(), p4.sent, out))
+    let now1 = status(u, new)
+    print("${frame(surface(), p4.sent, out)}${if now1 == u.told then "" else report("oma", now1)}")
     flush()
-    { u | page: Some(p4) }
+    { u | page: Some(p4), told: now1 }
   }
+}
+
+-- For the tab, and for someone who is looking elsewhere. How a run ended stands until the next one.
+pure func status(u: Ui, new: [Piece]) -> Status = match (u.asked, u.run, last(new)) {
+  (q :: _, _, _) => Waiting(Permission, getOrElse(nth(split(q.what, "\n"), 0), "")),
+  (_, Some(_), _) => Busy(""),
+  (_, _, Some(Ended(true, _, _))) => Failed(""),
+  (_, _, Some(Ended(_, "", _))) => Resting,
+  (_, _, Some(Ended(_, _, _))) => Finished(""),
+  _ => u.told
 }
 
 pure func facts(u: Ui) -> Facts = { model: shown(u.model), place: u.launch.place, version: u.launch.version }
@@ -546,7 +558,7 @@ func begin(s: TerminalSession, u: Ui, opening: [Piece]) -> Ui ! {IO, FS, Env, Pr
 -- Closes Tern's surface while its last answers can still be read, so that they don't end up in the shell.
 func leave(s: TerminalSession, u: Ui) -> Ui ! {IO} = match u.page {
   Some(_) if u.quit => {
-    print(close(surface()))
+    print("${close(surface())}${report("oma", Gone)}")
     flush()
     quiet(s, 50)
     { u | page: None, above: 0 }
@@ -576,7 +588,7 @@ func history(path: string) -> [Piece] ! {FS} = match load(path) {
 export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let size = match info() { Ok(i) => getOrElse(i.size, { columns: 80, rows: 24 }), Err(_) => { columns: 80, rows: 24 } }
   let _ = clearJobs(jobsOf(launch.session))
-  let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], asked: [], past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
+  let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], asked: [], told: Resting, past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
   let loaded = changes([], reload(launch.host, []))
   let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session) ++ (match unanswered(launch.session) { [] => [], qs => [Words("${questionsShown(qs)}\n"), Ended(false, "", 0)] })
   let end = sessions(u, opening)

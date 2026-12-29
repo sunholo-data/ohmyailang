@@ -36,7 +36,7 @@ modules = ["ohmyailang/text"]
 "sunholo/web_pages" = "0.2.1"
 "sunholo/background_jobs" = "0.2.0"
 "sunholo/worker_rpc" = "0.2.0"
-"sunholo/terminal_ui" = "0.5.1"
+"sunholo/terminal_ui" = { path = "../a4/packages/terminal-ui" }
 
 [effects]
 max = ["IO", "FS", "Env", "AI", "Process", "Clock", "Stream", "SharedMem", "Net", "Rand"]
