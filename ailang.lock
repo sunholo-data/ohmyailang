@@ -1,7 +1,7 @@
 {
-  "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T15:40:12.169695Z",
-  "generator": "ailang lock v1.7.0",
+  "ailang_version": "v1.9.0",
+  "generated_at": "2026-12-29T16:06:10.343332Z",
+  "generator": "ailang lock v1.9.0",
   "packages": [
     {
       "ailang": ">=1.7.0",
@@ -22,7 +22,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:9987b680b39bbe1f461d9dea9f912ee2c6f52dea0648135463dcb7b75cb91a7e",
+      "content_hash": "sha256:73f81d2937d9de10f4091734133f80ce8e806a72e139ea27cda585a88f8ce21a",
       "effects": [
         "IO",
         "Process",
@@ -34,8 +34,9 @@
       ],
       "interface_hash": "sha256:4a4f930577ae83d2b007f114b9db322fbbd96209c49d9a72da5057a620eb0d90",
       "name": "sunholo/acp",
-      "source": "registry",
-      "version": "0.1.0"
+      "path": "../a4/packages/acp",
+      "source": "path",
+      "version": "0.2.0"
     },
     {
       "ailang": ">=1.7.0",
@@ -531,6 +532,26 @@
       "name": "sunholo/openai_responses",
       "source": "registry",
       "version": "0.3.0"
+    },
+    {
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:ec279cd55b9b1225cc07a5215d5d0dac0906b48006c6b6b498b5b1caab1f7ea3",
+      "effects": [
+        "Clock",
+        "FS",
+        "IO",
+        "Process"
+      ],
+      "exports": [
+        "sunholo/permissions/place",
+        "sunholo/permissions/relay",
+        "sunholo/permissions/rule"
+      ],
+      "interface_hash": "sha256:88004070a7a5dccc6c6b2dba0db4dfeb404cfc8debe845409c69156d10cc66bd",
+      "name": "sunholo/permissions",
+      "path": "../a4/packages/permissions",
+      "source": "path",
+      "version": "0.1.0"
     },
     {
       "ailang": ">=1.3.0",
