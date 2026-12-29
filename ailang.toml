@@ -2,7 +2,7 @@
 name = "sunholo/ohmyailang"
 version = "0.1.0"
 edition = "1"
-ailang = ">=1.10.0"
+ailang = ">=1.9.0"
 module_prefix = "ohmyailang"
 description = "Oh My AILANG: a small terminal coding agent written only in AILANG"
 license = "Apache-2.0"
