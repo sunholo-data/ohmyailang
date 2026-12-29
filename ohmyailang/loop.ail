@@ -33,6 +33,7 @@ import pkg/sunholo/todo/list as Todo (parse, progress, take, tool)
 import pkg/sunholo/skills/file as Skills (tool)
 import pkg/sunholo/mcp_servers/offer as Offer (Found)
 import pkg/sunholo/mcp_servers/pool as Pool (find)
+import pkg/sunholo/documents/tool as Documents (offered)
 import pkg/sunholo/web_pages/web as WebTools (keyNames)
 import pkg/sunholo/skills/folder as SkillFolder (open)
 import pkg/sunholo/coding_tools/calls (decodeAction, describe, change, schemas)
@@ -51,7 +52,7 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
   }
 }
 
-func builtIns(s: Setup) -> [ToolSchema] ! {FS} = schemas(s.edit) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools())
+func builtIns(s: Setup) -> [ToolSchema] ! {FS} = Documents.offered(schemas(s.edit)) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools())
 
 -- The extensions, and after them the tools the model made for itself. Only files that changed are read again.
 export func load(s: Setup, old: [Extension]) -> [Extension] ! {FS, Process} {
@@ -122,14 +123,14 @@ func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env,
     SkillFolder.open(s.skills, c.arguments)
   } else if s.web.on && (c.name == "web_fetch" || c.name == "web_search") then {
     started(s.json, "${c.name} ${clip(c.arguments, 200)}", "Net", "")
-    match WebTools.call(s.web.search, c.name, c.arguments) { Some(out) => out, None => "error: there is nothing to search the web with" }
+    match WebTools.callWith(s.ocr, s.web.search, c.name, c.arguments) { Some(out) => out, None => "error: there is nothing to search the web with" }
   } else if startsWith(c.name, "mcp__") then {
     started(s.json, "${c.name} ${clip(c.arguments, 200)}", "Process, Net", "")
     match Pool.callWithCards(s.mcp.place, s.mcp.found, mostTools(), c.name, c.arguments) { Some(a) => showCards(s, a), None => "error: there is no tool ${c.name}" }
   } else {
     let action = decodeAction(c.name, c.arguments)
     started(s.json, describe(action), effectsOf(action), change(action))
-    let done = saving(s.undo, fileOf(action), \_. run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir :: ownFolders(s), keep: s.keep }))
+    let done = saving(s.undo, fileOf(action), \_. run(action, { ailang: s.ailang, edit: s.edit, seen: "${s.session}.seen", ext: s.extDir :: ownFolders(s), keep: s.keep, documents: { ocr: s.ocr, keep: "${s.session}.documents" } }))
     if done.problem == "" then () else note(s.json, done.problem)
     done.result
   }

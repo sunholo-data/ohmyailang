@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T13:17:58.23013Z",
+  "generated_at": "2026-12-29T14:23:03.648452Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -37,7 +37,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:8def9f226ffee79b52bfd49c872084e6d3491651e66ff87cb97c7a93ea27583e",
+      "content_hash": "sha256:880f2447e87cdd098ab4757407126ada3577ef5335308fdbf1b4ab2a0536f338",
       "effects": [
         "AI",
         "Clock",
@@ -169,7 +169,7 @@
       "interface_hash": "sha256:5e6b18e93aa698f217e4a7457aa6d7fe12e52cc0c1650ace24cb195295b9d9b4",
       "name": "sunholo/ailang_parse",
       "source": "registry",
-      "version": "0.80.0"
+      "version": "0.81.1"
     },
     {
       "ailang": ">=1.7.0",
@@ -244,6 +244,27 @@
       "name": "sunholo/compaction",
       "source": "registry",
       "version": "0.2.1"
+    },
+    {
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:3be88659bdd754172940bc0636befd46624cef487193f5ad9ffe4641b51dbc20",
+      "effects": [
+        "FS",
+        "IO",
+        "Process"
+      ],
+      "exports": [
+        "sunholo/documents/kind",
+        "sunholo/documents/ocr",
+        "sunholo/documents/page",
+        "sunholo/documents/part",
+        "sunholo/documents/read",
+        "sunholo/documents/tool"
+      ],
+      "interface_hash": "sha256:b5e805477c00492c48de5f2666bcf767f062a2c0e445364294b27d2dc1f9b49a",
+      "name": "sunholo/documents",
+      "source": "registry",
+      "version": "0.1.0"
     },
     {
       "ailang": ">=1.7.0",
@@ -457,7 +478,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:e654365d3f90d5467d0fe608e7868ccaed862bb29550bfe3d900524940111025",
+      "content_hash": "sha256:714be59435a6c106cf9ac3eb7694260fdfd3f272a19004f00faa62c055763fd6",
       "effects": [
         "Env",
         "FS",
@@ -472,7 +493,7 @@
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.6.3"
+      "version": "0.7.0"
     },
     {
       "ailang": ">=1.7.0",
@@ -628,7 +649,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:00eafebfd4834370fddb67c43381f91ae94b4a9bd2cd5c14b0a6cb557a6f8696",
+      "content_hash": "sha256:d1550ff60439b0ee91abe4204f93e4682fa86a95472bebeebe3a6fe434381116",
       "effects": [
         "Env",
         "FS",
@@ -645,7 +666,7 @@
       "interface_hash": "sha256:e0971c3fb72440343687fc800eab851077297fb6df9ea963be2bc337903c0e22",
       "name": "sunholo/web_pages",
       "source": "registry",
-      "version": "0.1.1"
+      "version": "0.2.0"
     },
     {
       "ailang": ">=1.7.0",

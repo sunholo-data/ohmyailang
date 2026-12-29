@@ -107,13 +107,23 @@ Servers get none of your keys, or other variables of yours, unless `env` names t
 
 ![A PDF read from the web](assets/web.png)
 
-The model can read a web page: `web_fetch` gives it the main part as Markdown. It reads PDFs (with `pdftotext` and
-`pdftohtml` from poppler), Office files and e-books the same way, on your machine. With a key for [Ollama](https://ollama.com), Brave, Exa or Tavily
+The model can read a web page: `web_fetch` gives it the main part as Markdown, and documents as [below](#documents). With a key for [Ollama](https://ollama.com), Brave, Exa or Tavily
 in `OLLAMA_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY` or `TAVILY_API_KEY`, it can search too. The first key it finds is used; `--search exa`
 or `WEB_SEARCH=exa` chooses, and `off` turns searching off. `--no-web` turns off both.
 
 A page can try to talk the model into something. The model is told that others wrote it, but nothing enforces that. Searches go to the
-service you chose. Pages that a browser must draw first, scanned PDFs and pages behind a sign-in can't be read this way.
+service you chose. Pages that a browser must draw first and pages behind a sign-in can't be read this way.
+
+## Documents
+
+`read` gives the model a PDF, Word, Excel, PowerPoint, OpenDocument, RTF or e-book file as Markdown, on your machine and without another model.
+PDFs need [poppler](https://poppler.freedesktop.org) (`brew install poppler`).
+
+Scanned pages and pictures of text are read too, if you have [uv](https://docs.astral.sh/uv). The first one makes uv fetch a small OCR program; it
+gets none of your keys. `OMA_OCR=docling` uses [docling](https://github.com/docling-project/docling), which finds headings but is some GB,
+slower, and may leave out a table that it takes for a picture. `OMA_OCR=off` turns this off.
+
+The model can't write to a document with `write` or `edit`, which would spoil it.
 
 ## The to-do list and questions
 

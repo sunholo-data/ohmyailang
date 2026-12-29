@@ -6,22 +6,27 @@ import std/ai (ToolSchema)
 import std/fs (readFileResult)
 import std/json (Json, decode, encode, getString, getArray, jo, ja, kv, js)
 import std/list (any, filter, filterMap, map)
-import std/option (Option, Some, None, getOrElse)
+import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Ok, Err)
 import std/string (endsWith, join, split, startsWith)
 import pkg/sunholo/coding_tools/calls (Action, Read, Write, Edit, EditLines, Bash, Bad)
 import pkg/sunholo/coding_tools/check (ailangCheck)
 import pkg/sunholo/coding_tools/run (buildNames, run as runTool)
+import pkg/sunholo/documents/kind (kindOf)
+import pkg/sunholo/documents/read (Reader)
+import pkg/sunholo/documents/tool as Documents (answer)
 
--- Files in the folders `ext` are checked by the extension loader, not here.
-export type Place = { ailang: string, edit: string, seen: string, ext: [string], keep: [string] }
+-- Files in the folders `ext` are checked by the extension loader, not here. `documents` reads PDFs, Office files and the like.
+export type Place = { ailang: string, edit: string, seen: string, ext: [string], keep: [string], documents: Reader }
 
 -- The environment variables that commands, extensions and MCP servers get besides PATH, HOME and the like. The person adds
 -- more by name in OMA_KEEP. They get no others, so no keys.
 export pure func kept(more: string) -> [string] = buildNames() ++ filter(\n. n != "", split(join(" ", split(more, ",")), " "))
 
-export func run(a: Action, at: Place) -> string ! {FS, Process} =
-  runTool(a, { edit: at.edit, seen: at.seen, keep: at.keep }, \path text. if any(\d. d != "" && startsWith(path, "${d}/"), at.ext) then "" else ailangCheck(at.ailang, path, text))
+export func run(a: Action, at: Place) -> string ! {FS, Process} {
+  let document = match a { Read(p, from, _) => Documents.answer(at.documents, p, from), _ => Documents.refusal(fileOf(a)) }
+  match document { Some(said) => said, None => runTool(a, { edit: at.edit, seen: at.seen, keep: at.keep }, \path text. if any(\d. d != "" && startsWith(path, "${d}/"), at.ext) then "" else ailangCheck(at.ailang, path, text)) }
+}
 
 export pure func encodeSchemas(ts: [ToolSchema]) -> string = encode(ja(map(\t. jo([kv("name", js(t.name)), kv("description", js(t.description)), kv("parameters", js(t.parameters))]), ts)))
 
@@ -42,9 +47,9 @@ export pure func fileOf(a: Action) -> string tests [(Write("a", ""), "a"), (Read
 }
 
 -- What a call may touch, written as AILANG writes a function's effects. Saving AILANG code also checks it.
-export pure func effectsOf(a: Action) -> string tests [(Read("a", 1, 2), "FS"), (Write("a.ail", ""), "FS, Process"), (Bash("ls", 1), "Process"), (Bad("x"), "")] {
+export pure func effectsOf(a: Action) -> string tests [(Read("a", 1, 2), "FS"), (Read("a.pdf", 1, 2), "FS, Process"), (Write("a.ail", ""), "FS, Process"), (Bash("ls", 1), "Process"), (Bad("x"), "")] {
   match a {
-    Read(_, _, _) => "FS",
+    Read(p, _, _) => if isSome(kindOf(p)) then "FS, Process" else "FS",
     Write(p, _) => saving(p),
     Edit(p, _, _) => saving(p),
     EditLines(p, _, _) => saving(p),

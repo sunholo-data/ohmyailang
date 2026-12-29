@@ -36,6 +36,7 @@ import pkg/sunholo/todo/list as Todo (Item)
 import pkg/sunholo/mcp_servers/config (ailang)
 import pkg/sunholo/mcp_servers/pool as Pool (read)
 import pkg/sunholo/mcp_servers/signin (signIn, signOut)
+import pkg/sunholo/documents/ocr (Ocr, ocrNamed)
 import pkg/sunholo/web_pages/web as WebTools (keyNames)
 import pkg/sunholo/undo/journal (Report, news, rows as undoRows)
 import pkg/sunholo/undo/store as Undo (undo, redo, depth)
@@ -367,10 +368,17 @@ func open(o: Options, home: string, c: Choice, screen: bool) -> int ! {IO, FS, E
     note(o.json, e)
     1
   },
-  Ok(search) => openWith(o, home, c, screen, search)
+  -- What reads pictures of text: small, docling or off.
+  Ok(search) => match ocrNamed(getEnvOr("OMA_OCR", "")) {
+    Err(e) => {
+      note(o.json, "OMA_OCR: ${e}")
+      1
+    },
+    Ok(ocr) => openWith(o, home, c, screen, search, ocr)
+  }
 }
 
-func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[Search]) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net, Rand} {
+func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[Search], ocr: Ocr) -> int ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net, Rand} {
   let model = c.model
   let skills = skillsFor(o, home, getEnvOr("OMA_CWD", ""))
   match begin(o, home, getEnvOr("OMA_CWD", ""), c, skills) {
@@ -400,7 +408,7 @@ func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[
       let _ = match own { Some(p) if not screen => (match Own.untold(p, path) { "" => Ok(()), text => append(path, fromHarness(text)) }), _ => Ok(()) }
       -- `oma "do this"` ends with its answer, so nobody would hear from a job.
       let owner = if not o.background || o.helper then 0 else if o.watcher > 0 then o.watcher else if trim(o.prompt) == "" then getPid() else 0
-      let s = { jobs: if owner == 0 then None else Some({ dir: "${path}.jobs", owner: owner, keep: keep }), user: home, keep: keep, mcp: { place: place, servers: servers, found: found }, mcpFlags: mcpFlags(o), apps: o.apps, aside: o.aside, web: { on: o.web, search: search, flags: webFlags(o) }, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: match provider(model) { "claude" => getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1"), "gemini" => getEnvOr("OMA_GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"), "vertex" => getEnvOr("OMA_VERTEX_URL", ""), _ => getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }, extFiles: o.files, extDir: extensionDir(o, home), own: own, json: o.json, context: o.context }
+      let s = { jobs: if owner == 0 then None else Some({ dir: "${path}.jobs", owner: owner, keep: keep }), user: home, keep: keep, mcp: { place: place, servers: servers, found: found }, mcpFlags: mcpFlags(o), apps: o.apps, aside: o.aside, web: { on: o.web, search: search, flags: webFlags(o) }, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: match provider(model) { "claude" => getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1"), "gemini" => getEnvOr("OMA_GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"), "vertex" => getEnvOr("OMA_VERTEX_URL", ""), _ => getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }, extFiles: o.files, extDir: extensionDir(o, home), own: own, json: o.json, context: o.context, ocr: ocr }
       if trim(o.prompt) != "" then {
         let (code, _) = reply(s, [], o.prompt)
         Pool.stop(place, servers)
