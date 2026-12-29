@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T10:26:39.33291Z",
+  "generated_at": "2026-12-29T10:42:21.082251Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -18,8 +18,7 @@
       "interface_hash": "sha256:a9c0a1f6a2bf7f3cb4e7f973ffbf64a1e30816d2c13744962741f67191501c09",
       "name": "sunholo/a2ui",
       "overridden_from": [
-        "sunholo/ailang_parse@0.79.0->0.2.0",
-        "sunholo/mcp_servers@0.7.0->path"
+        "sunholo/ailang_parse@0.79.0->0.2.0"
       ],
       "source": "registry",
       "version": "0.4.0"
@@ -353,7 +352,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:98159fabc2aab46dd28f17ebdecda28b4ca15c5ee7e0220ddfb1637eea72fae1",
+      "content_hash": "sha256:13df553873d371a17e19d4133ffdee573fffa1d17da44c0d4071d0b779ad1900",
       "effects": [
         "Clock",
         "Env",
@@ -370,13 +369,12 @@
       ],
       "interface_hash": "sha256:a315798580880338ce81232eb0ddc88b8d5f10c8338703cb58137f2f58fa5390",
       "name": "sunholo/mcp_apps",
-      "path": "../a2/packages/mcp-apps",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
       "ailang": ">=1.0.0-rc.4",
-      "content_hash": "sha256:9d74b16a063a581041582f4710dfd97d8071fe6491ab3cec2943117ad732479d",
+      "content_hash": "sha256:e5fd25376ce69d5af3100ab003a17f8902cbee5542dc84285995616f255ff382",
       "effects": [
         "Env",
         "IO",
@@ -389,8 +387,7 @@
       ],
       "interface_hash": "sha256:94861610ad7bf0e45066718a865b0bcc988e1efb33b8d384a73b98ce5264bb05",
       "name": "sunholo/mcp_client",
-      "path": "../a2/packages/mcp-client",
-      "source": "path",
+      "source": "registry",
       "version": "0.3.0"
     },
     {
@@ -411,8 +408,7 @@
       ],
       "interface_hash": "sha256:9f2d45b96c9f780f5e85beacec83783eddf6f6c148765db57ed9b5aa0ea5b134",
       "name": "sunholo/mcp_login",
-      "path": "../a2/packages/mcp-login",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
@@ -439,8 +435,7 @@
       ],
       "interface_hash": "sha256:4dead66f0adadcc6e2b2667fa9e1b007d16db071faa0e6c20f586c5f579cba22",
       "name": "sunholo/mcp_servers",
-      "path": "../a2/packages/mcp-servers",
-      "source": "path",
+      "source": "registry",
       "version": "0.7.0"
     },
     {
@@ -464,7 +459,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:04480102110862dc22e8f97bcb30fb77df8e6c7639662f0d9e2a80c206d85225",
+      "content_hash": "sha256:f1800dfc4a0ffe1ecf85022a30cc5852ba843c752c9728f6c375b808ec31aa87",
       "effects": [
         "Env",
         "FS",
@@ -479,7 +474,7 @@
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.6.0"
+      "version": "0.6.1"
     },
     {
       "ailang": ">=1.7.0",

@@ -17,10 +17,10 @@ modules = ["ohmyailang/text"]
 "sunholo/coding_tools" = "0.2.0"
 "sunholo/compaction" = "0.2.1"
 "sunholo/extensions" = "0.2.0"
-"sunholo/mcp_apps" = { path = "../a2/packages/mcp-apps" }
-"sunholo/mcp_servers" = { path = "../a2/packages/mcp-servers" }
+"sunholo/mcp_apps" = "0.1.0"
+"sunholo/mcp_servers" = "0.7.0"
 "sunholo/model_choice" = "0.2.0"
-"sunholo/new_harness" = "0.6.0"
+"sunholo/new_harness" = "0.6.1"
 "sunholo/openai_responses" = "0.3.0"
 "sunholo/questions" = "0.1.0"
 "sunholo/sessions" = "0.2.1"
