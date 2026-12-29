@@ -112,10 +112,10 @@ def test_on_result_changes_what_the_model_sees(oma):
     assert oma.results()[0].startswith("bash said hi")
 
 
-def test_extensions_do_not_see_model_keys(oma):
-    (folder(oma) / "k.ail").write_text('module k\nimport std/env (getEnvOr)\n-- Key.\nexport func key(u: ()) -> string ! {Env} = "[${getEnvOr("OPENAI_API_KEY", "")}]"\n')
-    assert oma([{"tools": [["key", {}]]}, {"say": "ok"}], "hi", OPENAI_API_KEY="sk-secret") == 0
-    assert oma.results() == ["[]"]
+def test_extensions_see_only_the_variables_they_need(oma):
+    (folder(oma) / "k.ail").write_text('module k\nimport std/env (getEnvOr)\n-- Key.\nexport func key(u: ()) -> string ! {Env} = "[${getEnvOr("OPENAI_API_KEY", "")}${getEnvOr("DB_PASSWORD", "")}${getEnvOr("NAMED", "")}]"\n')
+    assert oma([{"tools": [["key", {}]]}, {"say": "ok"}], "hi", OPENAI_API_KEY="sk-secret", DB_PASSWORD="pw", NAMED="yes", OMA_KEEP="NAMED") == 0
+    assert oma.results() == ["[yes]"]
 
 
 def test_look_lists_functions_without_code(oma):

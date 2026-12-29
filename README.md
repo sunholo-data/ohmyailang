@@ -88,7 +88,7 @@ files only you can read, and renewed as needed. A service that knows only progra
 `"oauth": { "clientId": "...", "clientSecret": "${SECRET}", "callbackPort": 8765 }` beside `url`.
 
 A server is a program someone else wrote, and it runs as you. A project's own `.mcp.json` is used only if you name it: `--mcp .mcp.json`.
-Servers don't get your model or search keys unless `env` names them.
+Servers get none of your keys, or other variables of yours, unless `env` names them: `"env": { "GITHUB_TOKEN": "${GITHUB_TOKEN}" }`.
 
 ## The web
 
@@ -271,7 +271,10 @@ The model can `read`, `write`, `edit`, `bash`, `grep` and `glob`. After it chang
 result includes what `ailang check` says, and `ailang verify` if the file has contracts.
 
 `AGENTS.md`, or else `CLAUDE.md`, is read from the current folder up to the repository root. Sessions are
-saved in `~/.oma/sessions`. Commands don't see the model and search API keys in your environment.
+saved in `~/.oma/sessions`.
+
+Commands, extensions and MCP servers get `PATH`, `HOME` and what compilers need of your environment, and nothing else, so none of your keys.
+To give them more, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. This is no sandbox: they can still read your files.
 
 The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
 `anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).

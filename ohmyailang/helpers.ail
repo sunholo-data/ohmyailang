@@ -12,6 +12,7 @@ import std/result (Result, Ok, Err)
 import std/string (join, trim)
 import pkg/sunholo/subagents/pool (Ended, Job, runAll)
 import pkg/sunholo/subagents/task as Task (Outcome, Rules, Task, brief, parse, tool)
+import pkg/sunholo/worker_rpc/env (InheritAll)
 import ohmyailang/model (Setup)
 import ohmyailang/models (named)
 import pkg/sunholo/model_choice/list (Choice, Listed, pick)
@@ -34,7 +35,8 @@ pure func modelFor(s: Setup, t: Task, list: [Listed]) -> Choice {
   match (filter(\m. m.name == said, list), pick(said, list)) { (_ :: _, Ok(c)) => c, _ => { model: s.model, effort: s.effort } }
 }
 
-pure func job(s: Setup, t: Task, session: string, c: Choice) -> Job = { name: t.name, command: "${s.home}/bin/oma", arguments: "--json" :: flags(s, t, session, c) }
+-- A helper needs the model key, so it gets everything. What it runs gets as little as here.
+pure func job(s: Setup, t: Task, session: string, c: Choice) -> Job = { name: t.name, command: "${s.home}/bin/oma", arguments: "--json" :: flags(s, t, session, c), env: InheritAll }
 
 -- The command for a helper in the background. It prints only the helper's answer, or the end of what went wrong.
 export func inBackground(s: Setup) -> ((string, string) -> [string]) ! {FS, Clock} {

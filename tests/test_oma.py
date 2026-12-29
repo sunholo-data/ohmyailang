@@ -100,9 +100,15 @@ def test_ailang_files_come_back_checked(oma):
     assert "ailang check failed" in broken
 
 
-def test_commands_do_not_see_model_keys(oma):
-    assert oma([{"tools": [["bash", {"command": "env"}]]}, {"say": "ok"}], "go", OPENAI_API_KEY="sk-secret", KEEP="kept") == 0
-    assert "kept" in oma.results()[0] and "sk-secret" not in oma.results()[0]
+def test_commands_see_only_the_variables_they_need(oma):
+    env = {"OPENAI_API_KEY": "sk-secret", "DB_PASSWORD": "pw-secret", "GOPATH": "go-path", "GH_TOKEN": "named-1", "AWS_PROFILE": "named-2"}
+    look = [{"tools": [["bash", {"command": "env"}]]}, {"say": "ok"}]
+    assert oma(look, "go", **env) == 0
+    few = oma.results()[-1]
+    assert oma(look, "go", OMA_KEEP="GH_TOKEN, AWS_PROFILE", **env) == 0
+    more = oma.results()[-1]
+    assert "HOME=" in few and "go-path" in few and "secret" not in few + more and "named" not in few
+    assert "GH_TOKEN=named-1" in more and "AWS_PROFILE=named-2" in more
 
 
 def test_tries_again_after_an_outage(oma):
