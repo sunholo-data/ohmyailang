@@ -11,17 +11,17 @@ license = "Apache-2.0"
 modules = ["ohmyailang/text"]
 
 [dependencies]
-"sunholo/gemini_messages" = { path = "../pub/packages/gemini-messages" }
-"sunholo/anthropic_messages" = "0.2.0"
+"sunholo/gemini_messages" = "0.1.0"
+"sunholo/anthropic_messages" = "0.3.0"
 "sunholo/coding_tools" = "0.1.1"
-"sunholo/compaction" = { path = "../pub/packages/compaction" }
+"sunholo/compaction" = "0.2.1"
 "sunholo/extensions" = "0.1.0"
 "sunholo/mcp_servers" = "0.3.0"
-"sunholo/model_choice" = { path = "../pub/packages/model-choice" }
-"sunholo/new_harness" = "0.2.0"
-"sunholo/openai_responses" = "0.2.0"
+"sunholo/model_choice" = "0.2.0"
+"sunholo/new_harness" = "0.3.0"
+"sunholo/openai_responses" = "0.3.0"
 "sunholo/questions" = "0.1.0"
-"sunholo/sessions" = { path = "../pub/packages/sessions" }
+"sunholo/sessions" = "0.2.1"
 "sunholo/skills" = "0.1.0"
 "sunholo/subagents" = "0.2.0"
 "sunholo/tern_surface" = "0.1.0"

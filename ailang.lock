@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T07:05:50.929128Z",
+  "generated_at": "2026-12-29T07:38:02.314957Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -153,20 +153,22 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:1860771ea318ee950df0a02ee0de532db799ba99f965de0b1e150263ecef3a8c",
+      "content_hash": "sha256:48e060814f09337d65063f4a546117a48366e357208886fc331834c866f030fd",
       "effects": [
+        "AI",
         "Env",
         "IO",
         "Stream"
       ],
       "exports": [
         "sunholo/anthropic_messages/client",
+        "sunholo/anthropic_messages/transport",
         "sunholo/anthropic_messages/wire"
       ],
-      "interface_hash": "sha256:5387fc754b80a0cc5de878aecdcf033e83f88901eea766a70e23100f8073e94a",
+      "interface_hash": "sha256:db63e851a54d014676cba8cdf5ddd212203ade922c8078dfa56a39775512a6a3",
       "name": "sunholo/anthropic_messages",
       "source": "registry",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     {
       "ailang": ">=1.3.0",
@@ -220,8 +222,7 @@
       ],
       "interface_hash": "sha256:3aada14c95a8332696c8a979923f09bbb0e40447d73c1129bc2d66d9e373f322",
       "name": "sunholo/compaction",
-      "path": "../pub/packages/compaction",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.1"
     },
     {
@@ -273,8 +274,7 @@
       ],
       "interface_hash": "sha256:22db0a58575c0664a3b1643c7010aa1c1619097b3b106196041e68674490ef39",
       "name": "sunholo/gcp_auth",
-      "path": "../pub/packages/gcp-auth",
-      "source": "path",
+      "source": "registry",
       "version": "0.8.1"
     },
     {
@@ -312,8 +312,7 @@
       ],
       "interface_hash": "sha256:f18093f4ebf3e4f34e629b92f24fc88b312b28689833c9bf445d15ccb6887586",
       "name": "sunholo/gemini_messages",
-      "path": "../pub/packages/gemini-messages",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
@@ -409,13 +408,12 @@
       ],
       "interface_hash": "sha256:cd300ac0f44ea563601dec0371e891ee1db4082ede7e775998f02a17026633ec",
       "name": "sunholo/model_choice",
-      "path": "../pub/packages/model-choice",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:8e6e0c533e2fa31477a6e5c2c821a1b16130cccc6d7bb3aa69323eab7f00238b",
+      "content_hash": "sha256:ac877b4fb1ced61fb2babf9a098036f20b893c9609a61e21ed1a46bc6e04d9cd",
       "effects": [
         "Env",
         "FS",
@@ -430,24 +428,26 @@
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:70b5b8dd473d35944eac6af9b95bf48de0279cb717684eefc3fbeb9a91d6703c",
+      "content_hash": "sha256:65a41fa73ddb476efc33243865f3eb5207d615a79a18682f8fa902033fd98db6",
       "effects": [
+        "AI",
         "Env",
         "IO",
         "Stream"
       ],
       "exports": [
         "sunholo/openai_responses/client",
+        "sunholo/openai_responses/transport",
         "sunholo/openai_responses/wire"
       ],
-      "interface_hash": "sha256:604f6fabfabf0b3c9a2fe6cd3e6371514b89e440fab5d998d5e83463dc84e3c1",
+      "interface_hash": "sha256:f61510b6ed6176d00d1f455f1310c5a30582408f2ccf8d378c12ed4e1412e11e",
       "name": "sunholo/openai_responses",
       "source": "registry",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     {
       "ailang": ">=1.3.0",
@@ -476,8 +476,7 @@
       ],
       "interface_hash": "sha256:4b53ffb30baed4be40fd2e171e626dfda440eca2c2ed69226236042f42524f03",
       "name": "sunholo/sessions",
-      "path": "../pub/packages/sessions",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.1"
     },
     {
