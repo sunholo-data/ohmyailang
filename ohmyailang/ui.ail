@@ -35,8 +35,8 @@ import pkg/sunholo/terminal_ui/input_box (Input, insert, erase, delete, move, bo
 import ohmyailang/permit (choices, folderOf)
 import pkg/sunholo/permissions/relay as Relay (reply)
 import pkg/sunholo/permissions/rule (Always, No, Once, answer)
-import ohmyailang/pieces (Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts)
-import ohmyailang/tern (Page, start, bottom, pieces, surface, css, ready, home, did)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts)
+import ohmyailang/tern (Page, start, bottom, pieces, surface, css, ready, home, did, verdict)
 import pkg/sunholo/tern_surface/events (read, Hello, Attributes)
 import pkg/sunholo/tern_surface/surface (hello, listen as openSurface, close, style, frame, picture)
 import ohmyailang/view (changeRows, short)
@@ -158,7 +158,8 @@ pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [st
     Shown(t, _) => also(state, map(\l. "${gold("  ┃")} ${l}", cardRows(t, edge(u) - 4)) ++ [""]),
     Note(t) => also(state, map(gold, wrapAll(t, edge(u)))),
     -- All of it: an end that is cut off could be what matters.
-    Asking(t) => also(state, map(gold, flatMap(\l. wrap(l, edge(u)), split(plain(t), "\n")))),
+    Asking(t, scope) => also(state, map(gold, flatMap(\l. wrap(l, edge(u)), split(plain("${t}\n${choices(scope)}"), "\n")))),
+    Answered(_, t) => also(state, [dim(firstRow(t, edge(u)))]),
     -- The terminal wraps it, so it stays one address.
     Link(url) => also(state, [plain(url)]),
     Hint(ls) => also(state, map(\l. dim(firstRow(l, edge(u))), ls)),
@@ -187,7 +188,7 @@ pure func facts(u: Ui) -> Facts = { model: shown(u.model), place: u.launch.place
 
 -- ---- What a run says ----
 
-pure func asking(q: Asked) -> Piece = Asking("${q.what}\n${choices(q.scope)}")
+pure func asking(q: Asked) -> Piece = Asking(q.what, q.scope)
 
 pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = match state {
   (u, out) => match (getString(j, "helper"), getString(j, "doing")) {
@@ -244,6 +245,11 @@ pure func replied(u: Ui, reply: string) -> Ui = match (u.page, read(reply)) {
   (Some(p), Some(e)) => match did(p, u.input, e) { (q, i) => { u | page: Some(q), input: i } },
   _ => u
 }
+
+-- A click on the buttons under a question, as the answer that could be typed.
+pure func clicked(u: Ui, reply: string) -> string = match (u.page, read(reply)) { (Some(p), Some(e)) => verdict(p, e), _ => "" }
+
+func told(u: Ui, reply: string) -> Ui ! {IO, FS, Clock} = match clicked(u, reply) { "" => replied(u, reply), words => decide(u, words) }
 
 -- ---- Apps ----
 
@@ -367,8 +373,8 @@ func decide(u: Ui, words: string) -> Ui ! {IO, FS, Clock} = match u.asked {
   [] => u,
   q :: rest => {
     let a = answer(words)
-    let said = match a { Once => "Allowed.", Always => "Allowed for this session: ${plain(q.scope)}.", No(_) => "Not allowed." }
-    let news = match Relay.reply(folderOf(u.session), q.id, a) { Ok(_) => Hint([said]), Err(e) => Note("The answer could not be passed on: ${e}") }
+    let said = match a { Once => Answered("once", "Allowed."), Always => Answered("session", "Allowed for this session: ${plain(q.scope)}."), No(_) => Answered("denied", "Not allowed.") }
+    let news = match Relay.reply(folderOf(u.session), q.id, a) { Ok(_) => said, Err(e) => Note("The answer could not be passed on: ${e}") }
     draw({ u | asked: rest }, news :: (match rest { n :: _ => [asking(n)], [] => [] }))
   }
 }
@@ -446,7 +452,8 @@ func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Env, Process, Stream, C
     Ok(Key(Text(t))) => keys(s, { u | input: insert(insert(u.input, "\n"), t) }),
     Ok(Key(Enter)) => keys(s, { u | input: insert(u.input, "\n\n") }),
     Ok(Resize(size)) => Again(submit({ u | columns: size.columns, rows: size.rows })),
-    Ok(Reply(t)) => enter(s, replied(u, t)),
+    -- A click after Enter is for what the screen showed before it, so it must not answer what Enter brings up.
+    Ok(Reply(t)) => if clicked(u, t) != "" then keys(s, told(submit(u), t)) else enter(s, replied(u, t)),
     Err(_) => Leave(submit(u)),
     _ => Again(submit(u))
   }
@@ -460,7 +467,7 @@ func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, 
   Key(Right) => keys(s, { u | input: move(u.input, 1) }),
   Key(Home) => keys(s, { u | input: { u.input | at: 0 } }),
   Key(End) => keys(s, { u | input: { u.input | at: length(u.input.text) } }),
-  Reply(t) => keys(s, replied(u, t)),
+  Reply(t) => keys(s, told(u, t)),
   Key(Tab) => keys(s, if inField(u) then inBox(u) else if u.input.text == "" then nextModel(u) else u),
   Key(Up) => keys(s, if inField(u) then u else recall(u, 1)),
   Key(Down) => keys(s, if inField(u) then u else recall(u, 0 - 1)),

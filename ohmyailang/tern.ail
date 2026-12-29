@@ -7,8 +7,8 @@ import std/list (any, map, foldl, filter, find, last)
 import std/math (intToFloat)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Ok)
-import std/string (split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
-import ohmyailang/pieces (Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts, Bottom)
+import std/string (contains, split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts, Bottom)
 import pkg/sunholo/a2ui/view (Surface, View, Card, Line, applyAll, tree, answer, pressed)
 import pkg/sunholo/terminal_ui/input_box (Input)
 import pkg/sunholo/terminal_ui/rows (plain)
@@ -23,18 +23,19 @@ type Sent = { node: string, surface: Surface }
 type Field = { node: string, box: Input }
 
 -- `n` numbers the nodes, `text` and `tool` are the open ones, `dock` what the bottom last said. Frame `sent` is the last one, Tern has
--- drawn `drawn`, and `held` waits until it has caught up.
-export type Page = { n: int, text: string, tool: string, toolBegan: int, changed: bool, dock: [string], sent: int, drawn: int, held: [Json], cards: [Sent], field: Option[Field] }
+-- drawn `drawn`, and `held` waits until it has caught up. `ask` is the node of the open question, and `about` what it is about.
+export type Page = { n: int, text: string, tool: string, toolBegan: int, changed: bool, dock: [string], sent: int, drawn: int, held: [Json], cards: [Sent], field: Option[Field], ask: string, about: string }
 
 export pure func surface() -> string = "oma"
 
 -- The picture is named by its SHA-256 (assets/logo.png.b64, decoded).
 export pure func logo() -> string = "de5eec3143ccda2653dd7c827fe0ef3f14d457a2e4dce9995de63f57e91f5fd6"
 
--- Only what Tern's theme has no word for: the brand's edge colours.
-export pure func css() -> string = ".oma-name{background:linear-gradient(90deg,#e73c17,#c08015);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700;font-size:22px;line-height:28px}[data-role='oma.logo']{width:112px;border:none;box-shadow:none;background:none}[data-id='box']{--accent:#dd6b20;--sf-c-accent:#dd6b20}[data-id='ed'].focused{border-color:#dd6b20}[data-role='oma.said']{border-left:3px solid #dd6b20;padding-left:12px;font-weight:600}[data-role='oma.run']{--accent:#dd6b20;width:100%;max-width:714px;margin:0 auto}"
+-- Only what Tern's theme has no word for: the brand's edge colours, and a question that is read before its buttons. Tern marks Allow with
+-- the Enter key, but an empty Enter is no answer here: it could have been on its way before the question came.
+export pure func css() -> string = ".oma-name{background:linear-gradient(90deg,#e73c17,#c08015);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700;font-size:22px;line-height:28px}[data-role='oma.logo']{width:112px;border:none;box-shadow:none;background:none}[data-id='box']{--accent:#dd6b20;--sf-c-accent:#dd6b20}[data-id='ed'].focused{border-color:#dd6b20}[data-role='oma.said']{border-left:3px solid #dd6b20;padding-left:12px;font-weight:600}[data-role='oma.run']{--accent:#dd6b20;width:100%;max-width:714px;margin:0 auto}[data-role='oma.ask'].st-ask{display:flex;flex-direction:column}[data-role='oma.ask'] .sf-tool-ask{order:3}[data-role='oma.ask'] .sf-tool-ask .sf-kbd{display:none}"
 
-export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBegan: 0, changed: false, dock: [], sent: 0, drawn: 0, held: [], cards: [], field: None }, [
+export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBegan: 0, changed: false, dock: [], sent: 0, drawn: 0, held: [], cards: [], field: None, ask: "", about: "" }, [
   add(surface(), "main", node("main", "col", [], [])),
   add(surface(), "dock", node("dock", "col", [], [
     node("run", "row", [kv("chatPart", js("working")), kv("hidden", jb(true)), kv("gap", js("sm")), kv("role", js("oma.run"))], [
@@ -91,6 +92,8 @@ pure func block(p: Page, kind: string, props: [{ key: string, value: Json }], ch
 
 pure func verb(what: string) -> (string, string) = match indexOf(what, " ") { Some(n) => (substring(what, 0, n), substring(what, n + 1, length(what))), None => (what, "") }
 
+pure func firstLine(t: string) -> string = match indexOf(t, "\n") { Some(n) => "${substring(t, 0, n)} …", None => t }
+
 pure func kindOf(name: string) -> string = match name { "bash" => "command", "read" => "path", "write" => "path", "edit" => "path", "grep" => "pattern", "glob" => "pattern", _ => "text" }
 
 pure func title(name: string) -> string = "${toUpper(substring(name, 0, 1))}${substring(name, 1, length(name))}"
@@ -132,14 +135,22 @@ export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Jso
     }
   },
   Note(t) => block(p, "text", [kv("spans", ja([span(t, "muted")])), kv("chatPart", js("notice"))], []),
-  Asking(t) => block(p, "text", [kv("spans", ja([span(t, "attention")])), kv("chatPart", js("notice"))], []),
+  Asking(what, scope) => {
+    let (head, body) = match indexOf(plain(what), "\n") { Some(n) => (substring(plain(what), 0, n), substring(plain(what), n + 1, length(plain(what)))), None => (plain(what), "") }
+    let id = "n${show(p.n)}"
+    block({ p | ask: id, about: if contains(head, "Run this") then firstLine(body) else head }, "tool", [
+      kv("name", js(if contains(head, "Run this") then "bash" else if contains(head, "Change ") then "edit" else "ask")), kv("title", js(head)), kv("status", js("ask")), kv("confirm", js("card")), kv("role", js("oma.ask")),
+      kv("ask", jo([kv("text", js("Or type what to do instead. \"Always\" is for this session: ${plain(scope)}."))]))
+    ], if body == "" then [] else [node("${id}w", "ansi", [kv("text", js(body))], [])])
+  },
+  Answered(how, said) => if p.ask == "" then (p, []) else ({ p | ask: "" }, [set(p.ask, [kv("status", js(if how == "denied" then "cancelled" else "done")), kv("title", js(said)), kv("target", js(p.about)), kv("approved", js(how)), kv("collapsible", jb(true)), kv("collapsed", jb(true)), kv("preview", jo([kv("lines", jint(4))]))])]),
   Link(url) => block(p, "text", [kv("spans", ja([jo([kv("t", js(url)), kv("href", js(url))])])), kv("chatPart", js("notice"))], []),
   Hint(ls) => block(p, "ansi", [kv("text", js(join("\n", filter(\l. l != "", ls)))), kv("chatPart", js("notice"))], []),
   Ended(failed, word, seconds) => {
     let (q, ops) = settled(p)
-    let open = if q.tool == "" then [] else [set(q.tool, [kv("status", js("cancelled"))])]
-    if failed then match block({ q | tool: "" }, "text", [kv("text", js("This run failed.")), kv("tone", js("error")), kv("chatPart", js("notice"))], []) { (r, more) => (r, ops ++ open ++ more) }
-    else ({ q | tool: "" }, ops ++ open)
+    let open = map(\id. set(id, [kv("status", js("cancelled"))]), filter(\id. id != "", [q.tool, q.ask]))
+    if failed then match block({ q | tool: "", ask: "" }, "text", [kv("text", js("This run failed.")), kv("tone", js("error")), kv("chatPart", js("notice"))], []) { (r, more) => (r, ops ++ open ++ more) }
+    else ({ q | tool: "", ask: "" }, ops ++ open)
   },
   Welcome => block(p, "card", [kv("chatPart", js("welcome")), kv("variant", js("bare"))], [
     node("hi", "row", [kv("gap", js("lg"))], [
@@ -185,6 +196,12 @@ export pure func home(p: Page, now: Input) -> (Page, Input) = match p.field {
       None => q
     }, f.box)
   }
+}
+
+-- A click on the open question's own buttons, as the word a person would type, or "". Those of a card have other names.
+export pure func verdict(p: Page, e: Event) -> string = match e {
+  Pressed(x) if p.ask != "" && x.id == p.ask => match x.act { "allow" => "y", "always" => "a", "deny" => "n", _ => "" },
+  _ => ""
 }
 
 -- `now` is what is being typed. A button puts its message into the box and sends nothing: a stranger's tool made the card, and the model

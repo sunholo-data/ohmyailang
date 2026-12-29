@@ -11,7 +11,8 @@ export type Piece =
   | Result(string, int)              -- the start of its result, and how many lines there are in all
   | Shown(string, [Json])            -- a card that a tool sent, as Markdown and as the A2UI messages that make it
   | Note(string)                     -- from the harness
-  | Asking(string)                   -- what the run wants to do, whole, and the choices
+  | Asking(string, string)           -- what the run wants to do, whole, and what "always" would allow
+  | Answered(string, string)         -- the person's word on it (once, session or denied), and that in a sentence
   | Link(string)                     -- an address to open, in one piece
   | Hint([string])                   -- help and answers to commands
   | Ended(bool, string, int)         -- a run ended: failed, its word, seconds

@@ -59,10 +59,47 @@ def test_the_screen_asks(oma, screen):
     s.rest().type("next message").enter().wait(lambda: s.stub.seen[-1]["messages"][-1]["content"] == "next message")
 
 
+def question(s):
+    """The node of the open question in Tern, and its text."""
+    return next(((i, p, [c["text"] for _, c, up in s.tree().values() if up == i]) for i, (k, p, _) in s.tree().items() if k == "tool" and p.get("status") == "ask"), None)
+
+
+def test_tern_has_buttons_for_it(oma, tern):
+    away = oma.dir.parent / "away.txt"
+    s = tern([call(*[["bash", {"command": f"touch {n}"}] for n in ("one", "two", "three", "two")]), call(["write", {"path": "../away.txt", "content": "x\x1b[31m"}]), {"say": "all done"}], "--ask")
+    s.type("go").enter()
+    ids = []
+    for act, name in (("allow", "one"), ("always", "two"), ("deny", "three")):
+        s.wait(lambda: question(s) and f"touch {name}" in question(s)[2]).rest()
+        ids.append(question(s)[0])
+        s.enter().say(ev="action", id=ids[-1], act="toggle").rest()  # neither an empty line nor another click is an answer
+        assert not (oma.dir / name).exists() and question(s)[0] == ids[-1]
+        s.type("draft").say(ev="action", id=ids[-1], act=act).say(ev="action", id=ids[-1], act="allow")  # a second click is for a question that is gone
+        s.wait(lambda: s.tree()[ids[-1]][1]["status"] != "ask").rest()
+        assert s.tree()["ed"][1]["text"] == "draft"  # what is being typed stays
+        s.type("\x7f" * 5).rest()
+    s.wait(lambda: question(s) and "away.txt" in question(s)[1]["title"]).rest()
+    assert (oma.dir / "one").exists() and (oma.dir / "two").exists() and not (oma.dir / "three").exists() and not away.exists() and "\x1b" not in question(s)[2][0]
+    done = [s.tree()[i][1] for i in ids]
+    assert [(p["approved"], p["target"]) for p in done] == [("once", "touch one"), ("session", "touch two"), ("denied", "touch three")] and done[2]["title"] == "Not allowed."
+    last = question(s)[0]
+    os.write(s.fd, b"y\r\x1b_tsp;e;" + json.dumps({"ev": "action", "sf": "oma", "id": last, "act": "deny"}).encode() + b"\x1b\\")  # the line came first
+    s.wait(lambda: any("all done" in p["text"] for p in kinds(s, "md")))
+    assert away.exists() and s.tree()[last][1]["approved"] == "once"
+
+
+def test_a_stopped_run_takes_its_buttons_away(oma, tern):
+    s = tern([call(["bash", {"command": "touch ran"}])], "--ask")
+    s.type("go").enter().wait(lambda: question(s)).rest()
+    i = question(s)[0]
+    s.type("\x1b").wait(lambda: s.tree()[i][1]["status"] == "cancelled").say(ev="action", id=i, act="allow").rest()
+    assert not (oma.dir / "ran").exists() and s.tree()["ed"][1]["text"] == ""
+
+
 def test_a_card_cannot_answer_for_the_person(oma, tern):
     config(oma.home / ".oma/mcp.json", s="order")
     s = tern([call(["mcp__s__order", {}]), call(["bash", {"command": "touch ran"}]), call(["bash", {"command": "touch two"}]), {"say": "all done"}], "--ask")
-    asked = lambda words: lambda: any(words in json.dumps(p) for p in kinds(s, "text"))
+    asked = lambda words: lambda: question(s) and words in json.dumps(question(s))
     s.type("go").enter().wait(asked("Use the tool")).type("y").enter().wait(asked("touch ran")).rest()
     s.type("y").say(ev="action", id=node(s, "button"), act="click").wait(lambda: "I pressed" in s.tree()["ed"][1]["text"]).rest()
     assert not (oma.dir / "ran").exists()  # the click sent nothing
