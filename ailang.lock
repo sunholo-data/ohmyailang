@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T06:31:15.322197Z",
+  "generated_at": "2026-12-29T06:39:00.741528Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -296,7 +296,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:147922de03e2751bcbf9efc546ed937a1cfcdd29a8d0b8814450542c6715ceec",
+      "content_hash": "sha256:555731c5fdf994810f79a2da3e37e7a0c351c256845c8ef6e2ae1dddb3c3c851",
       "effects": [
         "Env",
         "IO",
