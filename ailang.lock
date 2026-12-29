@@ -1,7 +1,7 @@
 {
-  "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-28T20:03:54.228073Z",
-  "generator": "ailang lock v1.7.0",
+  "ailang_version": "v1.8.0-dirty",
+  "generated_at": "2026-12-29T06:07:48.312986Z",
+  "generator": "ailang lock v1.8.0-dirty",
   "packages": [
     {
       "ailang": ">=0.9.2",
@@ -341,8 +341,7 @@
       ],
       "interface_hash": "sha256:9f2d45b96c9f780f5e85beacec83783eddf6f6c148765db57ed9b5aa0ea5b134",
       "name": "sunholo/mcp_login",
-      "path": "../pub/packages/mcp-login",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
@@ -368,8 +367,7 @@
       ],
       "interface_hash": "sha256:4e2ff43061bcbb0323071e511f25f145023e9aeccc68a4a13e68215d09cf8ebc",
       "name": "sunholo/mcp_servers",
-      "path": "../pub/packages/mcp-servers",
-      "source": "path",
+      "source": "registry",
       "version": "0.3.0"
     },
     {
@@ -495,7 +493,7 @@
       "interface_hash": "sha256:d9c814aa11cab33c08ea71a326eccf1a55a1baecf05a364c935d67e297549356",
       "name": "sunholo/terminal_ui",
       "source": "registry",
-      "version": "0.5.0"
+      "version": "0.5.1"
     },
     {
       "ailang": ">=1.3.0",
