@@ -29,7 +29,7 @@ modules = ["ohmyailang/text"]
 "sunholo/tern_surface" = "0.1.0"
 "sunholo/todo" = "0.1.0"
 "sunholo/undo" = "0.2.0"
-"sunholo/web_pages" = "0.1.0"
+"sunholo/web_pages" = { path = "../a2/packages/web-pages" }
 "sunholo/background_jobs" = "0.2.0"
 "sunholo/worker_rpc" = "0.2.0"
 "sunholo/terminal_ui" = "0.5.1"
@@ -39,7 +39,3 @@ max = ["IO", "FS", "Env", "AI", "Process", "Clock", "Stream", "SharedMem", "Net"
 
 [stability]
 level = "experimental"
-
-# ailang_parse, which web_pages uses, asks for an older a2ui. The part it uses is the same in both.
-[overrides]
-"sunholo/a2ui" = "0.4.0"

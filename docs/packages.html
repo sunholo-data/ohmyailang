@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width">
 <title>Harness packages at work</title>
 <meta name="claude:search" content="The packages Oh My AILANG is built from, each with a picture of what it does: recordings of a terminal that play as text, a chart of a conversation being shortened, and what three model APIs stream. Dark blue and orange-red.">
-<meta name="description" content="Twenty AILANG packages for building a coding agent, each shown at work: tools, helpers, undo, sessions, MCP, web pages, and three model APIs.">
+<meta name="description" content="Twenty-one AILANG packages for building a coding agent, each shown at work: tools, helpers, undo, sessions, MCP, web pages, and three model APIs.">
 <meta property="og:title" content="Harness packages at work">
-<meta property="og:description" content="Twenty AILANG packages for building a coding agent, each shown at work.">
+<meta property="og:description" content="Twenty-one AILANG packages for building a coding agent, each shown at work.">
 <meta property="og:image" content="https://www.sunholo.com/ohmyailang/demo/card.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.svg">
@@ -95,7 +95,7 @@ footer p{max-width:none}
 <header class="band top">
   <nav><a href="index.html"><img src="logo.svg" alt="">oma</a><a href="index.html#does">What it does</a><a href="index.html#packages">Build a harness</a><a href="index.html#install">Install</a><a href="https://github.com/sunholo-data/ailang-packages">GitHub</a></nav>
   <div class="intro">
-    <h1>Twenty parts of a harness, at work</h1>
+    <h1>Twenty-one parts of a harness, at work</h1>
     <p>Each is an AILANG package to plug into a harness of your own. The recordings are of the real programs in a real terminal. The model's replies are scripted, and long waits are cut short.</p>
   </div>
   <div class="jump" id="jump"></div>
@@ -138,7 +138,8 @@ footer p{max-width:none}
   };
 
   const picture = (name, note) => name === 'compaction' ? chart(PARTS[name]) : SERVICE[name] ? wire(name, PARTS[name])
-    : name === 'tern_surface' ? `<div class="window"><img class="tern" src="demo/tern-rich.png" width="1400" height="1204" loading="lazy" alt="An answer in Tern with a flow chart, a formula, a tip and a table"><p class="note">${note}</p></div>` : movie(note);
+    : name === 'tern_surface' ? `<div class="window"><img class="tern" src="demo/tern-rich.png" width="1400" height="1204" loading="lazy" alt="An answer in Tern with a flow chart, a formula, a tip and a table"><p class="note">${note}</p></div>` : name === 'mcp_apps' ? `<div class="window"><img class="tern" src="demo/app.png" width="1400" height="1546" loading="lazy" alt="A page with a slider for each part of a budget, a ring chart of the shares, and a line at the top that names the MCP server it comes from"><p class="note">${note}</p></div>`
+    : movie(note);
   const touch = t => t ? `May touch ${new Intl.ListFormat('en').format(t.split(', ').map(e => TOUCH[e]))}: <code>! {${t}}</code>` : 'Touches nothing, only computes: <code>! {}</code>';
   const part = ([name, , what, may, note]) => `<article id="${name}"><div><h3>${name}</h3><p>${what}</p><p class="touch">${touch(may)}</p><code class="get">ailang install sunholo/${name}</code><p class="links"><a href="${REPO}${name.replace('_', '-')}">Source and interface</a></p></div><figure>${picture(name, note)}</figure></article>`;
   document.getElementById('jump').innerHTML = GROUPS.map(g => `<a href="#${g.id}">${g.title}</a>`).join('');
