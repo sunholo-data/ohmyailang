@@ -31,6 +31,7 @@ import ohmyailang/model (Setup)
 import ohmyailang/permit (Nobody, Terminal, Through, folderOf, loadedFiles)
 import ohmyailang/tools (kept)
 import pkg/sunholo/compaction/log (fromHarness, message)
+import pkg/sunholo/progress/watch (start as watching)
 import pkg/sunholo/skills/file (Skill, catalog, rows as skillRows)
 import pkg/sunholo/skills/folder as SkillFolder (find, asked)
 import pkg/sunholo/questions/ask as Ask (shown)
@@ -264,7 +265,7 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
 }
 
 -- The model is told too, or it would believe its changes still stand.
-func turnedBack(s: Setup, exts: [Extension], r: Result[Report, string]) -> (int, [Extension]) ! {IO, FS} = match r {
+func turnedBack(s: Setup, exts: [Extension], r: Result[Report, string]) -> (int, [Extension]) ! {IO, FS, Clock} = match r {
   Err(e) => {
     note(s.json, e)
     (1, exts)
@@ -299,7 +300,7 @@ func work(s: Setup, exts: [Extension], prompt: string) -> (int, [Extension]) ! {
   },
   Ok(_) => {
     let _ = if s.aside == "" then Ok(()) else append(s.session, message("user", s.aside))
-    let (code, t, exts2) = turns(s, exts, { steps: 0, tokensIn: 0, cached: 0, thinking: 0, tokensOut: 0, stops: 0, uncounted: 0 })
+    let (code, t, exts2) = turns(s, exts, { steps: 0, tokensIn: 0, cached: 0, thinking: 0, tokensOut: 0, stops: 0, uncounted: 0, watch: watching() })
     if s.json then () else eprintln("oma: ${show(t.steps)} steps, ${show(t.tokensIn)} tokens in (${show(t.cached)} cached), ${show(t.tokensOut)} out, ${show(t.thinking)} thinking${if t.uncounted == 0 then "" else "; plus ${show(t.uncounted)} stopped part-way, which are billed but not counted here"}")
     (code, exts2)
   }

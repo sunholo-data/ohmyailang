@@ -1,0 +1,96 @@
+module ohmyailang/replay
+
+-- `oma replay`: tries other limits on a session that already happened, without a model. It only reads.
+import std/env (getArgs, getEnvOr)
+import std/fs (readFileResult)
+import std/io (println, eprintln, exit)
+import std/list (filterMap, foldl, forEachE, map, length as listLength)
+import std/option (Option, Some, None)
+import std/result (Result, Ok, Err)
+import std/string (stringToInt, startsWith)
+import pkg/sunholo/compaction/log (Entry)
+import pkg/sunholo/compaction/room (builtInPick, builtInSummary)
+import pkg/sunholo/progress/watch as Progress (start, step, nudge, told, hint, hinted)
+import pkg/sunholo/replay/run (Limit, Recorded, Report, Way, replay, steps)
+import pkg/sunholo/replay/table (name, table)
+import ohmyailang/session (entries, folder, latest)
+import ohmyailang/text (printable)
+import ohmyailang/watch (heard)
+
+type Wish = { file: string, limits: [int], events: bool }
+
+pure func usage() -> string = "usage: oma replay [SESSION.jsonl] [--context TOKENS]... [--events]\nWithout a session it takes the last one of this folder. Give --context more than once to compare limits."
+
+pure func parse(args: [string], w: Wish) -> Result[Wish, string]
+tests [
+  ((["a.jsonl", "--context", "5", "--context", "9", "--events"], { file: "", limits: [], events: false }), Ok({ file: "a.jsonl", limits: [5, 9], events: true })),
+  ((["--context", "no"], { file: "", limits: [], events: false }), Err("--context needs a number of tokens above 0"))
+] {
+  match args {
+    [] => Ok(w),
+    "--context" :: n :: rest => match stringToInt(n) { Some(k) if k > 0 => parse(rest, { w | limits: w.limits ++ [k] }), _ => Err("--context needs a number of tokens above 0") },
+    "--events" :: rest => parse(rest, { w | events: true }),
+    a :: rest => if startsWith(a, "-") || w.file != "" then Err(usage()) else parse(rest, { w | file: a })
+  }
+}
+
+-- When oma would have told the model that it goes round in circles, or that a tool would help.
+export pure func spoken(log: [Entry]) -> [string] {
+  foldl(\s calls. {
+    let w = step(s.w, map(\c. heard(c.call, c.result), calls))
+    let n = nudge(w, 0)
+    let h = hint(w)
+    let said = (if n == "" then [] else ["step ${show(w.steps)}: goes round in circles"]) ++ (if h == "" then [] else ["step ${show(w.steps)}: many throwaway scripts"])
+    let w2 = if n == "" then w else told(w)
+    { w: if h == "" then w2 else hinted(w2), out: s.out ++ said }
+  }, { w: Progress.start(), out: [] }, steps(log)).out
+}
+
+func say(line: string) -> () ! {IO} = println(printable(line))
+
+func show1(w: Way, r: Report) -> () ! {IO} {
+  say("\nRoom made, ${match w { Recorded => "as it was", _ => "with a limit of ${name(w)}" }}:")
+  if listLength(r.events) == 0 then say("  never") else forEachE(\e. say("  step ${show(e.step)}: ${e.what}"), r.events)
+}
+
+func go(w: Wish, text: string) -> int ! {IO} {
+  let log = entries(text)
+  let ways = Recorded :: map(\l. Limit(l), if listLength(w.limits) == 0 then [100000, 400000] else w.limits)
+  let all = map(\way. (way, replay(log, way, builtInPick, builtInSummary)), ways)
+  forEachE(say, table(all))
+  say("\nThe model's replies stay as they were: this shows what oma would do, not what the model would have done then.")
+  let lines = spoken(log)
+  say("\nWhere oma would speak up now:")
+  if listLength(lines) == 0 then say("  nowhere") else forEachE(\l. say("  ${l}"), lines)
+  if w.events then forEachE(\p. match p { (way, r) => show1(way, r) }, all) else ()
+  0
+}
+
+func run() -> int ! {IO, FS, Env} = match parse(getArgs(), { file: "", limits: [], events: false }) {
+  Err(e) => {
+    eprintln("oma: ${e}")
+    1
+  },
+  Ok(w) => {
+    let cwd = getEnvOr("OMA_CWD", "")
+    let file = if w.file != "" then Some(if startsWith(w.file, "/") then w.file else "${cwd}/${w.file}") else latest(folder(getEnvOr("HOME", ""), cwd), cwd)
+    match file {
+      None => {
+        eprintln("oma: this folder has no session yet; name a session file")
+        1
+      },
+      Some(f) => match readFileResult(f) {
+        Err(e) => {
+          eprintln("oma: ${printable(e)}")
+          1
+        },
+        Ok(text) => if listLength(entries(text)) == 0 then {
+          eprintln("oma: there is no conversation in ${printable(f)}")
+          1
+        } else go(w, text)
+      }
+    }
+  }
+}
+
+export func main() -> () ! {IO, FS, Env} = exit(run())

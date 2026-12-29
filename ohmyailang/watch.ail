@@ -1,0 +1,20 @@
+module ohmyailang/watch
+
+-- What sunholo/progress gets to see of each tool call: the files read or changed, or the shell command.
+import std/ai (ToolCall)
+import std/string (startsWith)
+import pkg/sunholo/coding_tools/calls (Read, Write, Edit, EditLines, Bash, decodeAction)
+import pkg/sunholo/progress/watch (Call)
+
+export pure func heard(c: ToolCall, result: string) -> Call {
+  let none = { reads: [], changes: [], command: "", result: result }
+  let changed = \path. if startsWith(result, "error:") then none else { none | changes: [path] }
+  match decodeAction(c.name, c.arguments) {
+    Read(path, _, _) => { none | reads: [path] },
+    Write(path, _) => changed(path),
+    Edit(path, _, _) => changed(path),
+    EditLines(path, _, _) => changed(path),
+    Bash(command, _) => { none | command: command },
+    _ => none
+  }
+}

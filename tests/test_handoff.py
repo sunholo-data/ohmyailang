@@ -31,7 +31,7 @@ def test_a_summary_stands_in_for_the_older_part(oma):
     assert [ASK in json.dumps(r) for r in oma.stub.seen] == [False] * 3 + [True] * 3
     assert "text1" in json.dumps(oma.stub.seen[3])
     after = texts(oma, 4)
-    assert after[1] == "please change x" and CUT in after[2] and SUMMARY in after and GO_ON in after[-1]
+    assert after[1] == "please change x" and CUT in after[2] and SUMMARY in after and GO_ON in after[-2] and "Counted by the harness" in after[-1]
     assert "text1 text1" not in json.dumps(oma.stub.seen[4]) and "summary further down" in after[2]
     assert after.index(SUMMARY) > 2 and "recall" in tools(oma, 4)
     assert oma.out.strip().endswith("done") and "a summary now stands in" in oma.err

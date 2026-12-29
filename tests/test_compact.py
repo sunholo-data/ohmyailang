@@ -48,7 +48,7 @@ def test_old_results_are_left_out_and_come_back_with_recall(oma):
 def test_a_reply_with_only_notes_does_not_end_the_job(oma):
     big(oma, "a", "b")
     assert oma([read("a"), read("b", **{"in": 2200}), {"say": "NOTES", "in": 4200}, {"say": "done"}], *LIMIT, "go") == 0
-    assert len(oma.stub.seen) == 4 and "Go on with the task" in oma.stub.seen[3]["messages"][-1]["content"]
+    assert len(oma.stub.seen) == 4 and "Go on with the task" in oma.stub.seen[3]["messages"][-2]["content"]
     assert left_out(oma.results())[0] and oma.out.strip().endswith("done")
 
 
