@@ -4,6 +4,7 @@ module ohmyailang/models
 -- sunholo/model_choice. bin/oma fetches a key, so that only the model worker gets it.
 import std/result (Result, Ok, Err)
 import pkg/sunholo/model_choice/list (Choice, Listed, entry, keyName)
+import pkg/sunholo/model_choice/size (limitFor, size)
 import pkg/sunholo/model_choice/store as Store (Harness)
 
 -- The lightest models of each provider, and one that is free.
@@ -11,6 +12,10 @@ pure func oma(home: string) -> Harness = {
   dir: "${home}/.oma", keyOf: keyName,
   builtIn: [entry("luna", "gpt-6-luna"), entry("haiku", "claude-haiku-5-5"), entry("flash-lite", "gemini-3.5-flash-lite"), entry("nemotron", "openrouter:nvidia/nemotron-3.5-lightning:free")]
 }
+
+-- At how many tokens to start making room. Large Ollama models get 400,000. The paid ones stay at 100,000, since every
+-- step sends it all, and some cost more above that.
+export func roomFor(model: string) -> int ! {Env, Net} = limitFor(size(model), 400000, 100000)
 
 export func named(home: string) -> [Listed] ! {FS} = Store.named(oma(home))
 

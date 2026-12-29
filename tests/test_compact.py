@@ -12,7 +12,7 @@ ASK = "first write down every fact"
 
 
 def noted(tokens=4200):
-    return {"say": "NOTES: 42", "tools": [["bash", {"command": "true"}]], "in": tokens}
+    return {"say": "NOTES: 42. " + "The files a and b hold lines of numbers. " * 3, "tools": [["bash", {"command": "true"}]], "in": tokens}
 
 
 def big(oma, *names, lines=400):
@@ -39,7 +39,7 @@ def test_old_results_are_left_out_and_come_back_with_recall(oma):
     assert ["recall" in tools(oma, i) for i in range(6)] == [False] * 4 + [True] * 2
     assert oma.err.count("made room: left out") == 1
     last = oma.stub.seen[5]["messages"]
-    assert last[1]["content"] == "remember 42" and any(m["content"] == "NOTES: 42" for m in last)
+    assert last[1]["content"] == "remember 42" and any((m["content"] or "").startswith("NOTES: 42") for m in last)
     asked = [c["id"] for m in last for c in m.get("tool_calls") or []]
     assert asked == [m["tool_call_id"] for m in last if m["role"] == "tool"] and len(asked) == 5
     assert oma.sessions()[0].read_text().count("a line 399") == 2  # the session lost nothing
@@ -60,6 +60,30 @@ def test_what_was_left_out_stays_out_after_a_resume(oma):
     assert oma([{"tools": [["recall", {"n": 9}], ["recall", {}]]}, {"say": "ok"}], "--resume", "more") == 0
     assert oma.stub.seen[0]["messages"][:len(sent)] == sent and "recall" in tools(oma, 0)
     assert "no tool result with that number" in oma.results()[3] and 'argument "n" is missing' in oma.results()[4]
+
+
+LOCAL = {"parameters": "num_ctx                        16384", "model_info": {"g.context_length": 262144}}
+CLOUD = {"model_info": {"d.context_length": 1048576}}
+
+
+@pytest.mark.parametrize("model,size,flags,limit", [
+    ("ollama:small", LOCAL, [], 12288), ("ollama:big:cloud", CLOUD, [], 400000), ("ollama:big:cloud", CLOUD, ["--context", "5000"], 5000),
+    ("ollama:big", CLOUD, [], 100000), ("ollama:gone", None, [], 100000), ("claude-haiku-5-5", CLOUD, [], 100000)])
+def test_the_limit_fits_the_model(oma, model, size, flags, limit):
+    oma.size = size
+    assert oma([{"say": "ok"}], "--json", "-m", model, *flags, "go", ANTHROPIC_API_KEY="sk-test") == 0, oma.err
+    assert [json.loads(l)["limit"] for l in oma.out.splitlines() if '"limit"' in l] == [limit]
+    assert oma.stub.asked == ([model[7:]] if model.startswith("ollama:") and not flags else [])
+
+
+def test_a_small_model_makes_room_in_time_and_no_notes_means_nothing_is_left_out(oma):
+    big(oma, "a", "b", lines=900)
+    oma.size = LOCAL
+    silent = {"say": "", "tools": [["bash", {"command": "true"}]], "in": 13000}
+    assert oma([read("a"), read("b"), silent, silent, noted(13000), {"say": "ok"}], "-m", "ollama:small", "go") == 0, oma.err
+    asked = [sum("Old tool results are about to be left out" in (m["content"] or "") or ASK in (m["content"] or "") for m in r["messages"]) for r in oma.stub.seen]
+    assert asked == [0, 0, 0, 1, 2, 2], (asked, oma.err)
+    assert left_out(oma.results(4))[:2] == [False, False] and True in left_out(oma.results(5))
 
 
 def test_nothing_happens_below_the_limit(oma):

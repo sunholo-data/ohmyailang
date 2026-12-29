@@ -71,6 +71,7 @@ def gemini(turn, i):
 class Stub:
     def __init__(self, script):
         self.script, self.seen, self.keys, self.sent, lock = script, [], [], 0, threading.Lock()
+        self.size, self.asked = None, []  # the answer of /api/show, and who was asked about
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -82,6 +83,9 @@ class Stub:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/show":  # what Ollama says about a model
+                    stub.asked.append(body["model"])
+                    return self.answer(200 if stub.size else 404, "application/json", json.dumps(stub.size or {"error": "no such model"}).encode())
                 with lock:
                     i = len(stub.seen)
                     stub.seen.append(body)

@@ -9,7 +9,7 @@ import std/json (getString)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
 import std/string (join, length, substring, startsWith, trim)
-import pkg/sunholo/compaction/log (message, toolResult)
+import pkg/sunholo/compaction/log (fromHarness, message, toolResult)
 import pkg/sunholo/compaction/room (Why, Full, Refused, goOn, recallTool, tooLong)
 import ohmyailang/compact as Compact (onlyNotes, recall)
 import pkg/sunholo/extensions/file (Extension, changes, findTool, withBuiltIns)
@@ -24,6 +24,7 @@ import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/apps (save)
 import ohmyailang/report (app, card, asked, calling, returned, endOfText, listed, note, notes, piece, started, finished, used)
+import ohmyailang/own (untold)
 import ohmyailang/permit (refused)
 import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider, unanswered)
 import pkg/sunholo/coding_tools/text (clip)
@@ -41,6 +42,18 @@ import pkg/sunholo/coding_tools/calls (decodeAction, describe, change, schemas)
 
 export type Totals = { steps: int, tokensIn: int, cached: int, thinking: int, tokensOut: int, stops: int, uncounted: int }
 
+-- How to write tools of its own, unless the model still sees it.
+export func tellOwn(s: Setup) -> () ! {FS} = match s.own {
+  None => (),
+  Some(o) => match untold(o, s.session) {
+    "" => (),
+    text => {
+      let _ = append(s.session, fromHarness(text))
+      ()
+    }
+  }
+}
+
 -- Says what it did. True if old results are left out, now or before.
 export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS, Process} = match Compact.room(host(s), exts, s.session, s.context, why) {
   Err(e) => {
@@ -49,6 +62,7 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
   },
   Ok(made) => {
     notes(s.json, made.say)
+    if made.saved > 0 then tellOwn(s) else ()
     (made.recall, made.saved)
   }
 }
@@ -239,7 +253,7 @@ func turn(s: Setup, exts: [Extension], t: Totals) -> (int, Totals, [Extension]) 
     let t2 = { steps: t.steps + 1, tokensIn: t.tokensIn + r.tokensIn, cached: t.cached + r.cached, thinking: t.thinking + r.thinking, tokensOut: t.tokensOut + r.tokensOut, stops: 0, uncounted: t.uncounted }
     let _ = match (r.calls, r.native) { (c :: _, _ :: _) => noteNative(s.session, provider(s.model), c.id, r.native), _ => Ok(()) }
     let _ = noteUsage(s.session, r.tokensIn, r.cached, r.thinking, r.tokensOut)
-    used(s.json, r.tokensIn, r.cached, r.thinking, r.tokensOut)
+    used(s.json, s.context, r.tokensIn, r.cached, r.thinking, r.tokensOut)
     match append(s.session, { message("assistant", r.content) | tool_calls: r.calls }) {
       Err(e) => {
         note(s.json, "could not save the session: ${e}")

@@ -277,8 +277,13 @@ Add the file to use that way, remove it to go back to the built-in one.
 
 ## Long conversations
 
-At 100,000 tokens (`--context` changes it), `oma` asks the model to write down what it still needs. Then it leaves the
-oldest file reads and command output out of what it sends, down to half.
+When a conversation gets long, `oma` asks the model to write down what it still needs. Then it leaves the oldest file reads and
+command output out of what it sends, down to half. If the model writes no notes, it is asked once more and then for a summary, so
+that nothing goes unrecorded.
+
+How long is too long depends on the model. For a large model in Ollama's cloud it is 400,000 tokens, or three quarters of what the
+model takes if that is less. A local Ollama model counts with its own `num_ctx`. For all others it is 100,000 tokens, because every
+step sends the whole conversation again and some providers charge more for long ones. `--context` sets it yourself.
 
 If that would still leave the conversation over three quarters full, `oma` asks the model for a summary instead: the
 goal, what is done, what failed, decisions, and next steps. The summary then stands in for the model's older replies and
@@ -288,7 +293,7 @@ Your messages and results the model hasn't seen yet always stay, whichever exten
 keeps everything, and the model can `recall` an old result. If the provider says a conversation is too long, `oma` makes
 room and tries again; if there is no room left to ask for a summary, it goes on without a new one and says so.
 
-`/compact` leaves old results out now. For a model with a small context, such as many local ones, set `--context` below its size.
+`/compact` leaves old results out now. For a local Ollama model without a `num_ctx` of its own, set `--context` below the size your server gives it.
 
 Your own messages are never shortened, so a conversation made mostly of those can still run out of room.
 

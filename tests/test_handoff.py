@@ -168,3 +168,11 @@ def test_results_left_out_after_a_cut_are_the_right_ones(oma):
     assert SUMMARY in texts(oma) and "NOTES" in texts(oma)
     assert left_out(oma.results())[-2:] == [True, True] and "text1 text1" not in json.dumps(oma.stub.seen[-1])
     paired(oma)
+
+
+def test_how_to_make_tools_is_told_again_after_a_summary(oma):
+    script = [write(1), write(2), write(3, **{"in": 4100}), {"say": SUMMARY, "in": 6000}, read("w1"), {"say": "done"}]
+    assert oma(script, *LIMIT, "--own-tools", "please change x") == 0, oma.err
+    guides = [json.dumps(r["messages"]).count("# Your own tools") for r in oma.stub.seen]
+    assert CUT in json.dumps(oma.stub.seen[4]) and guides == [1] * 6, guides
+    paired(oma)

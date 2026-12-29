@@ -72,7 +72,7 @@ pure func heard(w: Now, line: string) -> (Now, [Update]) = match decode(line) {
     else if text("todo") != "" then (w, match Todo.parse(text("todo")) { Ok(items) => [Plan(flatMap(step, items))], Err(_) => [] })
     else if text("open") != "" then (w, [Said("\n${text("open")}\n")])
     else if text("note") != "" then ({ w | note: text("note") }, [Thought("${text("note")}\n")])
-    else if isSome(getInt(j, "in")) && text("helper") == "" then (w, [Used({ tokens: count("in") + count("out") + count("thinking"), room: w.room })])
+    else if isSome(getInt(j, "in")) && text("helper") == "" then (w, [Used({ tokens: count("in") + count("out") + count("thinking"), room: if count("limit") > 0 then count("limit") else w.room })])
     else (w, [])
   }
 }
