@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Oh My AILANG</title>
-<meta name="claude:search" content="The website of Oh My AILANG, a coding agent for the terminal written in the language AILANG. Recordings of the terminal play as text; below them are what it does, the packages it is built from, and how to install it. Dark blue and orange-red, with a hexagon and a lambda.">
+<meta name="claude:search" content="The website of Oh My AILANG, a coding agent for the terminal written in the language AILANG. Recordings of the terminal play as text; below them are what it does, a map of the packages it is built from, and how to install it. Dark blue and orange-red, with a hexagon and a lambda.">
 <meta name="description" content="A coding agent for the terminal, written only in AILANG. It can write its own tools, and it is built from packages you can use to make your own.">
 <meta property="og:title" content="Oh My AILANG">
 <meta property="og:description" content="A coding agent for the terminal, written only in AILANG, and built from packages you can use to make your own.">
@@ -57,10 +57,21 @@ nav img{width:34px;height:30px}
 .tern .two{display:grid;grid-template-columns:1fr 1.5fr;gap:44px;align-items:center}
 .tern h2+p+p+img{margin-top:26px}
 .tern img{width:100%;height:auto;border-radius:12px;box-shadow:0 14px 40px #1c141040;display:block}
-.parts{list-style:none;padding:0;margin:30px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 44px}
-.parts li{border-top:1px solid #ffffff26;padding:12px 0 14px}
-.parts a{font:700 15px 'JetBrains Mono',ui-monospace,monospace;color:var(--gold)}
-.parts span{display:block;color:var(--soft);font-size:15px;line-height:1.4;margin-top:3px}
+.map{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:26px;margin-top:34px}
+.map>div{grid-column:span 2;background:#1a2132;border-radius:14px;padding:20px 22px;position:relative}
+.map .see{order:1}.map .loop{order:2}.map .model{order:3}.map .do{order:4;grid-column:span 6}.map .together{order:5}.map .remember{order:6}.map .start{order:7}
+.map .loop{background:linear-gradient(160deg,var(--red),#c9560f);color:#fff;display:flex;flex-direction:column;justify-content:center;text-align:center;align-items:center}
+.map .loop img{width:84px;height:auto;margin-bottom:14px}
+.map .loop h3{font-size:26px}.map .loop p{margin:0}
+.map .loop::before,.map .loop::after{content:"";position:absolute;top:50%;width:26px;height:4px;background:var(--red)}
+.map .loop::before{right:100%}.map .loop::after{left:100%;background:#c9560f}
+.map .do::before{content:"";position:absolute;bottom:100%;left:50%;width:4px;margin-left:-2px;height:26px;background:#c9560f}
+.map ul{list-style:none;margin:0;padding:0}
+.map .do ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 34px}
+.map li{padding:8px 0}
+.map li a{font:700 15px 'JetBrains Mono',ui-monospace,monospace;color:var(--gold)}
+.map li span{display:block;color:var(--soft);font-size:15px;line-height:1.4;margin-top:2px}
+.more{display:inline-block;margin-top:26px;background:var(--red);color:#fff;font-weight:600;text-decoration:none;border-radius:8px;padding:12px 20px}
 .next{margin-top:clamp(36px,5vw,64px)}
 .install{background:linear-gradient(160deg,var(--red),#c9560f);color:#fff}
 .install .two{display:grid;grid-template-columns:1fr 1.35fr;gap:28px 48px;align-items:start}
@@ -68,13 +79,13 @@ pre{background:var(--night);color:#e8e6e1;padding:18px 20px;border-radius:10px;o
 .copy{font:600 15px 'Schibsted Grotesk',system-ui,sans-serif;min-height:44px;padding:0 18px;border:2px solid #fff;border-radius:8px;background:none;color:#fff;cursor:pointer}
 footer{color:var(--soft);font-size:15px}
 footer p{max-width:none}
-@media(max-width:860px){.hero,.tern .two,.install .two{grid-template-columns:minmax(0,1fr)}.does,.parts{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:560px){.does,.parts{grid-template-columns:minmax(0,1fr)}nav{gap:0 18px}}
+@media(max-width:860px){.hero,.tern .two,.install .two{grid-template-columns:minmax(0,1fr)}.does{grid-template-columns:repeat(2,minmax(0,1fr))}.map{gap:16px}.map>div{grid-column:span 3}.map .loop{order:0}.map .loop,.map .do,.map .start{grid-column:span 6}.map .do ul{grid-template-columns:repeat(2,minmax(0,1fr))}.map .loop::before,.map .loop::after,.map .do::before{display:none}}
+@media(max-width:560px){.does,.map .do ul{grid-template-columns:minmax(0,1fr)}.map>div{grid-column:span 6}nav{gap:0 18px}}
 </style>
 </head>
 <body>
 <header class="band top">
-  <nav><a href="#top"><img src="logo.svg" alt="">oma</a><a href="#does">What it does</a><a href="#packages">Build a harness</a><a href="#install">Install</a><a href="https://github.com/sunholo-data/ohmyailang">GitHub</a></nav>
+  <nav><a href="#top"><img src="logo.svg" alt="">oma</a><a href="#does">What it does</a><a href="#packages">Build a harness</a><a href="packages.html">Packages</a><a href="#install">Install</a><a href="https://github.com/sunholo-data/ohmyailang">GitHub</a></nav>
   <div class="hero" id="top">
     <h1>A coding agent that writes its own tools</h1>
     <p>Oh My AILANG runs in your terminal and is written only in <a href="https://ailang.sunholo.com">AILANG</a>. When it needs a tool it doesn't have, it writes one, the compiler checks it, and the next step uses it.</p>
@@ -114,10 +125,13 @@ footer p{max-width:none}
   <h2>AILANG is becoming a kit for harnesses</h2>
   <p class="wide"><span>A harness is everything around the model: the loop, the tools, the memory, the screen. We are turning each part into an AILANG package that plugs in and out. <code>oma</code> is made of them, and none of them knows about <code>oma</code>.</span></p>
   <p class="wide"><span>Each package's types say what it may touch, so you can see what a part could do before you plug it in.</span></p>
-  <ul class="parts" id="parts"></ul>
+  <div class="map" id="map">
+    <div class="loop"><img src="logo.svg" alt=""><h3>The loop</h3><p>Your code. Ask the model, run the tools it calls, and ask again until the job is done.</p></div>
+  </div>
+  <p class="wide"><a class="more" href="packages.html">See each package at work</a></p>
   <h2 class="next">Three harnesses to look at</h2>
   <div class="does">
-    <div><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Run <code>oma new-harness</code>, choose the parts you want, and get a coding agent in one file of 250 to 380 lines. Change the prompt, the tools or the screen.</p></div>
+    <div><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Run <code>oma new-harness</code>, choose the parts you want, and get a coding agent in one file of 260 to 420 lines. Change the prompt, the tools or the screen.</p></div>
     <div><h3><a href="https://github.com/sunholo-data/ohmyailang">Oh My AILANG</a></h3><p>The one for trying tactics, in the style of oh-my-pi. Most have a switch, so you can measure a job with and without them.</p></div>
     <div><h3><a href="https://github.com/arniwesth/motoko_agent">Motoko</a></h3><p>A separate project, also in AILANG, with its own extensions. Its session driver runs against a simulated world, so failures can be replayed and checked. Its code is written by agents.</p></div>
   </div>
@@ -133,17 +147,11 @@ oma</pre><button class="copy" id="copy">Copy</button></div>
 </section>
 </main>
 <footer class="band"><p>Apache 2.0. From <a href="https://www.sunholo.com/open-source.html">Sunholo</a>, made in the style of <a href="https://github.com/can1357/oh-my-pi">oh-my-pi</a>. <a href="https://github.com/sunholo-data/ohmyailang">Source</a>, <a href="https://github.com/sunholo-data/ohmyailang/blob/main/docs/TACTICS.md">what each harness tactic did</a>, <a href="https://github.com/sunholo-data/ohmyailang/blob/main/design_docs/planned/m-ohmyailang.md">design</a>.</p></footer>
+<script src="parts.js"></script>
 <script>
 {
-  const parts = [
-    ['extensions', 'Tools and hooks the model writes itself'], ['coding_tools', 'Read, write, edit, bash, grep and glob'], ['subagents', 'Helpers that work at the same time'],
-    ['background_jobs', 'Long commands and helpers that report back'], ['compaction', 'Keeps long conversations inside the limit'], ['sessions', 'Saves a conversation, goes on with it, or goes back'], ['undo', 'Takes back file changes, and redoes them'],
-    ['web_pages', 'Web pages, PDFs, Office files, and search'], ['mcp_servers', 'MCP servers, local and remote'], ['mcp_login', 'Signing in to MCP servers through the browser'], ['skills', 'Instructions opened only when needed'],
-    ['todo', 'A to-do list the agent keeps'], ['questions', 'Asks the person to choose'], ['model_choice', 'Short names for models, and their keys'],
-    ['openai_responses', "OpenAI's API, streaming"], ['anthropic_messages', "Claude's API, streaming"], ['gemini_messages', "Gemini's API, streaming"], ['terminal_ui', 'Layout, Markdown and input boxes'],
-    ['tern_surface', 'Rich content in the Tern terminal'], ['new_harness', 'Makes a harness of your own from these'],
-  ];
-  document.getElementById('parts').innerHTML = parts.map(([n, t]) => `<li><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/${n.replace('_', '-')}">${n}</a><span>${t}</span></li>`).join('');
+  const box = g => `<div class="${g.id}"><h3>${g.title}</h3><ul>${g.parts.map(([n, t]) => `<li><a href="packages.html#${n}">${n}</a><span>${t}</span></li>`).join('')}</ul></div>`;
+  document.getElementById('map').insertAdjacentHTML('beforeend', GROUPS.map(box).join(''));
   document.getElementById('copy').onclick = async e => { try { await navigator.clipboard.writeText(document.getElementById('cmd').textContent); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select the text to copy it'; } };
 }
 </script>

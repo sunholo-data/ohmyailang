@@ -1,0 +1,36 @@
+// The harness packages, for the map on index.html and for packages.html.
+// Each: name, a line for the map, what it does, what it may touch (from the types of what it exports), what the picture shows.
+window.GROUPS = [
+  { id: 'start', title: 'Put one together', parts: [
+    ['new_harness', 'Makes a harness of your own from these', "Asks what you want in your harness and writes it: one AILANG file, yours to change. What you leave out is not in the code. It checks that the result compiles before it hands it over.", 'Env, FS, IO, Process', 'Seven questions, and a working harness of 387 lines.'],
+  ] },
+  { id: 'see', title: 'What you see', parts: [
+    ['terminal_ui', 'Layout, Markdown and input boxes', 'Draws the screen: headings, lists, tables and code while the reply is still being written, with an input box below. What is finished goes into your terminal\'s own history.', 'IO', 'A reply in Markdown, drawn as it arrives.'],
+    ['tern_surface', 'Rich content in the Tern terminal', 'Hands the drawing to the Tern terminal, which has diagrams, formulas, tables and cards of its own. The package only makes the messages, so it touches nothing.', '', 'The same agent in Tern.'],
+    ['todo', 'A to-do list the agent keeps', 'On a long job the model lists the steps and ticks them off, so you see how far it is. The list is part of the conversation, so it comes back when you resume.', '', 'Three steps, ticked off one by one.'],
+    ['questions', 'Asks the person to choose', 'When a decision is yours, the model asks and its turn ends. Nothing sits waiting: answer now with a number, or tomorrow in your own words.', '', 'The model asks where to keep the carts, and 1 is the answer.'],
+  ] },
+  { id: 'model', title: 'The model', parts: [
+    ['model_choice', 'Short names for models, and their keys', 'Say <code>haiku</code> instead of <code>claude-haiku-5-5</code>, and add names of your own. A key can come from a command, such as your password manager, and is fetched only when a model needs it.', 'Env, FS, Process', 'From Claude to a model called "deep" in the middle of a chat.'],
+    ['openai_responses', "OpenAI's API, streaming", "Talks to OpenAI's Responses API. Text and tool calls arrive as they are written, and the model's reasoning is kept between steps.", 'AI, Stream', ''],
+    ['anthropic_messages', "Claude's API, streaming", "Talks to Claude's Messages API, with prompt caching. Claude streams in quite another way than OpenAI, and your loop gets the same reply.", 'AI, Stream', ''],
+    ['gemini_messages', "Gemini's API, streaming", "Talks to Gemini's Interactions API, with a key or through Google Cloud. A third way of streaming, and the same reply again, so you can change models in mid-conversation.", 'Env, FS, Net, Stream', ''],
+  ] },
+  { id: 'do', title: 'What it can do', parts: [
+    ['coding_tools', 'Read, write, edit, bash, grep and glob', 'The six tools of a coding agent. An edit must match the file exactly, AILANG code is checked after each save, and long output keeps its start and end.', 'FS, Process', 'Find it, fix it, write a test, run it.'],
+    ['extensions', 'Tools and hooks the model writes itself', 'The model writes a tool as one AILANG file and uses it in its next step. The type says what the tool may touch, and code that touches anything else is refused by the compiler.', 'FS, Process', 'The first version is refused: its type didn\'t say that it reads files.'],
+    ['web_pages', 'Web pages, PDFs, Office files, and search', 'Turns web pages, PDFs and Office files into Markdown on your own machine, without the menus around them. With a key for a search service it searches too.', 'Env, FS, Net, Process', 'A question answered from a PDF.'],
+    ['mcp_servers', 'MCP servers, local and remote', 'Gives the model the tools of MCP servers, from the same <code>mcp.json</code> other agents use. A server gets none of your keys unless you name them, and can answer with a card.', 'Clock, Env, FS, IO, Net, Process, Rand, SharedMem, Stream', 'A small weather server, and the card it sends.'],
+    ['mcp_login', 'Signing in to MCP servers through the browser', 'Signs in to a remote MCP server through your browser and keeps the login fresh. It also works over <code>ssh</code>: paste the address your browser ended on.', 'Clock, Env, FS, IO, Net, Process, Rand', 'Signing in to a test service on this machine.'],
+    ['skills', 'Instructions opened only when needed', 'A skill is a folder with instructions for one kind of job. The model sees only names and descriptions, and opens one when a job matches. The files are the same as Claude Code\'s.', 'FS', 'Two skills, and the model opens the one that fits.'],
+  ] },
+  { id: 'together', title: 'Several things at once', parts: [
+    ['subagents', 'Helpers that work at the same time', 'The model hands parts of a job to helpers. Each has a conversation of its own, and only the answers come back, so the main conversation stays small.', 'Process, Stream', 'Three helpers, one module each.'],
+    ['background_jobs', 'Long commands and helpers that report back', 'Starts a long test or a server and lets you go on talking. When it ends the model hears how, and tells you without being asked.', 'Clock, FS, Process', 'The tests run while another question is answered.'],
+  ] },
+  { id: 'remember', title: 'What it remembers', parts: [
+    ['compaction', 'Keeps long conversations inside the limit', 'When a conversation gets too long, the model writes down what it still needs, and old tool results are left out of what is sent. Nothing is deleted: the model can ask for one back.', '', ''],
+    ['sessions', 'Saves a conversation, goes on with it, or goes back', 'Saves every step as it happens, one file for each conversation. Go on with it later, or go back to an earlier message.', 'FS', 'Quit, start again, and it still knows.'],
+    ['undo', 'Takes back file changes, and redoes them', 'Takes back the files changed for your last message, and brings them back if you ask. It needs no git. What shell commands changed is not covered.', 'FS', 'One file put back and one removed, and then both again.'],
+  ] },
+];

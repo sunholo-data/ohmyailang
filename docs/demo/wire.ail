@@ -1,0 +1,23 @@
+module docs/demo/wire
+
+-- For parts.py: puts one question to a model, and prints each piece as the package gives it, and then the whole reply.
+import std/ai (ToolSchema)
+import std/io (println)
+import std/json (encode, ja, jo, js, kv)
+import std/list (map)
+import std/result (Ok, Err)
+import pkg/sunholo/compaction/log (message)
+import pkg/sunholo/anthropic_messages/client as Claude
+import pkg/sunholo/gemini_messages/client as Gemini
+import pkg/sunholo/openai_responses/client as OpenAI
+
+export func main(a: { api: string, url: string, ask: string, tools: [ToolSchema] }) -> () ! {IO, Stream} {
+  let to = { url: a.url, key: "fake" }
+  let ms = [message("user", a.ask)]
+  let whole = \r. println(encode(jo([kv("content", js(r.content)), kv("calls", ja(map(\c. js("${c.name}(${c.arguments})"), r.calls))), kv("finish", js(r.finish)), kv("tokensIn", js(show(r.tokensIn))), kv("tokensOut", js(show(r.tokensOut)))])))
+  match a.api {
+    "claude" => match Claude.ask(to, { model: "claude-haiku-5-5", effort: "", messages: ms, native: [], tools: a.tools }, \p. println(show(p))) { Ok(r) => whole(r), Err(t) => println("error ${t.why}") },
+    "gemini" => match Gemini.ask(to, { model: "gemini-3.5-flash-lite", effort: "", messages: ms, native: [], tools: a.tools }, \p. println(show(p))) { Ok(r) => whole(r), Err(t) => println("error ${t.why}") },
+    _ => match OpenAI.ask(to, { model: "gpt-6-luna", effort: "", cacheKey: "", messages: ms, native: [], tools: a.tools }, \p. println(show(p))) { Ok(r) => whole(r), Err(t) => println("error ${t.why}") }
+  }
+}

@@ -112,9 +112,9 @@ class Look:
             self.styles.append(s)
         return self.styles.index(s)
 
-    def row(self, line):
+    def row(self, line, columns):
         runs = []
-        for x in range(COLUMNS):
+        for x in range(columns):
             c = line[x]
             n = self.of(c)
             if runs and runs[-1][1] == n:
@@ -134,61 +134,97 @@ def paced(turn):
     return {"delay": 0.9, "pace": 0.05, **turn}
 
 
+def home_in(tmp):
+    """An empty home folder that shares only AILANG's caches with the real one."""
+    home = pathlib.Path(tmp).resolve() / "home"
+    for shared in (".ailang/cache/registry", ".cache/ailang/compile"):
+        (home / shared).parent.mkdir(parents=True)
+        (home / shared).symlink_to(pathlib.Path.home() / shared)
+    return home
+
+
+class Take:
+    """A program in a terminal of its own, and what its screen showed when. `env` is all it gets: none of your keys."""
+
+    def __init__(self, look, home, work, command, columns=COLUMNS, rows=ROWS, **env):
+        self.look, self.home, self.rows = look, str(home).encode(), rows
+        env = {"PATH": os.environ["PATH"], "HOME": str(home), "TERM": "xterm-256color", "COLORTERM": "truecolor", "AILANG_MCP_URL": "http://127.0.0.1:9/", **env}
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+            os.chdir(work)
+            os.execve(command[0], command, env)
+        self.screen = pyte.Screen(columns, rows)
+        self.stream = pyte.ByteStream(self.screen)
+        self.raw = b""
+        self.cut()
+
+    def cut(self):
+        """Forgets what was recorded so far. The recording begins with the screen as it is now."""
+        self.frames, self.last, self.began = [], [None] * self.rows, None
+
+    def now(self):
+        return "\n".join(self.screen.display)
+
+    def run(self, seconds, until=None):
+        """Goes on for so long, or until the screen is as wanted."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if select.select([self.fd], [], [], 0.04)[0]:
+                try:
+                    data = os.read(self.fd, 1 << 16)
+                except OSError:
+                    data = b""
+                if not data:
+                    assert not until or until(self.now()), self.now()
+                    return
+                self.raw += data
+                # pyte has no dim text, so it becomes grey here. The temporary home folder is shown as ~.
+                self.stream.feed(data.replace(b"\x1b[2m", b"\x1b[38;2;139;144;152m").replace(self.home, b"~").replace(self.home[1:], b"~"))
+            now = [self.look.row(self.screen.buffer[y], self.screen.columns) for y in range(self.rows)]
+            changed = [n for y, r in enumerate(now) if r != self.last[y] for n in (y, r)]
+            if changed:
+                self.began = self.began or time.time()
+                self.frames.append([round(time.time() - self.began, 2), changed])
+                self.last[:] = now
+            if until and until(self.now()):
+                return
+        assert not until, self.now()
+
+    def type(self, text, pace=0.045):
+        for ch in text:
+            os.write(self.fd, ch.encode())
+            self.run(pace)
+        self.run(0.4)
+
+    def end(self, key=b"\x04"):
+        """Leaves the program, and gives the recording."""
+        try:
+            os.write(self.fd, key)
+        except OSError:
+            pass
+        os.close(self.fd)
+        os.waitpid(self.pid, 0)
+        return self.frames
+
+
 def record(make, title, look):
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="oma-") as tmp:
-        home = pathlib.Path(tmp).resolve() / "home"
+        home = home_in(tmp)
         work = home / "cart"
-        work.mkdir(parents=True)
-        for shared in (".ailang/cache/registry", ".cache/ailang/compile"):
-            (home / shared).parent.mkdir(parents=True)
-            (home / shared).symlink_to(pathlib.Path.home() / shared)
+        work.mkdir()
         ask, script = make(home, work)
         stub = Stub((lambda r: paced(script(r))) if callable(script) else [paced(t) for t in script])
-        env = {"PATH": os.environ["PATH"], "HOME": str(home), "TERM": "xterm-256color", "COLORTERM": "truecolor", "OMA_MODEL": "gpt-demo", "OPENAI_API_KEY": "fake", "OMA_OPENAI_URL": stub.url + "/v1"}
-        pid, fd = pty.fork()
-        if pid == 0:
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
-            os.chdir(work)
-            os.execve(str(ROOT / "bin/oma"), ["oma"], env)
-        screen = pyte.Screen(COLUMNS, ROWS)
-        stream = pyte.ByteStream(screen)
-        frames, last, began = [], [None] * ROWS, None
-
-        def run(seconds, until=None):
-            nonlocal began
-            end = time.time() + seconds
-            while time.time() < end:
-                if select.select([fd], [], [], 0.04)[0]:
-                    try:
-                        data = os.read(fd, 1 << 16)
-                    except OSError:
-                        return
-                    # pyte has no dim text, so it becomes grey here. The temporary home folder is shown as ~.
-                    stream.feed(data.replace(b"\x1b[2m", b"\x1b[38;2;139;144;152m").replace(str(home).encode(), b"~").replace(str(home)[1:].encode(), b"~"))
-                now = [look.row(screen.buffer[y]) for y in range(ROWS)]
-                changed = [n for y, r in enumerate(now) if r != last[y] for n in (y, r)]
-                if changed:
-                    began = began or time.time()
-                    frames.append([round(time.time() - began, 2), changed])
-                    last[:] = now
-                if until and until("\n".join(screen.display)):
-                    return
-            assert not until, "\n".join(screen.display)
-
-        run(30, lambda s: "Tab changes" in s)
-        run(0.8)
-        for ch in ask:
-            os.write(fd, ch.encode())
-            run(0.045)
-        run(0.4)
-        os.write(fd, b"\r")
-        run(1.5)
-        run(90, lambda s: re.search(r"⬡ \S.* in \d+ s", s) and "Esc stops" not in s.split("─")[1])
-        run(0.5)
-        print("\n".join(screen.display))
-        os.write(fd, b"\x04")
-        os.close(fd)
-        os.waitpid(pid, 0)
+        take = Take(look, home, work, [str(ROOT / "bin/oma")], OMA_MODEL="gpt-demo", OPENAI_API_KEY="fake", OMA_OPENAI_URL=stub.url + "/v1")
+        take.run(30, lambda s: "Tab changes" in s)
+        take.run(0.8)
+        take.type(ask)
+        os.write(take.fd, b"\r")
+        take.run(1.5)
+        take.run(90, lambda s: re.search(r"⬡ \S.* in \d+ s", s) and "Esc stops" not in s.split("─")[1])
+        take.run(0.5)
+        print(take.now())
+        frames = take.end()
         assert "/tmp" not in json.dumps(look.rows), [r for r in look.rows if "/tmp" in json.dumps(r)][:3]
         return {"title": title, "ask": ask, "frames": frames}
 

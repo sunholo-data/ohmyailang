@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Harness packages at work</title>
+<meta name="claude:search" content="The packages Oh My AILANG is built from, each with a picture of what it does: recordings of a terminal that play as text, a chart of a conversation being shortened, and what three model APIs stream. Dark blue and orange-red.">
+<meta name="description" content="Twenty AILANG packages for building a coding agent, each shown at work: tools, helpers, undo, sessions, MCP, web pages, and three model APIs.">
+<meta property="og:title" content="Harness packages at work">
+<meta property="og:description" content="Twenty AILANG packages for building a coding agent, each shown at work.">
+<meta property="og:image" content="https://www.sunholo.com/ohmyailang/demo/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,700;1,400&family=Schibsted+Grotesk:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:dark;--night:#0f1420;--red:#e73c17;--gold:#f0ad3d;--ink:#f3efe9;--soft:#b9bfcc}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--night);color:var(--ink);font:17px/1.55 'Schibsted Grotesk',system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(36px,5vw,76px) max(5vw,16px)}
+.band>*{max-width:1160px;margin-inline:auto}
+a{color:inherit;text-underline-offset:3px}
+h1{font-size:clamp(38px,5.6vw,64px);line-height:1;font-weight:800;letter-spacing:-.025em;margin:0}
+h2{font-size:clamp(28px,3.6vw,42px);line-height:1.08;font-weight:800;letter-spacing:-.02em;margin:0 auto 14px}
+h3{font-size:20px;line-height:1.25;margin:0 0 6px}
+p{margin:0 0 14px;max-width:66ch}
+.band>p{margin-inline:auto}
+.band>p.wide{max-width:1160px}
+.band>p.wide span{display:block;max-width:66ch}
+code,pre{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:.88em}
+code{overflow-wrap:anywhere}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+
+
+.top{background:linear-gradient(160deg,var(--red),#c9560f);color:#fff;padding-top:20px}
+nav{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;justify-content:flex-end;font-weight:600;font-size:16px}
+nav a{text-decoration:none;padding:10px 0}
+nav a:hover{text-decoration:underline}
+nav a:first-child{margin-right:auto;display:flex;gap:10px;align-items:center}
+nav img{width:34px;height:30px}
+.intro{display:grid;grid-template-columns:1.15fr 1fr;gap:20px 48px;align-items:end;padding-top:clamp(24px,4vw,52px)}
+.intro p{font-size:19px;line-height:1.45;margin:0}
+.jump{display:flex;flex-wrap:wrap;gap:10px;margin-top:32px}
+.jump a{background:#0f142040;border-radius:8px;padding:10px 16px;min-height:44px;font-weight:600;text-decoration:none}
+.jump a:hover{background:#0f142080}
+.group{padding-bottom:0}
+.group:last-of-type{padding-bottom:clamp(36px,5vw,76px)}
+article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:20px 48px;align-items:center;padding:28px 0;border-top:1px solid #ffffff26;scroll-margin-top:8px}
+h2+article{margin-top:24px}
+h3{font:700 22px 'JetBrains Mono',ui-monospace,monospace;color:var(--gold);margin:0 0 10px}
+article p{color:var(--soft);margin:0 0 12px}
+article .touch{color:var(--ink);font-size:15px}
+article .touch code{color:var(--gold);display:inline-block;max-width:100%}
+article .get{background:#1a2132;border-radius:8px;padding:9px 12px;display:block;margin-bottom:12px;color:var(--ink)}
+article .links{font-size:15px;margin:0}
+figure{margin:0}
+.window{background:#151922;color:#d7dae0;border-radius:12px;box-shadow:0 1px 0 #ffffff26 inset,0 14px 40px #00000050;overflow:hidden}
+.view{container-type:inline-size;overflow-x:auto;padding:12px 14px 4px}
+.screen{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:max(8px,min(17px,2.27cqw));line-height:1.3;width:72ch;margin-inline:auto;white-space:pre;font-variant-ligatures:none}
+.screen div{height:1.3em}
+.screen .one{display:inline-block;width:1ch;height:1.3em;vertical-align:top;text-align:center}
+.under{display:flex;gap:4px 14px;align-items:center;padding:4px 14px 10px;color:var(--soft);font-size:15px;flex-wrap:wrap}
+.under button{font:600 15px 'Schibsted Grotesk',system-ui,sans-serif;min-height:44px;min-width:104px;border:0;border-radius:8px;background:#2a3348;color:#fff;cursor:pointer}
+.under button:hover{background:#3a4560}
+.under input{flex:1 1 90px;max-width:180px;accent-color:var(--gold);min-height:44px}
+.under span{flex:1 1 220px}
+.tern{display:block;width:100%;height:auto}
+.note{padding:12px 16px 14px;color:var(--soft);font-size:15px;margin:0;max-width:none}
+.chart{padding:18px 18px 0}
+.plot{position:relative;height:270px;display:flex;align-items:flex-end;gap:4px;border-bottom:1px solid #ffffff40}
+.plot button{all:unset;flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;cursor:default}
+.plot button:hover,.plot button:focus-visible{background:#ffffff12}
+.plot i{display:block}
+.plot i:first-child{border-radius:4px 4px 0 0}
+.plot b{position:absolute;left:0;right:0;border-top:2px dashed #f3efe9aa;font-weight:600;font-size:14px;line-height:1;pointer-events:none}
+.plot b span{position:absolute;left:0;bottom:6px}
+.axis{display:flex;justify-content:space-between;color:var(--soft);font-size:14px;padding-top:6px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;margin-bottom:26px}
+.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px}
+.read{min-height:1.5em;font-size:14px;color:var(--ink);margin:8px 0 0;max-width:none}
+.wire{display:grid;grid-template-columns:1.35fr 1fr;gap:0 18px;padding:16px 18px 4px}
+.wire h4{font-size:15px;margin:0 0 8px}
+.wire ol{list-style:none;margin:0;padding:0;font:13px/1.75 'JetBrains Mono',ui-monospace,monospace;color:#8b9098}
+.wire li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wire li b{color:var(--ink);font-weight:400}
+.wire dl{margin:0;background:var(--night);border-radius:10px;padding:14px 16px;font:13px/1.5 'JetBrains Mono',ui-monospace,monospace}
+.wire dt{color:var(--gold)}.wire dd{margin:0 0 8px;overflow-wrap:anywhere}
+footer{color:var(--soft);font-size:15px}
+footer p{max-width:none}
+@media(max-width:900px){.intro,article{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){nav{gap:0 18px}.wire{grid-template-columns:minmax(0,1fr);gap:16px}.plot{gap:2px}.jump a{padding:10px 12px}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <nav><a href="index.html"><img src="logo.svg" alt="">oma</a><a href="index.html#does">What it does</a><a href="index.html#packages">Build a harness</a><a href="index.html#install">Install</a><a href="https://github.com/sunholo-data/ailang-packages">GitHub</a></nav>
+  <div class="intro">
+    <h1>Twenty parts of a harness, at work</h1>
+    <p>Each is an AILANG package to plug into a harness of your own. The recordings are of the real programs in a real terminal. The model's replies are scripted, and long waits are cut short.</p>
+  </div>
+  <div class="jump" id="jump"></div>
+</header>
+<main id="main"><noscript><p class="band">This page needs JavaScript. The packages are <a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages">on GitHub</a> too.</p></noscript></main>
+<footer class="band"><p>Apache 2.0. From <a href="https://www.sunholo.com/open-source.html">Sunholo</a>. <a href="https://github.com/sunholo-data/ohmyailang/blob/main/docs/demo/parts.py">The program that makes these recordings</a>.</p></footer>
+<script src="parts.js"></script>
+<script src="demo/parts.js"></script>
+<script src="demo/player.js"></script>
+<script>
+{
+  const REPO = 'https://github.com/sunholo-data/ailang-packages/tree/main/packages/';
+  const TOUCH = { AI: "AILANG's model access", Clock: 'the clock', Env: 'environment variables', FS: 'files', IO: 'the terminal', Net: 'the network', Process: 'other programs', Rand: 'random numbers', SharedMem: 'shared memory', Stream: 'open connections' };
+  const SERVICE = { openai_responses: 'OpenAI', anthropic_messages: 'Claude', gemini_messages: 'Gemini' };
+  const safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt()};`);
+  const number = n => n.toLocaleString('en');
+
+  const movie = note => `<div class="window"><div class="view" tabindex="0" aria-label="A recording of the terminal"><div class="screen" role="img" aria-label="${safe(note)}"></div></div>
+    <div class="under"><button>Play</button><input type="range" min="0" max="1" step="0.001" value="0" aria-label="Position in the recording"><span>${note}</span></div></div>`;
+
+  // What a service streams, and what the package makes of it.
+  const wire = (name, { events, reply }) => {
+    // The kind of each event, and the text or call in it. The last event of OpenAI repeats everything, so it stays short.
+    const texts = x => typeof x === 'string' ? [x] : x && typeof x === 'object' ? Object.values(x).flatMap(texts) : [];
+    const says = ({ type, event_type, ...rest }) => /completed/.test(type || event_type) ? '' : texts(rest).find(t => /look|cart|^read$/.test(t)) || '';
+    return `<div class="window"><div class="wire"><div><h4>What ${SERVICE[name]} streams</h4><ol>${events.map(e => `<li>${safe(e.type || e.event_type)} <b>${safe(says(e))}</b></li>`).join('')}</ol></div>
+      <div><h4>What your loop gets</h4><dl><dt>content</dt><dd>${safe(reply.content)}</dd><dt>calls</dt><dd>${reply.calls.map(safe).join('<br>')}</dd><dt>finish</dt><dd>${safe(reply.finish)}</dd><dt>tokens</dt><dd>${safe(reply.tokensIn)} in, ${safe(reply.tokensOut)} out</dd></dl></div></div>
+      <p class="note">The stream is a scripted one in ${SERVICE[name]}'s format. The reply is what the package returned. It is the same for all three.</p></div>`;
+  };
+
+  // How much of a conversation was sent in each request.
+  const KINDS = [['Tool results', '#c98500', ['result']], ["The model's calls and notes, and stubs for what was left out", '#3987e5', ['model', 'note']], ['Rules, tools and your message', '#d55181', ['rules', 'person']]];
+  const chart = ({ limit, requests }) => {
+    const sums = requests.map(r => KINDS.map(([, , ks]) => r.filter(([k]) => ks.includes(k)).reduce((n, [, t]) => n + t, 0)));
+    const all = sums.map(s => s.reduce((a, b) => a + b)), top = Math.max(...all) * 1.04;
+    return `<div class="window"><div class="chart"><div class="key">${KINDS.map(([t, c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div>
+      <div class="plot">${sums.map((s, i) => `<button aria-label="Request ${i + 1}: ${number(all[i])} tokens">${s.map((n, k) => `<i style="height:${n / top * 100}%;background:${KINDS[k][1]}"></i>`).join('')}</button>`).join('')}<b style="bottom:${limit / top * 100}%"><span>Limit: ${number(limit)} tokens</span></b></div>
+      <div class="axis"><span>Request 1</span><span>Request ${requests.length}</span></div><p class="read" aria-live="polite">Over the limit, seven old results are left out, and the job goes on.</p></div>
+      <p class="note">Measured while <code>oma</code> read sixteen files with a low limit. Point at a bar for its numbers.</p></div>`;
+  };
+
+  const picture = (name, note) => name === 'compaction' ? chart(PARTS[name]) : SERVICE[name] ? wire(name, PARTS[name])
+    : name === 'tern_surface' ? `<div class="window"><img class="tern" src="demo/tern-rich.png" width="1400" height="1204" loading="lazy" alt="An answer in Tern with a flow chart, a formula, a tip and a table"><p class="note">${note}</p></div>` : movie(note);
+  const touch = t => t ? `May touch ${new Intl.ListFormat('en').format(t.split(', ').map(e => TOUCH[e]))}: <code>! {${t}}</code>` : 'Touches nothing, only computes: <code>! {}</code>';
+  const part = ([name, , what, may, note]) => `<article id="${name}"><div><h3>${name}</h3><p>${what}</p><p class="touch">${touch(may)}</p><code class="get">ailang install sunholo/${name}</code><p class="links"><a href="${REPO}${name.replace('_', '-')}">Source and interface</a></p></div><figure>${picture(name, note)}</figure></article>`;
+  document.getElementById('jump').innerHTML = GROUPS.map(g => `<a href="#${g.id}">${g.title}</a>`).join('');
+  document.getElementById('main').insertAdjacentHTML('beforeend', GROUPS.map(g => `<section class="band group" id="${g.id}"><h2>${g.title}</h2>${g.parts.map(part).join('')}</section>`).join(''));
+
+  const plot = document.querySelector('.plot'), read = document.querySelector('.read'), usual = read.textContent;
+  [...plot.querySelectorAll('button')].forEach((b, i) => {
+    const sums = PARTS.compaction.requests[i];
+    const say = () => { read.textContent = `Request ${i + 1}: ${number(sums.reduce((n, [, t]) => n + t, 0))} tokens, ${number(sums.filter(([k]) => k === 'result').reduce((n, [, t]) => n + t, 0))} of them tool results`; };
+    b.onpointerenter = b.onfocus = say;
+    b.onpointerleave = b.onblur = () => { read.textContent = usual; };
+  });
+
+  // Each recording shows its end until you come to it. Then it plays once, one recording at a time.
+  const films = [...document.querySelectorAll('.screen')].map(screen => {
+    const box = screen.closest('.window'), clip = PARTS[screen.closest('article').id];
+    const it = { box, seen: false };
+    it.film = film({ screen, button: box.querySelector('button'), bar: box.querySelector('input') }, clip, () => { it.seen = true; });
+    it.film.load(clip.frames);
+    it.film.seek(it.film.length());
+    it.film.stop();
+    return it;
+  });
+  let now = null, due = 0;
+  const look = () => {
+    due = 0;
+    const middle = innerHeight / 2;
+    const near = films.map(it => { const r = it.box.getBoundingClientRect(); return [Math.abs((r.top + r.bottom) / 2 - middle), it]; }).sort((a, b) => a[0] - b[0])[0];
+    const it = near[0] < innerHeight * 0.35 ? near[1] : null;
+    if (it === now) return;
+    if (now) now.film.stop();
+    now = it;
+    if (it && !it.seen) it.film.play();
+  };
+  if (!films[0].film.calm) { addEventListener('scroll', () => { due = due || requestAnimationFrame(look); }, { passive: true }); }
+  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  window.films = films;
+}
+</script>
+</body>
+</html>

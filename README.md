@@ -7,6 +7,7 @@ place to compare harness tactics, each with a switch. The command is `oma`.
 ![`oma` writes a tool, the compiler refuses it, `oma` corrects it, and then uses it](assets/demo.gif)
 
 This is a real recording; only the model's replies are scripted. [`docs/demo`](docs/demo) has the program that makes it.
+The website shows [each package `oma` is built from at work](https://www.sunholo.com/ohmyailang/packages.html).
 
 > [!WARNING]
 > `oma` runs the model's commands and edits files, inside the current folder or not, without asking first. Use it
@@ -308,7 +309,7 @@ oma new-harness tidy --about "You tidy folders." --without web,mcp
 ./tidy/tidy                      # start it
 ```
 
-You get a folder with one AILANG file of 250 to 380 lines that is yours to change, and only the packages you chose. It is a
+You get a folder with one AILANG file of 260 to 420 lines that is yours to change, and only the packages you chose. It is a
 smaller agent than `oma`, made from [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter),
 without the full screen. The command is a package too:
 [`new_harness`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/new-harness).
