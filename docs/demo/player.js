@@ -1,4 +1,4 @@
-// Plays recordings of a terminal as text. Used by both pages of the website and by shots.py.
+// Plays recordings of a terminal as text. Used by both pages of the website and by pictures.ail.
 {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 

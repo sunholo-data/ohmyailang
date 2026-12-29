@@ -2,7 +2,7 @@
 # Every check: types, inline tests, proofs, then the end-to-end tests.
 cd "$(dirname "$0")" || exit 1
 fail=0
-for f in ohmyailang/*.ail; do
+for f in ohmyailang/*.ail docs/demo/*.ail; do
   out=$(ailang check "$f" 2>&1) || { echo "$out"; fail=1; }
 done
 for f in extensions/*.ail; do
@@ -11,6 +11,9 @@ done
 [ $fail = 0 ] || exit 1
 for m in text policy session tools worker main helpers compact rewind view brand tern agui; do
   out=$(ailang test "ohmyailang/$m.ail" 2>&1) || { echo "$out"; fail=1; }
+done
+for m in screen model take record; do
+  out=$(ailang test "docs/demo/$m.ail" 2>&1) || { echo "$out"; fail=1; }
 done
 for m in policy; do
   out=$(ailang verify --strict "ohmyailang/$m.ail" 2>&1) || { echo "$out"; fail=1; }

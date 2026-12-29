@@ -1,0 +1,320 @@
+module docs/demo/demos
+
+-- What each recording shows. The programs are real, and the model's replies are written here.
+import std/json (Json, JNull, encode, get, getArray, getString, ja, jb, jo, js, kv)
+import std/list (any, filter, flatMap, length as count, map, nth, nthOr, range)
+import std/option (Some, None, getOrElse)
+import std/string (contains, join, length as size, repeat, startsWith)
+import docs/demo/model (Answer, Turn, say, streamed, use)
+import docs/demo/services (signIn, weather)
+import docs/demo/take (Demo, Gone, Cut, Enter, Place, Request, Rest, Step, Type, Until)
+
+pure func cart() -> string = "def total(items):
+    t = 0
+    for i in items:
+        t += i[\"price\"]
+    return t
+
+
+assert total([{\"price\": 2, \"count\": 3}]) == 6, \"three at 2.00 should cost 6.00\"
+print(\"ok\")
+"
+
+-- `effect` is what the tool says it may touch.
+pure func tool(effect: string) -> string = "module todos
+
+import std/fs (readFile)
+import std/list (filter, length)
+import std/string (contains, split)
+
+-- Count the lines with a TODO in a file.
+export func count_todos(a: { path: string }) -> string${effect} =
+  show(length(filter(\\l. contains(l, \"TODO\"), split(readFile(a.path), \"\\n\"))))
+"
+
+-- ---- The model's calls ----
+
+type Call = (string, [(string, Json)])
+
+pure func words(name: string, fields: [(string, string)]) -> Call = (name, map(\(k, v). (k, js(v)), fields))
+
+pure func read(path: string) -> Call = words("read", [("path", path)])
+
+pure func write(path: string, content: string) -> Call = words("write", [("path", path), ("content", content)])
+
+pure func bash(command: string) -> Call = words("bash", [("command", command)])
+
+pure func fixIt() -> Call = words("edit", [("path", "cart.py"), ("old", "t += i[\"price\"]"), ("new", "t += i[\"price\"] * i[\"count\"]")])
+
+pure func list(items: [(string, string)]) -> Call = ("todo", [("items", ja(map(\(text, state). jo([kv("text", js(text)), kv("state", js(state))]), items)))])
+
+-- ---- The person ----
+
+pure func typed(words: string) -> [Step] = [Type(words, 45), Rest(400), Enter, Rest(300)]
+
+-- While the model works, the screen says "3 s · Esc stops". The big header always has "Esc stops".
+pure func ask(words: string) -> [Step] = typed(words) ++ [Until(" s · Esc stops"), Gone(" s · Esc stops"), Rest(1000)]
+
+pure func line(words: string, rest: int) -> [Step] = typed(words) ++ [Rest(rest)]
+
+-- ---- A chat with oma ----
+
+-- One turn after another.
+pure func script(turns: [Turn]) -> (Request, int) -> Answer = \_ n. streamed("openai", nthOr(turns, n, say("(script over)")))
+
+pure func chat(p: Place, rows: int, columns: int, files: [(string, string)], steps: [Step], answer: (Request, int) -> Answer) -> Demo =
+  { command: ["${p.root}/bin/oma"], rows: rows, columns: columns, env: [], files: map(\(n, t). ("cart/${n}", t), files), steps: [Until("Tab changes"), Rest(1000), Cut] ++ steps, answer: answer }
+
+pure func small(p: Place, steps: [Step], turns: [Turn]) -> Demo = chat(p, 18, 72, [("cart.py", cart())], steps, script(turns))
+
+-- In a shell, where the person starts the program too.
+pure func shell(p: Place, rows: int, steps: [Step], turns: [Turn]) -> Demo {
+  let d = chat(p, rows, 72, [("cart.py", cart())], steps, script(turns))
+  { d | command: ["/bin/sh"], env: [("PS1", "$ ")], steps: [Rest(500), Cut] ++ steps }
+}
+
+pure func withFiles(d: Demo, files: [(string, string)]) -> Demo = { d | files: d.files ++ files }
+
+pure func servers(name: string, url: string) -> (string, string) =
+  (".oma/mcp.json", encode(jo([kv("mcpServers", jo([kv("ailang", jo([kv("enabled", jb(false))])), kv(name, jo([kv("url", js(url))]))]))])))
+
+-- Requests to an MCP server, and the rest to the model. Only the model's turns are counted.
+pure func beside(p: Place, d: Demo, serve: Request -> Answer, turns: [Turn]) -> Demo =
+  { d | answer: \r n. if startsWith(r.path, "/v1/") then streamed("openai", turnFor(r, turns)) else serve(r) }
+
+pure func results(r: Request) -> [Json] = filter(\x. getString(x, "type") == Some("function_call_output"), getOrElse(getArray(r.body, "input"), []))
+
+-- The turn after as many tool results as there are in the request.
+pure func turnFor(r: Request, turns: [Turn]) -> Turn = nthOr(turns, count(results(r)), say("(script over)"))
+
+-- ---- On the front page ----
+
+pure func big(p: Place, files: [(string, string)], words: string, answer: (Request, int) -> Answer) -> Demo {
+  let d = chat(p, 30, 88, files, [], answer)
+  { d | env: [("OMA_MODEL", "gpt-demo")], steps: [Until("Tab changes"), Rest(800)] ++ ask(words) }
+}
+
+pure func fix(p: Place) -> Demo = big(p, [("cart.py", cart())], "cart.py fails its own check. Fix it.", script([
+  use([read("cart.py")]), use([fixIt()]), use([bash("python3 cart.py")]),
+  say("## Fixed\n\n`total` ignored **count**, so three of an item cost the same as one. It now multiplies them.\n\n| case | before | after |\n|---|--:|--:|\n| 3 × 2.00 | 2 | 6 |\n| empty cart | 0 | 0 |\n\nThe check in `cart.py` passes.\n")
+]))
+
+pure func ownTool(p: Place) -> Demo {
+  let path = "${p.home}/.oma/extensions/todos.ail"
+  big(p, [("api.py", "# TODO: retry\n# TODO: log\nx = 1\n"), ("cart.py", "# TODO: discounts\n${cart()}")], "Write yourself a tool that counts TODOs, and use it on both files.", script([
+    use([write(path, tool(""))]), use([write(path, tool(" ! {FS}"))]),
+    use([words("count_todos", [("path", "api.py")]), words("count_todos", [("path", "cart.py")])]),
+    say("I have a new tool, `count_todos`. The compiler refused my first version, because its type didn't say that it reads files.\n\n| file | TODOs |\n|---|--:|\n| api.py | 2 |\n| cart.py | 1 |\n")
+  ]))
+}
+
+pure func paper() -> (string, [Turn]) = ("What size is the base model in arxiv.org/pdf/1706.03762 ?", [
+  use([words("web_fetch", [("url", "https://arxiv.org/pdf/1706.03762")])]),
+  say("From *Attention Is All You Need*, read as a PDF:\n\n| base model | |\n|---|--:|\n| layers, each side | 6 |\n| width | 512 |\n| attention heads | 8 |\n| parameters | 65 million |\n\nIt trained in 12 hours on eight P100 GPUs.\n")
+])
+
+pure func web(p: Place) -> Demo {
+  let (words, turns) = paper()
+  big(p, [], words, script(turns))
+}
+
+pure func modules() -> [(string, string)] = map(\n. ("${n}.py", "def ${n}():\n    pass\n"), ["api", "cart", "mail"])
+
+-- Helpers ask at the same time as each other, so the reply depends on what is asked. Only the main model has a to-do list.
+pure func helped(r: Request, _n: int) -> Answer {
+  let isHelper = not any(\t. getString(t, "name") == Some("todo"), getOrElse(getArray(r.body, "tools"), []))
+  let done = count(results(r))
+  let steps = \a b. list([("Look at every module", a), ("Say what is missing", b)])
+  streamed("openai", if isHelper then {
+    let name = nthOr(filter(\n. contains(r.raw, "Read ${n}.py"), ["api", "cart", "mail"]), 0, "")
+    if done == 0 then { use([read("${name}.py")]) | delay: 800 }
+    else { say("${name}.py has one empty function and no test.") | delay: match name { "api" => 1200, "cart" => 2400, _ => 1800 } }
+  } else match done {
+    0 => use([steps("doing", "open")]),
+    1 => use([("task", [("tasks", ja(map(\m. jo([kv("name", js(m)), kv("task", js("Read ${m}.py and say what is missing."))]), ["api", "cart", "mail"])))])]),
+    2 => use([steps("done", "done")]),
+    _ => say("All three modules are still empty, and none has a test. **I would start with `cart`**: that is where the money is.\n")
+  })
+}
+
+pure func helpers(p: Place) -> Demo = big(p, modules(), "Use helpers to look at all three modules at once.", helped)
+
+-- The recordings on the front page, with the names of their tabs.
+export pure func front() -> [(string, string, Place -> Demo)] = [("fix", "Fix a bug", fix), ("own_tool", "Write its own tool", ownTool), ("web", "Read a PDF from the web", web), ("helpers", "Share out the work", helpers)]
+
+-- ---- One for each package ----
+
+pure func codingTools(p: Place) -> Demo = small(p, ask("Fix the total, and test an empty cart."), [
+  use([words("grep", [("pattern", "def "), ("path", ".")])]), use([read("cart.py")]), use([fixIt()]),
+  use([write("test_cart.py", "from cart import total\n\nassert total([]) == 0\nprint(\"1 passed\")\n")]),
+  use([bash("python3 test_cart.py")]), say("Fixed, and there is a test for the empty cart.\n")
+])
+
+pure func extensions(p: Place) -> Demo {
+  let path = "${p.home}/.oma/extensions/todos.ail"
+  chat(p, 18, 72, [("api.py", "# TODO: retry\n# TODO: log\nx = 1\n")], ask("Write a tool that counts TODOs, and try it."), script([
+    use([write(path, tool(""))]), use([write(path, tool(" ! {FS}"))]), use([words("count_todos", [("path", "api.py")])]),
+    say("`api.py` has 2. The compiler refused my first version: its type didn't say that it reads files.\n")
+  ]))
+}
+
+pure func subagents(p: Place) -> Demo = chat(p, 18, 72, modules(), ask("Use helpers to look at all three modules."), helped)
+
+pure func backgroundJobs(p: Place) -> Demo = withFiles(small(p, ask("Run the long tests in the background.") ++ ask("What does total do?") ++ [Until("test_refund expects"), Rest(1500)], [
+  use([words("background", [("do", "start"), ("name", "tests"), ("command", "sh tests.sh")])]),
+  say("The tests are running. Ask me something else meanwhile.\n"),
+  say("It adds up the prices, but it ignores the count.\n"),
+  say("**The tests have ended: 41 passed, 1 failed.** `test_refund` expects a negative total.\n")
+]), [("cart/tests.sh", "sleep 13\necho 41 passed, 1 failed: test_refund\nexit 1\n")])
+
+pure func sessions(p: Place) -> Demo = shell(p, 18,
+  typed("oma") ++ [Until(" in, ")] ++ ask("Remember: prices are in cents.") ++ line("/quit", 2000)
+  ++ [Type("clear", 10), Rest(400), Enter, Rest(600)] ++ typed("oma --resume") ++ [Until(" in, "), Rest(1000)] ++ ask("How do we store prices?"),
+  [say("Noted: prices are in **cents**.\n"), say("In cents, as you told me before.\n")])
+
+pure func undo(p: Place) -> Demo = small(p, ask("Fix the total, and write it down.") ++ line("/undo", 2500) ++ line("/redo", 2500), [
+  use([fixIt(), write("notes.md", "Totals count items now.\n")]), say("Changed `cart.py`, and wrote `notes.md`.\n")
+])
+
+pure func webPages(p: Place) -> Demo {
+  let (words, turns) = paper()
+  small(p, ask(words), turns)
+}
+
+pure func mcpServers(p: Place) -> Demo {
+  let turns = [use([("mcp__town__weather", [])]), say("It is **3 degrees** in Ulm. Take a coat.\n")]
+  withFiles(beside(p, small(p, line("/mcp", 3000) ++ ask("How cold is it in Ulm?"), []), weather, turns), [servers("town", "${p.url}/weather")])
+}
+
+pure func mcpLogin(p: Place) -> Demo {
+  let d = beside(p, small(p, line("/mcp", 2500) ++ typed("/login work") ++ [Until("Signed in to"), Rest(1000)] ++ typed("/mcp") ++ [Until("1 tools"), Rest(2000)], []), \r. signIn(p.url, r), [])
+  -- The person's browser: it takes a moment, and then follows the address.
+  let browser = "sleep 3\ncurl -sL -o /dev/null \"$1\"\n"
+  { withFiles(d, [servers("work", "${p.url}/mcp"), ("browser", "#!/bin/sh\n${browser}")]) | env: [("BROWSER", "${p.home}/browser")] }
+}
+
+pure func skill(name: string, about: string, text: string) -> (string, string) = (".oma/skills/${name}/SKILL.md", "---\nname: ${name}\ndescription: ${about}\n---\n${text}\n")
+
+pure func skills(p: Place) -> Demo = withFiles(small(p, line("/skills", 2500) ++ ask("Write the release notes for the cart fix."), [
+  use([words("skill", [("name", "release-notes")])]), say("**Fixed**\n\n- Three of an item now cost three times as much.\n")
+]), [skill("release-notes", "Write release notes", "Group the changes under Added and Fixed.\nOne line each. Say what a user notices."), skill("review", "Review a change", "Look for bugs first.")])
+
+pure func todo(p: Place) -> Demo {
+  let state = \n i. if i < n then "done" else if i == n then "doing" else "open"
+  let plan = \n. use([list([("Find where the total is made", state(n, 0)), ("Multiply by the count", state(n, 1)), ("Run the check", state(n, 2))])])
+  small(p, ask("Fix the total, step by step."), [
+    plan(0), use([words("grep", [("pattern", "price"), ("path", "cart.py")])]), plan(1), use([fixIt()]), plan(2), use([bash("python3 cart.py")]), plan(3), say("All three steps are done.\n")
+  ])
+}
+
+pure func questions(p: Place) -> Demo = small(p, ask("Keep the carts when the shop restarts.") ++ [Rest(1000)] ++ ask("1"), [
+  use([("ask", [("questions", ja([jo([kv("question", js("Where should carts be kept?")), kv("options", ja([js("SQLite: one file, nothing to run"), js("Redis: fast, but one more server")]))])]))])]),
+  say("SQLite it is. Carts will be in `carts.db`.\n")
+])
+
+pure func modelChoice(p: Place) -> Demo = {
+  withFiles(small(p, line("/model", 3000) ++ line("/model deep", 2000) ++ ask("Which model are you?"), [say("I am `gpt-6-luna` now, and I think harder.\n")]), [(".oma/models", "model deep gpt-6-luna high\nmodel local ollama:my-model\n")])
+  | env: [("OMA_MODEL", "claude-haiku-5-5"), ("ANTHROPIC_API_KEY", "fake")] }
+
+pure func terminalUi(p: Place) -> Demo = chat(p, 22, 72, [("cart.py", cart())], ask("What should I test in the cart?"), script([say("## What to test
+
+1. An **empty** cart costs nothing
+2. Three of an item cost *three times* as much
+
+| case | price | total |
+|---|--:|--:|
+| empty | | 0 |
+| 3 × tea | 2.00 | 6.00 |
+
+```python
+assert total([]) == 0
+```
+")]))
+
+pure func newHarness(p: Place) -> Demo = shell(p, 22,
+  typed("oma new-harness") ++ [Until("What is it called?"), Rest(1000)] ++ flatMap(\a. line(a, 500), ["tidy", "You tidy folders.", "n", "n", "y", "y", "y", "y", "y"])
+  ++ [Until("./tidy/tidy"), Rest(1000)] ++ line("wc -l tidy/*.ail", 1000), [])
+
+export pure func parts() -> [(string, Place -> Demo)] = [
+  ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
+  ("web_pages", webPages), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
+]
+
+-- ---- Compaction: not a recording, but how much of the conversation went to the model in each request ----
+
+export pure func limit() -> int = 16000
+
+pure func sizes() -> [int] = [900, 2200, 1500, 2600, 1200, 1900, 2400, 1100, 2000, 1600, 2300, 1300, 2100, 1700, 2500, 1400]
+
+-- About how many tokens something is.
+pure func tokens(j: Json) -> int = size(encode(j)) / 4
+
+pure func kind(x: Json) -> string {
+  if getString(x, "type") == Some("function_call_output") then (if tokens(x) < 120 then "note" else "result")
+  else match getOrElse(getString(x, "role"), "") { "user" => "person", "system" => "rules", "developer" => "rules", _ => "model" }
+}
+
+pure func input(body: Json) -> [Json] = getOrElse(getArray(body, "input"), [])
+
+-- Each piece of a request: what it is, and its size.
+export pure func pieces(body: Json) -> [(string, int)] =
+  ("rules", tokens(ja([getOrElse(get(body, "tools"), JNull), getOrElse(get(body, "instructions"), js(""))]))) :: map(\x. (kind(x), tokens(x)), input(body))
+
+pure func reader(r: Request, _n: int) -> Answer {
+  let done = count(filter(\x. getString(x, "type") == Some("function_call"), input(r.body)))
+  let last = match nth(input(r.body), count(input(r.body)) - 1) { Some(j) => encode(j), None => "" }
+  let turn = if contains(last, "old tool results will be left out") then say(repeat("Notes: every part so far holds only numbered values, and none is wrong. ", 4))
+    else if done < count(sizes()) then use([read("part${show(done)}.py")]) else say("All parts are fine.")
+  let total = sum(map(\(_, n). n, pieces(r.body)))
+  streamed("openai", { turn | tokensIn: total, delay: 0, pace: 0 })
+}
+
+pure func sum(ns: [int]) -> int = match ns { [] => 0, n :: rest => n + sum(rest) }
+
+export pure func compaction(p: Place) -> Demo {
+  let files = map(\i. ("part${show(i)}.py", join("", map(\k. "value_${show(i)}_${show(k)} = ${show(k)}\n", range(0, nthOr(sizes(), i, 0) / 6)))), range(0, count(sizes())))
+  { chat(p, 1, 1, files, [], reader) | command: ["${p.root}/bin/oma", "--context", show(limit()), "Check every part."] }
+}
+
+-- ---- What a service streams, and what the package for it gives ----
+
+export pure func services() -> [(string, string)] = [("openai_responses", "openai"), ("anthropic_messages", "claude"), ("gemini_messages", "gemini")]
+
+export pure func looked() -> Turn = { { use([read("cart.py")]) | say: "Let me look." } | delay: 0, pace: 0 }
+
+export pure func wire(api: string) -> Place -> Demo = \p. {
+  let schema = "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}"
+  let a = jo([kv("api", js(api)), kv("url", js("${p.url}/${if api == "gemini" then "v1beta" else "v1"}")), kv("ask", js("What is in cart.py?")), kv("tools", ja([jo([kv("name", js("read")), kv("description", js("Read a file.")), kv("parameters", js(schema))])]))])
+  { chat(p, 1, 1, [], [], \_ _. streamed(api, looked())) | command: ["ailang", "run", "--package-dir", p.root, "--caps", "IO,Stream", "--stream-allow-http", "--stream-allow-localhost", "--no-print", "--entry", "main", "--args-json", encode(a), "${p.root}/docs/demo/wire.ail"] }
+}
+
+-- ---- The pictures of oma in Tern ----
+
+pure func rich() -> string = "An order goes through four steps, and only one of them can fail:
+
+```mermaid
+flowchart LR
+  A[Cart] --> B[Total]
+  B --> C{Paid?}
+  C -->|yes| D[Send]
+  C -->|no| A
+```
+
+With discount $d$ on each item, the total is
+
+$$T = \\sum_{i=1}^{n} p_i \\, q_i \\, (1 - d_i)$$
+
+> [!TIP] Round once
+> Round $T$ at the end, not each item. Rounding each of 200 items can be off by up to 1.00.
+
+| step | file | risk |
+|---|---|---|
+| total | `cart.py` | low |
+| payment | `pay.py` | high |
+"
+
+-- The height of the window, what to type, and the rest. Tern is the terminal here, so there are no steps.
+export pure func inTern(name: string) -> (int, string, Place -> Demo) {
+  let (height, words, turns) = if name == "tern-rich" then (860, "Explain how an order works, with a diagram.", [use([read("cart.py")]), say(rich())]) else (560, "", [])
+  (height, words, \p. { chat(p, 1, 1, [], [], script(turns)) | files: [("code/shop/cart/cart.py", cart())] })
+}

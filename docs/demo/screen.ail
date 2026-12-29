@@ -1,0 +1,263 @@
+module docs/demo/screen
+
+-- What a terminal shows after a program's output, and that as the recordings keep it. Pure. It knows the sequences that
+-- `oma`, a shell and most programs that print line by line use. It has no alternate screen and no scrolling regions.
+import std/array as A
+import std/bytes as B
+import std/json (Json, ja, jint, js)
+import std/list (any, contains as has, dedup, filter, foldl, length as count, map, nthOr, range, reverse, zip)
+import std/map as M
+import std/option (Some, None, getOrElse)
+import std/string (chars, charAt, endsWith, find, join, length, replace, split, startsWith, stringToInt, substring, trim, foldChars)
+import pkg/sunholo/terminal_ui/width (width)
+
+-- `extra` is 1 for bold, 2 for italic and 4 for underlined, added up. A colour is "#rrggbb", or "" for the usual one.
+export type Style = { fg: string, bg: string, extra: int } deriving (Eq)
+
+type Cell = { t: string, style: Style }
+
+-- `x` may be one past the last column: the next letter then starts a new line. `held` is the start of a sequence whose end
+-- hasn't come yet. While `busy`, the program is in the middle of drawing. `dirty` rows have changed since the last `clean`.
+export type Screen = { columns: int, rows: int, cells: Array[Array[Cell]], x: int, y: int, style: Style, held: string, busy: bool, dirty: [int] }
+
+pure func plain() -> Style = { fg: "", bg: "", extra: 0 }
+
+pure func blank(columns: int, style: Style) -> Array[Cell] = A.make(columns, { t: " ", style: style })
+
+export pure func start(columns: int, rows: int) -> Screen = { columns: columns, rows: rows, cells: A.make(rows, blank(columns, plain())), x: 0, y: 0, style: plain(), held: "", busy: false, dirty: range(0, rows) }
+
+pure func touch(s: Screen, y: int) -> Screen = if has(s.dirty, y) then s else { s | dirty: y :: s.dirty }
+
+-- ---- Colours ----
+
+pure func named(n: int) -> string = nthOr(["#0f1420", "#e5484d", "#30a46c", "#c08015", "#3b82f6", "#a855f7", "#00afaf", "#f2f2f2"], n, "")
+
+pure func hex2(n: int) -> string = "${charAt("0123456789abcdef", n / 16)}${charAt("0123456789abcdef", n % 16)}"
+
+pure func rgb(r: int, g: int, b: int) -> string tests [((231, 60, 23), "#e73c17")] {
+  "#${hex2(r)}${hex2(g)}${hex2(b)}"
+}
+
+-- The 256 colours: sixteen fixed ones, a cube and greys.
+pure func of256(n: int) -> string tests [(1, "#cd0000"), (16, "#000000"), (208, "#ff8700"), (255, "#eeeeee")] {
+  let step = \k. if k == 0 then 0 else 55 + 40 * k
+  if n < 16 then nthOr(["#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5", "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff"], n, "")
+  else if n < 232 then rgb(step((n - 16) / 36), step((n - 16) / 6 % 6), step((n - 16) % 6))
+  else rgb(8 + 10 * (n - 232), 8 + 10 * (n - 232), 8 + 10 * (n - 232))
+}
+
+pure func switched(extra: int, bit: int, on: bool) -> int tests [((1, 2, true), 3), ((3, 1, false), 2), ((2, 1, false), 2)] {
+  let isOn = extra / bit % 2 == 1
+  if on && not isOn then extra + bit else if isOn && not on then extra - bit else extra
+}
+
+pure func styled(s: Style, codes: [int]) -> Style = match codes {
+  [] => s,
+  38 :: 2 :: r :: g :: b :: rest => styled({ s | fg: rgb(r, g, b) }, rest),
+  48 :: 2 :: r :: g :: b :: rest => styled({ s | bg: rgb(r, g, b) }, rest),
+  38 :: 5 :: n :: rest => styled({ s | fg: of256(n) }, rest),
+  48 :: 5 :: n :: rest => styled({ s | bg: of256(n) }, rest),
+  0 :: rest => styled(plain(), rest),
+  1 :: rest => styled({ s | extra: switched(s.extra, 1, true) }, rest),
+  -- The website has no dim text, so it is grey.
+  2 :: rest => styled({ s | fg: "#8b9098" }, rest),
+  3 :: rest => styled({ s | extra: switched(s.extra, 2, true) }, rest),
+  4 :: rest => styled({ s | extra: switched(s.extra, 4, true) }, rest),
+  22 :: rest => styled({ s | extra: switched(s.extra, 1, false) }, rest),
+  23 :: rest => styled({ s | extra: switched(s.extra, 2, false) }, rest),
+  24 :: rest => styled({ s | extra: switched(s.extra, 4, false) }, rest),
+  39 :: rest => styled({ s | fg: "" }, rest),
+  49 :: rest => styled({ s | bg: "" }, rest),
+  n :: rest => styled(if n >= 30 && n < 38 then { s | fg: named(n - 30) } else if n >= 40 && n < 48 then { s | bg: named(n - 40) } else s, rest)
+}
+
+-- ---- Moving and writing ----
+
+pure func down(s: Screen) -> Screen =
+  if s.y < s.rows - 1 then { s | y: s.y + 1 }
+  else { s | cells: A.append(A.slice(s.cells, 1, s.rows), blank(s.columns, plain())), dirty: range(0, s.rows) }
+
+pure func put(s: Screen, writes: [(int, Cell)]) -> Screen = match writes {
+  [] => s,
+  _ => touch({ s | cells: A.set(s.cells, s.y, A.updateMany(A.get(s.cells, s.y), writes)) }, s.y)
+}
+
+type Pen = { s: Screen, writes: [(int, Cell)] }
+
+pure func letter(p: Pen, c: string) -> Pen = match c {
+  "\n" => { s: down(put(p.s, p.writes)), writes: [] },
+  "\r" => { s: { put(p.s, p.writes) | x: 0 }, writes: [] },
+  "\x08" => { p | s: { p.s | x: if p.s.x > 0 then p.s.x - 1 else 0 } },
+  "\t" => { p | s: { p.s | x: if p.s.x / 8 * 8 + 8 < p.s.columns then p.s.x / 8 * 8 + 8 else p.s.columns - 1 } },
+  _ => if c < " " then p else {
+    let wide = width(c)
+    if wide == 0 then p else {
+      let q = if p.s.x + wide > p.s.columns then { s: down({ put(p.s, p.writes) | x: 0 }), writes: [] } else p
+      let cell = (q.s.x, { t: c, style: q.s.style })
+      { s: { q.s | x: q.s.x + wide }, writes: if wide == 2 then q.writes ++ [cell, (q.s.x + 1, { t: "", style: q.s.style })] else q.writes ++ [cell] }
+    }
+  }
+}
+
+pure func write(s: Screen, text: string) -> Screen = if text == "" then s else {
+  let p = foldChars(letter, { s: s, writes: [] }, text)
+  put(p.s, p.writes)
+}
+
+pure func between(n: int, low: int, high: int) -> int = if n < low then low else if n > high then high else n
+
+pure func clearRow(s: Screen, y: int, from: int, to: int) -> Screen =
+  touch({ s | cells: A.set(s.cells, y, A.updateMany(A.get(s.cells, y), map(\x. (x, { t: " ", style: s.style }), range(from, to)))) }, y)
+
+pure func clearRows(s: Screen, from: int, to: int) -> Screen = foldl(\acc y. clearRow(acc, y, 0, s.columns), s, range(from, to))
+
+pure func control(s: Screen, body: string, last: string) -> Screen {
+  let codes = map(\p. getOrElse(stringToInt(p), 0), split(body, ";"))
+  let n = nthOr(codes, 0, 0)
+  let steps = if n == 0 then 1 else n
+  let x = between(s.x, 0, s.columns - 1)
+  match last {
+    "m" => { s | style: styled(s.style, codes) },
+    "A" => { s | y: between(s.y - steps, 0, s.rows - 1) },
+    "B" => { s | y: between(s.y + steps, 0, s.rows - 1) },
+    "C" => { s | x: between(x + steps, 0, s.columns - 1) },
+    "D" => { s | x: between(x - steps, 0, s.columns - 1) },
+    "G" => { s | x: between(steps - 1, 0, s.columns - 1) },
+    "H" => { s | y: between(steps - 1, 0, s.rows - 1), x: between(nthOr(codes, 1, 1) - 1, 0, s.columns - 1) },
+    "J" => if n == 0 then clearRows(clearRow(s, s.y, s.x, s.columns), s.y + 1, s.rows) else if n == 1 then clearRow(clearRows(s, 0, s.y), s.y, 0, x + 1) else clearRows(s, 0, s.rows),
+    "K" => if n == 0 then clearRow(s, s.y, s.x, s.columns) else if n == 1 then clearRow(s, s.y, 0, x + 1) else clearRow(s, s.y, 0, s.columns),
+    "h" => if body == "?2026" then { s | busy: true } else s,
+    "l" => if body == "?2026" then { s | busy: false } else s,
+    _ => s
+  }
+}
+
+-- Where the last letter of a `[` sequence is, or -1 if it hasn't come yet.
+pure func endOf(part: string, i: int) -> int {
+  if i >= length(part) then -1 else if charAt(part, i) >= "@" && charAt(part, i) <= "~" then i else endOf(part, i + 1)
+}
+
+-- `part` is what came after an ESC, up to the next one.
+pure func sequence(s: Screen, part: string, isLast: bool) -> Screen {
+  let wait = if isLast then { s | held: "\x1b${part}" } else s
+  if part == "" then wait
+  else if startsWith(part, "[") then {
+    let e = endOf(part, 1)
+    if e < 0 then wait else write(control(s, substring(part, 1, e), charAt(part, e)), substring(part, e + 1, length(part)))
+  }
+  else if startsWith(part, "]") then {
+    -- A title, which ends with a bell, or with an ESC \ of which the \ is in the next part.
+    let e = find(part, "\x07")
+    if e < 0 then wait else write(s, substring(part, e + 1, length(part)))
+  }
+  else write(s, substring(part, 1, length(part)))
+}
+
+pure func sequences(s: Screen, parts: [string]) -> Screen = match parts {
+  [] => s,
+  p :: rest => sequences(sequence(s, p, rest == []), rest)
+}
+
+-- The screen after some more output.
+export pure func feed(s: Screen, output: string) -> Screen = match split("${s.held}${output}", "\x1b") {
+  first :: rest => sequences(write({ s | held: "" }, first), rest),
+  [] => s
+}
+
+export pure func rowText(s: Screen, y: int) -> string = join("", map(\c. c.t, A.toList(A.get(s.cells, y))))
+
+export pure func text(s: Screen) -> string = join("\n", map(\y. rowText(s, y), range(0, s.rows)))
+
+pure func shown(output: string) -> string = replace(text(feed(start(4, 3), output)), " ", ".")
+
+-- How many bytes at the end are the start of a letter that isn't all there yet. Letters take up to four bytes.
+pure func unfinished(b: bytes, back: int) -> int {
+  match B.byteAt(b, B.length(b) - back) {
+    Some(n) => if n < 128 || back > 3 then 0 else if n < 192 then unfinished(b, back + 1) else if back < (if n >= 240 then 4 else if n >= 224 then 3 else 2) then back else 0,
+    None => 0
+  }
+}
+
+-- The text in some bytes, and the bytes to put before the next ones.
+export pure func whole(b: bytes) -> (string, bytes) {
+  let n = B.length(b) - unfinished(b, 1)
+  (B.toString(getOrElse(B.sliceLen(b, 0, n), b)), getOrElse(B.sliceLen(b, n, B.length(b) - n), B.fromString("")))
+}
+
+test "a letter may come in two pieces" {
+  let (a, rest) = whole(B.fromInts([97, 226, 148]))
+  let (b, none) = whole(B.concat(rest, B.fromInts([128, 98])))
+  a == "a" && b == "─b" && B.length(none) == 0
+}
+
+test "letters, new lines and scrolling" { shown("ab\r\nc\nd") == "ab..\nc...\n.d.." && shown("1\r\n2\r\n3\r\n4") == "2...\n3...\n4..." }
+
+test "a full row wraps only when another letter comes" { shown("abcd") == "abcd\n....\n...." && shown("abcd\r\ne") == "abcd\ne...\n...." && shown("abcde") == "abcd\ne...\n...." }
+
+test "moving and clearing" { shown("abcd\r\nefgh\x1b[A\r\x1b[2Cx\x1b[J") == "abx.\n....\n...." && shown("abcd\x1b[Hx\x1b[K") == "x...\n....\n...." }
+
+test "a sequence may come in two pieces" { feed(feed(start(4, 1), "a\x1b[3"), "1mb").style.fg == "#e5484d" && shown("a\x1b[3") == "a...\n....\n...." }
+
+test "wide letters take two places" { shown("a猫b") == "a猫b\n....\n...." }
+
+-- ---- What a recording keeps: every style and every row once, by number ----
+
+export type Look = { styles: M.Map[string, int], styleList: [Style], rows: M.Map[string, int], rowList: [[(string, int)]] }
+
+export pure func noLook() -> Look = { styles: M.empty(), styleList: [], rows: M.empty(), rowList: [] }
+
+pure func styleKey(s: Style) -> string = "${s.fg} ${s.bg} ${show(s.extra)}"
+
+pure func addStyle(l: Look, s: Style) -> (Look, int) = match M.lookup(l.styles, styleKey(s)) {
+  Some(n) => (l, n),
+  None => {
+    let n = M.size(l.styles)
+    ({ l | styles: M.insert(l.styles, styleKey(s), n), styleList: s :: l.styleList }, n)
+  }
+}
+
+type Run = { cells: [string], style: Style }
+
+-- Neighbours with one style, last first.
+pure func runs(cells: [Cell]) -> [Run] = foldl(\acc c. match acc {
+  r :: rest => if r.style == c.style then { r | cells: c.t :: r.cells } :: rest else { cells: [c.t], style: c.style } :: acc,
+  [] => [{ cells: [c.t], style: c.style }]
+}, [], cells)
+
+pure func said(r: Run) -> string = join("", reverse(r.cells))
+
+pure func withoutEnd(rs: [Run]) -> [Run] = match rs {
+  r :: rest => if r.style.bg == "" && trim(said(r)) == "" then withoutEnd(rest) else rs,
+  [] => []
+}
+
+pure func addRuns(l: Look, rs: [(string, Style)]) -> (Look, [(string, int)]) {
+  let (after, out) = foldl(\(acc, done) (t, s). { let (next, n) = addStyle(acc, s); (next, (t, n) :: done) }, (l, []), rs)
+  (after, reverse(out))
+}
+
+export pure func addRow(l: Look, rs: [(string, Style)]) -> (Look, int) {
+  let (l2, row) = addRuns(l, rs)
+  let key = show(row)
+  match M.lookup(l2.rows, key) {
+    Some(n) => (l2, n),
+    None => {
+      let n = M.size(l2.rows)
+      ({ l2 | rows: M.insert(l2.rows, key, n), rowList: row :: l2.rowList }, n)
+    }
+  }
+}
+
+-- One row of the screen, and its number.
+export pure func see(l: Look, s: Screen, y: int) -> (Look, int) = addRow(l, map(\r. (said(r), r.style), reverse(withoutEnd(runs(A.toList(A.get(s.cells, y)))))))
+
+export pure func clean(s: Screen) -> Screen = { s | dirty: [] }
+
+test "equal rows and styles are kept once" {
+  let s = feed(start(4, 3), "\x1b[1mab\x1b[0m\r\n\x1b[1mab\x1b[0mc")
+  let (l, first) = see(noLook(), s, 0)
+  let (l2, second) = see(l, s, 1)
+  let (l3, again) = see(l2, s, 0)
+  let (l4, empty) = see(l3, s, 2)
+  first == 0 && second == 1 && again == 0 && empty == 2 && reverse(l4.rowList) == [[("ab", 0)], [("ab", 0), ("c ", 1)], []]
+}

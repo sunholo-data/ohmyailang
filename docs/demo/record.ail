@@ -1,0 +1,214 @@
+module docs/demo/record
+
+-- Makes the recordings on the website. See the file `record` beside this one, which starts it.
+import std/clock (now)
+import std/env (getArgs, getEnvOr)
+import std/fs (createTemp, fileExists, readFile, removeFile, writeFile)
+import std/io (println, exit)
+import std/json (Json, JInt, JNumber, JObject, asArray, asString, decode, encode, getArray, getInt, getString, get, has, ja, jint, jnum, jo, js, kv)
+import std/list (any, contains as holds, drop, filter, filterMap, find as findIn, flatMap, foldl, forEachE, length as count, map, mapE, range, reverse, sortBy, take, nthOr, enumerate)
+import std/map as M
+import std/math (floatToInt, intToFloat, round)
+import std/option (Option, Some, None, getOrElse)
+import std/result (Result, Ok, Err)
+import std/string (contains, join, length, startsWith, stripSuffix, stripPrefix)
+import pkg/sunholo/subagents/pool (Job, runAll)
+import pkg/sunholo/worker_rpc/env (baseAnd)
+import docs/demo/demos (compaction, front, limit, looked, parts, pieces, services, wire)
+import docs/demo/model (claude, gemini, openai)
+import docs/demo/screen (Style, addRow, noLook, text)
+import docs/demo/take (Demo, Frame, Place, Take, film, overhear)
+
+-- `text` is every row that is ever shown, each a list of texts with the number of their style. `frames` say when which rows change.
+type Clip = { columns: int, rows: int, frames: [Frame], styles: [Style], text: [[(string, int)]] } deriving (Eq)
+
+pure func clip(t: Take) -> Clip = { columns: t.demo.columns, rows: t.demo.rows, frames: reverse(t.frames), styles: reverse(t.look.styleList), text: reverse(t.look.rowList) }
+
+pure func over(first: [(int, int)], later: [(int, int)]) -> [(int, int)] = filter(\(y, _). not any(\(z, _). z == y, later), first) ++ later
+
+type Cutting = { at: int, before: int, out: [Frame] }
+
+-- Cuts long waits, so that nobody watches a program think, and leaves out what is on the screen too briefly to see.
+pure func shorter(frames: [Frame], longest: int, between: int) -> [Frame] = reverse(foldl(\c f. {
+  let wait = f.at - c.before
+  let at = c.at + (if wait < longest then wait else longest)
+  let out = match c.out {
+    last :: rest => if at - last.at < between then { last | rows: over(last.rows, f.rows) } :: rest else { at: at, rows: f.rows } :: c.out,
+    [] => [{ at: at, rows: f.rows }]
+  }
+  { at: at, before: f.at, out: out }
+}, { at: 0, before: 0, out: [] }, frames).out)
+
+test "waits are cut, and frames close together are one" {
+  let f = \at y n. { at: at, rows: [(y, n)] }
+  shorter([f(0, 0, 1), f(20, 0, 2), f(50, 1, 3), f(9000, 0, 4)], 1600, 80) == [{ at: 0, rows: [(0, 2), (1, 3)] }, f(1650, 0, 4)]
+}
+
+-- Several clips with one table of rows and styles, each kept once.
+pure func together(clips: [Clip]) -> Clip {
+  let (look, all) = foldl(\(l, done) c. {
+    let styles = M.fromList(enumerate(c.styles))
+    let plain: Style = { fg: "", bg: "", extra: 0 }
+    let used = M.fromList(map(\n. (n, true), flatMap(\f. map(\(_, n). n, f.rows), c.frames)))
+    let (l2, numbers) = foldl(\(acc, ns) (i, row). if not M.member(used, i) then (acc, ns) else {
+      let (next, n) = addRow(acc, map(\(t, s). (t, M.getOrElse(styles, s, plain)), row))
+      (next, M.insert(ns, i, n))
+    }, (l, M.empty()), enumerate(c.text))
+    (l2, map(\f. { f | rows: map(\(y, n). (y, M.getOrElse(numbers, n, 0)), f.rows) }, c.frames) :: done)
+  }, (noLook(), []), clips)
+  let first = nthOr(clips, 0, { columns: 0, rows: 0, frames: [], styles: [], text: [] })
+  { first | frames: flatMap(\fs. { at: -1, rows: [] } :: fs, reverse(all)), styles: reverse(look.styleList), text: reverse(look.rowList) }
+}
+
+-- ---- As JSON ----
+
+pure func frameJson(f: Frame) -> Json = ja([jnum(intToFloat((f.at + 5) / 10) / 100.0), ja(flatMap(\(y, n). [jint(y), jint(n)], f.rows))])
+
+pure func looks(c: Clip) -> [{ key: string, value: Json }] = [
+  kv("columns", jint(c.columns)), kv("rows", jint(c.rows)), kv("styles", ja(map(\s. ja([js(s.fg), js(s.bg), jint(s.extra)]), c.styles))),
+  kv("text", ja(map(\row. ja(map(\(t, n). ja([js(t), jint(n)]), row)), c.text)))
+]
+
+pure func clipJson(c: Clip) -> Json = jo(looks(c) ++ [kv("frames", ja(map(frameJson, c.frames)))])
+
+-- ---- Making one ----
+
+type Place2 = { root: string, path: string, home: string }
+
+func here() -> Place2 ! {Env} {
+  let root = getEnvOr("DEMO_ROOT", ".")
+  { root: root, path: "${root}/bin:${getEnvOr("PATH", "")}", home: getEnvOr("HOME", "") }
+}
+
+func filmed(make: Place -> Demo) -> Result[Clip, string] ! {FS, Process, Stream, Clock, Env, IO} {
+  let h = here()
+  match film(h.root, h.path, h.home, make) {
+    Ok(t) => { println(text(t.screen)); Ok(clip(t)) },
+    Err(e) => Err(e)
+  }
+}
+
+func heard(make: Place -> Demo) -> Take ! {FS, Process, Stream, Clock, Env} {
+  let h = here()
+  overhear(h.root, h.path, h.home, make)
+}
+
+func measured() -> Result[Json, string] ! {FS, Process, Stream, Clock, Env, IO} {
+  let t = heard(compaction)
+  forEachE(println, filter(\l. startsWith(l, "oma:"), t.lines))
+  if any(\l. contains(l, "made room"), t.lines) then Ok(jo([kv("limit", jint(limit())), kv("requests", ja(map(\r. ja(map(\(k, n). ja([js(k), jint(n)]), pieces(r.body))), t.posts)))]))
+  else Err(join("\n", t.lines))
+}
+
+func wired(api: string) -> Result[Json, string] ! {FS, Process, Stream, Clock, Env} {
+  let t = heard(wire(api))
+  let events = match api { "claude" => claude(looked()), "gemini" => gemini(looked()), _ => openai(looked()) }
+  match reverse(t.lines) {
+    last :: said => (match decode(last) {
+      Ok(reply) => if has(reply, "content") then Ok(jo([kv("events", ja(events)), kv("pieces", ja(map(js, reverse(said)))), kv("reply", reply)])) else Err(join("\n", t.lines)),
+      Err(_) => Err(join("\n", t.lines))
+    }),
+    [] => Err("it printed nothing")
+  }
+}
+
+func one(name: string) -> Result[Json, string] ! {FS, Process, Stream, Clock, Env, IO} = match findIn(\(n, _). n == name, parts()) {
+  Some((_, make)) => (match filmed(make) { Ok(c) => Ok(clipJson(tidy(c))), Err(e) => Err(e) }),
+  None => match findIn(\(n, _, _). n == name, front()) {
+    Some((_, _, make)) => (match filmed(make) { Ok(c) => Ok(clipJson(c)), Err(e) => Err(e) }),
+    None => match findIn(\(n, _). n == name, services()) {
+      Some((_, api)) => wired(api),
+      None => if name == "compaction" then measured() else Err("there is no demo with that name")
+    }
+  }
+}
+
+pure func tidy(c: Clip) -> Clip {
+  let t = together([{ c | frames: shorter(c.frames, 1600, 80) }])
+  { t | frames: drop(1, t.frames) }
+}
+
+-- ---- Making all of them, each in a process of its own ----
+
+pure func fromJson(j: Json) -> Clip {
+  let ints = \x. map(\v. match v { JInt(n) => n, JNumber(f) => floatToInt(f), _ => 0 }, getOrElse(asArray(x), []))
+  let list = \k. getOrElse(getArray(j, k), [])
+  let str = \x. getOrElse(asString(x), "")
+  let at = \x. match x { JInt(n) => n * 1000, JNumber(f) => floatToInt(round(f * 100.0)) * 10, _ => 0 }
+  letrec pairs = \ns. match ns { a :: b :: rest => (a, b) :: pairs(rest), _ => [] };
+  {
+    columns: getOrElse(getInt(j, "columns"), 0), rows: getOrElse(getInt(j, "rows"), 0),
+    styles: map(\s. match asArray(s) { Some([a, b, c]) => { fg: str(a), bg: str(b), extra: nthOr(ints(ja([c])), 0, 0) }, _ => { fg: "", bg: "", extra: 0 } }, list("styles")),
+    text: map(\r. filterMap(\p. match asArray(p) { Some([t, n]) => Some((str(t), nthOr(ints(ja([n])), 0, 0))), _ => None }, getOrElse(asArray(r), [])), list("text")),
+    frames: map(\f. match asArray(f) { Some([t, rows]) => { at: at(t), rows: pairs(ints(rows)) }, _ => { at: 0, rows: [] } }, list("frames"))
+  }
+}
+
+-- The front page's clips share one table. `at: -1` stands between two of them.
+pure func apart(frames: [Frame]) -> [[Frame]] = drop(1, reverse(map(reverse, foldl(\acc f. if f.at < 0 then [] :: acc else match acc { now :: rest => (f :: now) :: rest, [] => [[f]] }, [[]], frames))))
+
+pure func frontJson(clips: [(string, Json)]) -> Json {
+  let all = together(map(\(_, j). fromJson(j), clips))
+  let titles = map(\(name, _). match findIn(\(n, _, _). n == name, front()) { Some((_, title, _)) => title, None => name }, clips)
+  jo(looks(all) ++ [kv("demos", ja(map(\(i, fs). jo([kv("title", js(nthOr(titles, i, ""))), kv("frames", ja(map(frameJson, fs)))]), enumerate(apart(all.frames)))))])
+}
+
+test "clips put together come apart the same" {
+  let c = \t. { columns: 2, rows: 1, styles: [{ fg: "", bg: "", extra: 0 }], text: [[("same", 0)], [(t, 0)]], frames: [{ at: 0, rows: [(0, 0)] }, { at: 40, rows: [(0, 1)] }] }
+  let all = together([c("a"), c("b")])
+  all.text == [[("same", 0)], [("a", 0)], [("b", 0)]] && apart(all.frames) == [[{ at: 0, rows: [(0, 0)] }, { at: 40, rows: [(0, 1)] }], [{ at: 0, rows: [(0, 0)] }, { at: 40, rows: [(0, 2)] }]]
+    && fromJson(clipJson(all)).frames != [] && fromJson(clipJson(c("a"))) == c("a")
+}
+
+pure func names() -> [string] = map(\(n, _). n, parts()) ++ ["compaction"] ++ map(\(n, _). n, services())
+
+pure func fronts() -> [string] = map(\(n, _, _). n, front())
+
+-- What was recorded before, so that one can be made again without the others.
+func before(file: string) -> [{ key: string, value: Json }] ! {FS} {
+  if not fileExists(file) then [] else match decode(stripSuffix(stripPrefix(readFile(file), "window.PARTS = "), ";\n")) {
+    Ok(JObject(kvs)) => kvs,
+    _ => []
+  }
+}
+
+func all(wanted: [string]) -> int ! {FS, Process, Stream, Clock, Env, IO} {
+  let docs = "${here().root}/docs/demo"
+  let began = now()
+  -- The front page's share a table, so all of them are made if one is.
+  let some = filter(\n. wanted == [] || holds(wanted, n), names()) ++ (if wanted == [] || any(\n. holds(wanted, n), fronts()) then fronts() else [])
+  let unknown = filter(\n. not holds(names() ++ fronts(), n), wanted)
+  if unknown != [] then {
+    println("There is no ${join(", ", unknown)}. There are: ${join(", ", names() ++ fronts())}")
+    2
+  } else {
+    let files = mapE(\n. match createTemp("", "demo-") { Ok(f) => (n, f), Err(_) => (n, "") }, some)
+    let ended = runAll(map(\(n, f). { name: n, command: "${docs}/record", arguments: ["--one", n, f], env: baseAnd([]) }, files), 6, \_ _. ())
+    forEachE(\e. println("===== ${e.name}${if e.code == 0 then "" else " FAILED"}\n${join("\n", e.lines)}"), ended)
+    let failed = map(\e. e.name, filter(\e. e.code != 0, ended))
+    let made = flatMap(\(n, j). match j { Some(x) => [(n, x)], None => [] }, mapE(\(n, f). {
+      let j = match decode(readFile(f)) { Ok(x) => Some(x), Err(_) => None }
+      removeFile(f)
+      (n, j)
+    }, files))
+    let of = \ns. filter(\(n, _). holds(ns, n), made)
+    let old = before("${docs}/parts.js")
+    let parts = filterMap(\n. match findIn(\(m, _). m == n, made) { Some((_, j)) => Some(kv(n, j)), None => findIn(\p. p.key == n, old) }, names())
+    if of(names()) == [] then () else writeFile("${docs}/parts.js", "window.PARTS = ${encode(jo(parts))};\n")
+    if count(of(fronts())) == count(fronts()) then writeFile("${docs}/demos.js", "window.DEMOS = ${encode(frontJson(of(fronts())))};\n") else ()
+    println("${show(count(made))} made in ${show((now() - began) / 1000)} s${if failed == [] then "" else ". Failed: ${join(", ", failed)}"}")
+    if failed == [] then 0 else 1
+  }
+}
+
+export func main() -> () ! {FS, Process, Stream, Clock, Env, IO} = exit(match getArgs() {
+  ["--one", name, file] => match one(name) {
+    Ok(j) => {
+      let s = encode(j)
+      -- Nothing of this machine may be seen.
+      if contains(s, "/tmp/") || contains(s, "oma-") || contains(s, "/Users/") then { println("a folder of this machine can be seen"); 1 } else { writeFile(file, s); 0 }
+    },
+    Err(e) => { println(e); 1 }
+  },
+  wanted => all(wanted)
+})

@@ -1,6 +1,6 @@
 module docs/demo/wire
 
--- For parts.py: puts one question to a model, and prints each piece as the package gives it, and then the whole reply.
+-- For record.ail: puts one question to a model, and prints each piece as the package gives it, and then the whole reply.
 import std/ai (ToolSchema)
 import std/io (println)
 import std/json (encode, ja, jo, js, kv)

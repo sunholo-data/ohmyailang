@@ -1,0 +1,87 @@
+module docs/demo/model
+
+-- The scripted model: what a turn of it looks like on the wire of OpenAI, Claude and Gemini. Pure. The tests have the same in tests/stub_model.py.
+import std/bytes as B
+import std/json (Json, JString, JNumber, encode, getString, ja, jint, jn, jo, js, kv)
+import std/list (enumerate, flatMap, foldl, length as count, map)
+import std/option (getOrElse)
+import std/string (endsWith, join, replace, split)
+
+-- `delay` comes before the reply, and `pace` between its events, in milliseconds. A tool is a name and its arguments.
+export type Turn = { say: string, tools: [(string, [(string, Json)])], tokensIn: int, delay: int, pace: int }
+
+export pure func say(text: string) -> Turn = { say: text, tools: [], tokensIn: 100, delay: 900, pace: 50 }
+
+export pure func use(tools: [(string, [(string, Json)])]) -> Turn = { say: "", tools: tools, tokensIn: 100, delay: 900, pace: 50 }
+
+-- Arguments the way models write them, with a space after each colon.
+pure func spaced(fields: [(string, Json)]) -> string tests [([("a", JString("x")), ("b", JNumber(1.0))], "{\"a\": \"x\", \"b\": 1}")] {
+  "{${join(", ", map(\(k, v). "${encode(js(k))}: ${encode(v)}", fields))}}"
+}
+
+-- Arguments arrive line by line.
+pure func pieces(fields: [(string, Json)]) -> [string] {
+  split(replace(spaced(fields), "\\n", "\\n\x00"), "\x00")
+}
+
+pure func linesOf(text: string) -> [string] tests [("a\nb", ["a\n", "b"]), ("a\n", ["a\n"]), ("", [])] {
+  let parts = split(replace(text, "\n", "\n\x00"), "\x00")
+  flatMap(\p. if p == "" then [] else [p], parts)
+}
+
+pure func numbered(t: Turn) -> [(int, (string, [(string, Json)]))] = enumerate(t.tools)
+
+export pure func openai(t: Turn) -> [Json] {
+  let texts = if t.say == "" then [] else [jo([kv("type", js("message")), kv("role", js("assistant")), kv("content", ja([jo([kv("type", js("output_text")), kv("text", js(t.say))])]))])]
+  let calls = map(\(i, (name, a)). jo([kv("type", js("function_call")), kv("call_id", js("call_${show(t.tokensIn)}_${show(i)}")), kv("name", js(name)), kv("arguments", js(spaced(a)))]), numbered(t))
+  let reasoning = jo([kv("type", js("reasoning")), kv("id", js("rs_0")), kv("encrypted_content", js("secret")), kv("summary", ja([]))])
+  let usage = jo([kv("input_tokens", jint(t.tokensIn)), kv("input_tokens_details", jo([kv("cached_tokens", jint(60))])), kv("output_tokens", jint(10)), kv("output_tokens_details", jo([kv("reasoning_tokens", jint(4))]))])
+  [jo([kv("type", js("response.created"))])]
+  ++ map(\l. jo([kv("type", js("response.output_text.delta")), kv("delta", js(l))]), linesOf(t.say))
+  ++ flatMap(\(i, (name, a)).
+    jo([kv("type", js("response.output_item.added")), kv("output_index", jint(i + 1)), kv("item", jo([kv("type", js("function_call")), kv("name", js(name))]))])
+    :: map(\p. jo([kv("type", js("response.function_call_arguments.delta")), kv("output_index", jint(i + 1)), kv("delta", js(p))]), pieces(a)), numbered(t))
+  ++ [jo([kv("type", js("response.completed")), kv("response", jo([kv("output", ja(reasoning :: texts ++ calls)), kv("usage", usage), kv("error", jn())]))])]
+}
+
+pure func block(n: int, start: Json, deltas: [Json]) -> [Json] =
+  jo([kv("type", js("content_block_start")), kv("index", jint(n)), kv("content_block", start)])
+  :: map(\d. jo([kv("type", js("content_block_delta")), kv("index", jint(n)), kv("delta", d)]), deltas)
+  ++ [jo([kv("type", js("content_block_stop")), kv("index", jint(n))])]
+
+export pure func claude(t: Turn) -> [Json] =
+  [jo([kv("type", js("message_start")), kv("message", jo([kv("usage", jo([kv("input_tokens", jint(1))]))]))])]
+  ++ block(0, jo([kv("type", js("thinking")), kv("thinking", js("")), kv("signature", js(""))]), [jo([kv("type", js("signature_delta")), kv("signature", js("secret"))])])
+  ++ (if t.say == "" then [] else block(1, jo([kv("type", js("text")), kv("text", js(""))]), map(\l. jo([kv("type", js("text_delta")), kv("text", js(l))]), linesOf(t.say))))
+  ++ flatMap(\(i, (name, a)). block(i + 2, jo([kv("type", js("tool_use")), kv("id", js("toolu_${show(i)}")), kv("name", js(name)), kv("input", jo([]))]), map(\p. jo([kv("type", js("input_json_delta")), kv("partial_json", js(p))]), pieces(a))), numbered(t))
+  ++ [jo([kv("type", js("message_delta")), kv("delta", jo([kv("stop_reason", js(if t.tools == [] then "end_turn" else "tool_use"))])), kv("usage", jo([kv("input_tokens", jint(t.tokensIn - 60)), kv("cache_read_input_tokens", jint(60)), kv("output_tokens", jint(10)), kv("output_tokens_details", jo([kv("thinking_tokens", jint(4))]))]))]),
+  jo([kv("type", js("message_stop"))])]
+
+export pure func gemini(t: Turn) -> [Json] {
+  let steps = [(jo([kv("type", js("thought"))]), [jo([kv("type", js("thought_signature")), kv("signature", js("secret"))])])]
+    ++ (if t.say == "" then [] else [(jo([kv("type", js("model_output"))]), map(\l. jo([kv("type", js("text")), kv("text", js(l))]), linesOf(t.say)))])
+    ++ map(\(i, (name, a)). (jo([kv("type", js("function_call")), kv("id", js("fc_${show(i)}")), kv("name", js(name)), kv("arguments", jo([]))]), map(\p. jo([kv("type", js("arguments_delta")), kv("arguments", js(p))]), pieces(a))), numbered(t))
+  let event = \kind n more. jo([kv("event_type", js(kind)), kv("index", jint(n))] ++ more)
+  [jo([kv("event_type", js("interaction.created")), kv("interaction", jo([kv("status", js("in_progress"))]))])]
+  ++ flatMap(\(n, (start, deltas)). event("step.start", n, [kv("step", start)]) :: map(\d. event("step.delta", n, [kv("delta", d)]), deltas) ++ [event("step.stop", n, [])], enumerate(steps))
+  ++ [jo([kv("event_type", js("interaction.completed")), kv("interaction", jo([kv("status", js(if t.tools == [] then "completed" else "requires_action")), kv("usage", jo([kv("total_input_tokens", jint(t.tokensIn)), kv("total_cached_tokens", jint(60)), kv("total_output_tokens", jint(6)), kv("total_thought_tokens", jint(4))]))]))])]
+}
+
+-- An answer to a web request. The parts are sent one after another, `pace` milliseconds apart.
+export type Answer = { status: string, kind: string, more: [string], parts: [string], delay: int, pace: int }
+
+export pure func plainly(status: string, kind: string, more: [string], body: string) -> Answer = { status: status, kind: kind, more: more, parts: [body], delay: 0, pace: 0 }
+
+-- `gemini` names its events in another field, and has one more at the end.
+export pure func streamed(api: string, t: Turn) -> Answer {
+  let events = match api { "claude" => claude(t), "gemini" => gemini(t), _ => openai(t) }
+  let parts = map(\e. "event: ${getOrElse(getString(e, if api == "gemini" then "event_type" else "type"), "")}\ndata: ${encode(e)}\n\n", events) ++ (if api == "gemini" then ["event: done\ndata: [DONE]\n\n"] else [])
+  { status: "200 OK", kind: "text/event-stream", more: [], parts: parts, delay: t.delay, pace: t.pace }
+}
+
+export pure func head(a: Answer) -> string {
+  let size = foldl(\n p. n + B.length(B.fromString(p)), 0, a.parts)
+  "${join("\r\n", ["HTTP/1.1 ${a.status}", "Content-Type: ${a.kind}", "Content-Length: ${show(size)}", "Connection: close"] ++ a.more)}\r\n\r\n"
+}
+
+test "the length is in bytes" { endsWith(head(plainly("200 OK", "text/plain", ["X: y"], "→")), "Content-Length: 3\r\nConnection: close\r\nX: y\r\n\r\n") }

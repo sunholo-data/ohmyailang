@@ -1,0 +1,202 @@
+module docs/demo/take
+
+-- One recording: a real program in a real terminal, someone typing, and an answer to every web request it makes.
+import std/array as A
+import std/bytes as B
+import std/clock (now)
+import std/fs (mkdirAll, readFile, writeFile)
+import std/json (Json, JNull, decode)
+import std/list (filter, find as findIn, foldl, foldlE, forEachE, length as count, map, nthOr, range, reverse)
+import std/map as M
+import std/option (Option, Some, None, getOrElse)
+import std/process (ProcessHandle, exec, spawnProcess, writeProcessStdin)
+import std/result (Result, Ok, Err)
+import std/stream (StreamSource, StreamEvent, SourceBytes, SourceText, ProcessExited, asyncExecProcessLines, asyncExecProcessStream, cancelProcessSource, selectEventsFold)
+import std/string (chars, contains, find, join, length as size, replaceMany, split, startsWith, stringToInt, substring, toLower, trim)
+import docs/demo/model (Answer, head)
+import docs/demo/screen (Look, Screen, clean, feed, noLook, see, start, text, whole)
+
+-- What the person does, in order. Times are in milliseconds.
+export type Step = Type(string, int) | Enter | Rest(int) | Until(string) | Gone(string) | Cut
+
+-- `lines` are the first ones: "POST /path HTTP/1.1" and the headers.
+export type Request = { method: string, path: string, lines: [string], body: Json, raw: string }
+
+-- Where a demo runs. `url` is where its requests are answered.
+export type Place = { root: string, dir: string, home: string, url: string }
+
+-- `files` are put in the home folder first. `env` is all the command gets, besides the basics: none of your keys.
+-- `answer` gets each request, and how many POSTs came before it.
+export type Demo = { command: [string], rows: int, columns: int, env: [(string, string)], files: [(string, string)], steps: [Step], answer: (Request, int) -> Answer }
+
+-- `at` is in milliseconds. `rows` are the changed ones: which, and the number of what is there now.
+export type Frame = { at: int, rows: [(int, int)] } deriving (Eq)
+
+-- `last` is what every row showed in the last frame. `loose` are bytes of a letter that isn't all there yet.
+export type Take = { place: Place, demo: Demo, screen: Screen, loose: bytes, look: Look, frames: [Frame], last: M.Map[int, int], began: int, posts: [Request], lines: [string], sources: [StreamSource], keys: Option[ProcessHandle], over: bool }
+
+pure func quoted(s: string) -> string tests [("it's", "'it'\\''s'")] {
+  "'${join("'\\''", split(s, "'"))}'"
+}
+
+export func sh(script: string, args: [string]) -> string ! {Process} = match exec("sh", ["-c", script, "sh"] ++ args) {
+  Ok(o) => trim(B.toString(o.stdout)),
+  Err(e) => "failed: ${show(e)}"
+}
+
+pure func parent(path: string) -> string tests [("a/b/c", "a/b"), ("a", "")] {
+  let parts = split(path, "/")
+  join("/", filter(\p. p != "", reverse(match reverse(parts) { _ :: rest => rest, [] => [] })))
+}
+
+-- What the command sees. The home folder shares only AILANG's caches with the real one.
+pure func environment(p: Place, path: string, more: [(string, string)]) -> [string] =
+  map(\(k, v). "${k}=${v}", M.toList(foldl(\m (k, v). M.insert(m, k, v), M.empty(),
+    [("PATH", path), ("HOME", p.home), ("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("AILANG_MCP_URL", "http://127.0.0.1:9/"), ("OPENAI_API_KEY", "fake"), ("OMA_MODEL", "gpt-6-luna"), ("OMA_OPENAI_URL", "${p.url}/v1")] ++ more)))
+
+pure func line(p: Place, path: string, d: Demo) -> string =
+  "cd ${quoted("${p.home}/cart")} && exec env -i ${join(" ", map(quoted, environment(p, path, d.env) ++ d.command))}"
+
+-- The door prints its port first.
+func port(door: StreamSource) -> string ! {Stream} {
+  let (p, _) = selectEventsFold([door], { idleTimeoutMs: 10000, maxDurationMs: 10000 }, "", \so e. match e { SourceText(_, l) => (substring(l, 5, size(l)), false), _ => (so, false) })
+  p
+}
+
+-- What it needs is there, and requests are answered, but nothing runs yet.
+export func prepare(root: string, realHome: string, make: Place -> Demo) -> Take ! {FS, Process, Stream} {
+  let dir = sh("cd /tmp && d=$(mktemp -d oma-XXXXXXXX) && cd $d && pwd -P", [])
+  let home = "${dir}/home"
+  let _ = sh("mkdir -p \"$1/web\" \"$2/cart\" \"$2/.ailang/cache\" \"$2/.cache/ailang\" && ln -s \"$3/.ailang/cache/registry\" \"$2/.ailang/cache/registry\" && ln -s \"$3/.cache/ailang/compile\" \"$2/.cache/ailang/compile\" && mkfifo \"$1/keys\"", [dir, home, realHome])
+  let door = asyncExecProcessLines("zsh", ["-f", "${root}/docs/demo/door.zsh", "${dir}/web"], "door", 2)
+  let place = { root: root, dir: dir, home: home, url: "http://127.0.0.1:${port(door)}" }
+  let d = make(place)
+  forEachE(\(name, content). {
+    mkdirAll("${home}/${parent(name)}")
+    writeFile("${home}/${name}", content)
+    if startsWith(content, "#!") then { let _ = sh("chmod +x \"$1\"", ["${home}/${name}"]); () } else ()
+  }, d.files)
+  { place: place, demo: d, screen: start(d.columns, d.rows), loose: B.fromString(""), look: noLook(), frames: [], last: M.empty(), began: -1, posts: [], lines: [], sources: [door], keys: None, over: false }
+}
+
+-- `script` gives the program a terminal. It needs a pipe to read from, and `cat` makes one of the keys.
+func inTerminal(t: Take, path: string) -> Take ! {Process, Stream} {
+  let keys = "${t.place.dir}/keys"
+  let program = "stty rows ${show(t.demo.rows)} cols ${show(t.demo.columns)}; ${line(t.place, path, t.demo)}"
+  let source = asyncExecProcessStream("sh", ["-c", "cat \"$1\" | script -q /dev/null sh -c \"$2\"", "sh", keys, program], "terminal", 1, 65536)
+  { t | sources: source :: t.sources, keys: Some(spawnProcess("sh", ["-c", "exec cat > \"$1\"", "sh", keys])) }
+}
+
+pure func request(top: string, body: string) -> Request = match split(top, "\n") {
+  first :: rest => {
+    let words = split(first, " ")
+    { method: nthOr(words, 0, ""), path: nthOr(words, 1, ""), lines: rest, raw: body, body: match decode(body) { Ok(j) => j, Err(_) => JNull } }
+  },
+  [] => { method: "", path: "", lines: [], raw: body, body: JNull }
+}
+
+-- A header, or "".
+export pure func header(r: Request, name: string) -> string = match findIn(\l. startsWith(toLower(l), "${name}:"), r.lines) {
+  Some(l) => trim(substring(l, size(name) + 1, size(l))),
+  None => ""
+}
+
+pure func seconds(ms: int) -> string tests [(900, "0.900"), (50, "0.050"), (1200, "1.200")] {
+  "${show(ms / 1000)}.${substring(show(1000 + ms % 1000), 1, 4)}"
+}
+
+-- The answer goes out by itself, so that the screen is read and other requests are answered meanwhile.
+func reply(t: Take, n: string) -> Take ! {FS, Process} {
+  let at = "${t.place.dir}/web/${n}"
+  let r = request(readFile("${at}.head"), readFile("${at}.body"))
+  let a = t.demo.answer(r, count(t.posts))
+  let _ = spawnProcess("sh", ["-c", "exec > \"$1\"; sleep \"$2\"; pace=$3; printf %s \"$4\"; shift 4; for part; do printf %s \"$part\"; [ \"$pace\" = 0.000 ] || sleep \"$pace\"; done", "sh", "${at}.reply", seconds(a.delay), seconds(a.pace), head(a)] ++ a.parts)
+  if r.method == "POST" then { t | posts: r :: t.posts } else t
+}
+
+-- Adds what has changed on the screen. In the middle of drawing nothing is added.
+pure func look(t: Take, at: int) -> Take = if t.screen.busy then t else {
+  let (seen, rows) = foldl(\(l, out) y. { let (l2, n) = see(l, t.screen, y); (l2, if M.lookup(t.last, y) == Some(n) then out else (y, n) :: out) }, (t.look, []), t.screen.dirty)
+  let after = { t | look: seen, screen: clean(t.screen) }
+  if rows == [] then after else {
+    let began = if t.began < 0 then at else t.began
+    { after | began: began, frames: { at: at - began, rows: rows } :: t.frames, last: foldl(\m (y, n). M.insert(m, y, n), t.last, rows) }
+  }
+}
+
+func heard(t: Take, e: StreamEvent) -> (Take, bool) ! {FS, Process, Clock} = match e {
+  SourceBytes(_, b) => {
+    let (more, loose) = whole(B.concat(t.loose, b))
+    -- The temporary home folder is shown as ~.
+    (look({ t | screen: feed(t.screen, replaceMany(more, [(t.place.home, "~"), (substring(t.place.home, 1, size(t.place.home)), "~")])), loose: loose }, now()), true)
+  },
+  SourceText("door", n) => (reply(t, n), true),
+  SourceText(_, l) => ({ t | lines: l :: t.lines }, true),
+  ProcessExited("door", _) => (t, true),
+  ProcessExited(_, _) => ({ t | over: true }, false),
+  _ => (t, true)
+}
+
+-- Goes on for so long, or until `enough`.
+func go(t: Take, end: int, enough: Take -> bool) -> Take ! {FS, Process, Stream, Clock} {
+  let left = end - now()
+  if left <= 0 || enough(t) || t.over then t else {
+    let slice = if left < 40 then left else 40
+    let (heardSome, _) = selectEventsFold(t.sources, { idleTimeoutMs: slice, maxDurationMs: slice }, t, heard)
+    go(heardSome, end, enough)
+  }
+}
+
+-- Goes on for so many milliseconds.
+export func goOn(t: Take, ms: int) -> Take ! {FS, Process, Stream, Clock} = go(t, now() + ms, \_. false)
+
+func press(t: Take, key: string) -> () ! {Process} = match t.keys {
+  Some(h) => { let _ = writeProcessStdin(h, B.fromString(key)); () },
+  None => ()
+}
+
+func wait(t: Take, what: string, there: bool) -> Result[Take, string] ! {FS, Process, Stream, Clock} {
+  let enough = \x. contains(text(x.screen), what) == there
+  let after = go(t, now() + 60000, enough)
+  if enough(after) then Ok(after) else Err("waited for \"${what}\" to be ${if there then "there" else "gone"}:\n${text(after.screen)}")
+}
+
+func step(t: Take, s: Step) -> Result[Take, string] ! {FS, Process, Stream, Clock} = match s {
+  Type(words, pace) => Ok(foldlE(\acc c. { press(acc, c); goOn(acc, pace) }, t, chars(words))),
+  Enter => { press(t, "\r"); Ok(t) },
+  Rest(ms) => Ok(goOn(t, ms)),
+  Until(what) => wait(t, what, true),
+  Gone(what) => wait(t, what, false),
+  -- What came before is not in the recording. It begins with the screen as it is.
+  Cut => Ok(look({ t | frames: [], last: M.empty(), began: -1, screen: { t.screen | dirty: range(0, t.demo.rows) } }, now()))
+}
+
+func steps(t: Take, ss: [Step]) -> Result[Take, string] ! {FS, Process, Stream, Clock} = match ss {
+  [] => Ok(t),
+  s :: rest => match step(t, s) { Ok(after) => steps(after, rest), Err(e) => Err(e) }
+}
+
+export func close(t: Take) -> () ! {Process, Stream, FS} {
+  forEachE(\s. { let _ = cancelProcessSource(s); () }, t.sources)
+  if startsWith(t.place.dir, "/") && contains(t.place.dir, "/tmp/oma-") then { let _ = sh("rm -rf \"$1\"", [t.place.dir]); () } else ()
+}
+
+-- Films a demo: `Ok` has the frames, newest first.
+export func film(root: string, path: string, realHome: string, make: Place -> Demo) -> Result[Take, string] ! {FS, Process, Stream, Clock} {
+  let t = inTerminal(prepare(root, realHome, make), path)
+  let r = steps(t, t.demo.steps)
+  -- The program leaves by itself, so that what it started ends too.
+  press(t, "\x04")
+  let _ = goOn(t, 500)
+  close(t)
+  r
+}
+
+-- Runs a program without a terminal, for what it prints and asks for.
+export func overhear(root: string, path: string, realHome: string, make: Place -> Demo) -> Take ! {FS, Process, Stream, Clock} {
+  let t = prepare(root, realHome, make)
+  let source = asyncExecProcessLines("sh", ["-c", "{ ${line(t.place, path, t.demo)}; } 2>&1 </dev/null"], "lines", 1)
+  let after = goOn({ t | sources: source :: t.sources }, 120000)
+  close(after)
+  { after | lines: reverse(after.lines), posts: reverse(after.posts) }
+}

@@ -6,7 +6,7 @@ place to compare harness tactics, each with a switch. The command is `oma`.
 
 ![`oma` writes a tool, the compiler refuses it, `oma` corrects it, and then uses it](assets/demo.gif)
 
-This is a real recording; only the model's replies are scripted. [`docs/demo`](docs/demo) has the program that makes it.
+This is a real recording; only the model's replies are scripted. [`docs/demo`](docs/demo) has the program that makes it, in AILANG.
 The website shows [each package `oma` is built from at work](https://www.sunholo.com/ohmyailang/packages.html).
 
 > [!WARNING]

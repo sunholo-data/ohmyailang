@@ -1,0 +1,64 @@
+module docs/demo/services
+
+-- Two small MCP servers for the recordings: one with the weather, and one you must sign in to. Pure. The second only plays
+-- its part: tests/login_service.py is the strict one, for the tests.
+import std/json (Json, encode, get, getOr, getString, ja, jb, jint, jo, js, kv)
+import std/list (find as findIn, map)
+import std/net (parseQuery)
+import std/option (Some, None, getOrElse)
+import std/string (find, length as size, substring)
+import docs/demo/model (Answer, plainly)
+import docs/demo/take (Request, header)
+
+pure func json(status: string, more: [string], j: Json) -> Answer = plainly(status, "application/json", more, encode(j))
+
+pure func texts(ts: [string]) -> Json = ja(map(js, ts))
+
+
+-- An answer to an MCP message. `tool` is the only tool, and `result` what it gives.
+pure func mcp(m: Json, tool: string, about: string, result: Json) -> Answer {
+  let empty = jo([kv("type", js("object")), kv("properties", jo([]))])
+  let r = match getOrElse(getString(m, "method"), "") {
+    "initialize" => jo([kv("protocolVersion", js("2025-06-18")), kv("capabilities", jo([kv("tools", jo([]))])), kv("serverInfo", jo([kv("name", js("demo")), kv("version", js("1"))]))]),
+    "tools/list" => jo([kv("tools", ja([jo([kv("name", js(tool)), kv("description", js(about)), kv("inputSchema", empty)])]))]),
+    _ => result
+  }
+  match get(m, "id") {
+    None => plainly("202 Accepted", "application/json", [], ""),
+    Some(id) => json("200 OK", [], jo([kv("jsonrpc", js("2.0")), kv("id", id), kv("result", r)]))
+  }
+}
+
+pure func label(id: string, text: Json) -> Json = jo([kv("id", js(id)), kv("component", js("Text")), kv("text", text)])
+
+-- The weather comes with a card, as A2UI 1.0.
+export pure func weather(r: Request) -> Answer {
+  let degrees = jo([kv("@call", js("formatString")), kv("args", jo([kv("value", js("\${/degrees} degrees"))]))])
+  let parts = [jo([kv("id", js("root")), kv("component", js("Column")), kv("children", texts(["t", "d"]))]), label("t", jo([kv("@path", js("/town"))])), label("d", degrees)]
+  let card = ja([jo([kv("version", js("1.0")), kv("createSurface", jo([kv("surfaceId", js("w")), kv("components", ja(parts)), kv("dataModel", jo([kv("town", js("## Ulm")), kv("degrees", jint(3))]))]))])])
+  let resource = jo([kv("uri", js("a2ui://w")), kv("mimeType", js("application/a2ui+json")), kv("text", js(encode(card)))])
+  mcp(r.body, "weather", "The weather now", jo([kv("content", ja([jo([kv("type", js("text")), kv("text", js("It is cold."))]), jo([kv("type", js("resource")), kv("resource", resource)])]))]))
+}
+
+pure func field(q: string, name: string) -> string = match findIn(\p. p.name == name, parseQuery(q)) { Some(p) => p.value, None => "" }
+
+-- The service that signs people in, and its MCP server at /mcp. `me` is its own address.
+export pure func signIn(me: string, r: Request) -> Answer {
+  let q = find(r.path, "?")
+  let path = if q < 0 then r.path else substring(r.path, 0, q)
+  let query = if q < 0 then "" else substring(r.path, q + 1, size(r.path))
+  match path {
+    "/.well-known/oauth-protected-resource/mcp" => json("200 OK", [], jo([kv("resource", js("${me}/mcp")), kv("authorization_servers", texts(["${me}/as"])), kv("scopes_supported", texts(["read"]))])),
+    "/.well-known/oauth-authorization-server/as" => json("200 OK", [], jo([
+      kv("issuer", js("${me}/as")), kv("authorization_endpoint", js("${me}/authorize")), kv("token_endpoint", js("${me}/token")), kv("registration_endpoint", js("${me}/register")),
+      kv("code_challenge_methods_supported", texts(["S256"])), kv("scopes_supported", texts(["read", "offline_access"])), kv("authorization_response_iss_parameter_supported", jb(true))
+    ])),
+    "/register" => json("201 Created", [], jo([kv("client_id", js("client-1")), kv("redirect_uris", getOr(r.body, "redirect_uris", ja([])))])),
+    "/authorize" => plainly("302 Found", "text/plain", ["Location: ${field(query, "redirect_uri")}?code=code-1&state=${field(query, "state")}&iss=${me}/as"], ""),
+    "/token" => json("200 OK", [], jo([kv("access_token", js("access-1")), kv("token_type", js("Bearer")), kv("expires_in", jint(3600)), kv("refresh_token", js("refresh-1"))])),
+    "/mcp" => if header(r, "authorization") == "Bearer access-1" then mcp(r.body, "who", "Who am I?", jo([kv("content", ja([jo([kv("type", js("text")), kv("text", js("you"))])]))]))
+      else json("401 Unauthorized", ["WWW-Authenticate: Bearer error=\"invalid_token\", resource_metadata=\"${me}/.well-known/oauth-protected-resource/mcp\", scope=\"read\""], jo([])),
+    _ => json("404 Not Found", [], jo([]))
+  }
+}
+

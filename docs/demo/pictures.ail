@@ -1,0 +1,152 @@
+module docs/demo/pictures
+
+-- The pictures of the website and the README. See the file `pictures` beside this one, which starts it.
+import std/bytes (fromBase64)
+import std/clock (now, sleep)
+import std/env (getArgs, getEnvOr)
+import std/fs (fileExists, mkdirAll, readFile, writeFile, writeFileBytes)
+import std/io (println, exit)
+import std/json (Json, JBool, JNull, asNumber, decode, encode, get, getInt, getNumber, getString, ja, jb, jint, jnum, jo, js, kv)
+import std/list (contains as holds, forEachE, length as count, map, nthOr, range, reverse, foldlE, filter)
+import std/math (floatToInt, intToFloat)
+import std/option (Option, Some, None, getOrElse)
+import std/process (execWith)
+import std/result (Result, Ok, Err)
+import std/stream (StreamConn, StreamSource, Message, SourceText, asyncExecProcessLines, cancelProcessSource, connect, disconnect, selectEventsFold, sourceOfConn, transmit)
+import std/string (contains, join, length, lines, padLeft, replace, split, trim)
+import docs/demo/demos (inTern)
+import docs/demo/take (Take, close, goOn, prepare, sh)
+
+-- Runs a command that must work, and gives what it prints.
+func must(cmd: string, args: [string]) -> string ! {Process, IO} {
+  let out = sh("\"$@\" 2>&1 || echo \"FAILED $?\"", cmd :: args)
+  if contains(out, "FAILED ") then { println("${cmd}: ${out}"); exit(1) } else ()
+  out
+}
+
+-- ---- Chrome, over its DevTools protocol ----
+
+type Chrome = { conn: StreamConn, source: StreamSource }
+
+-- Asks Chrome for something and waits for the answer to it. Events that come in between are left out.
+func command(c: Chrome, method: string, params: [{ key: string, value: Json }]) -> Json ! {Stream, IO, Clock} {
+  let id = now() % 1000000000
+  let _ = transmit(c.conn, encode(jo([kv("id", jint(id)), kv("method", js(method)), kv("params", jo(params))])))
+  let (answer, _) = selectEventsFold([c.source], { idleTimeoutMs: 20000, maxDurationMs: 20000 }, None, \so e. match e {
+    Message(m) => (match decode(m) { Ok(j) => if getInt(j, "id") == Some(id) then (Some(j), false) else (so, true), Err(_) => (so, true) }),
+    _ => (so, true)
+  })
+  match answer {
+    Some(j) => (match get(j, "result") { Some(r) => r, None => { println("${method}: ${encode(j)}"); exit(1); JNull } }),
+    None => { println("${method}: Chrome didn't answer"); exit(1); JNull }
+  }
+}
+
+-- What some JavaScript gives, when it is done.
+func ask(c: Chrome, script: string) -> Json ! {Stream, IO, Clock} {
+  let r = command(c, "Runtime.evaluate", [kv("expression", js(script)), kv("awaitPromise", jb(true)), kv("returnByValue", jb(true))])
+  match get(r, "exceptionDetails") { Some(e) => { println("${script}: ${encode(e)}"); exit(1) }, None => () }
+  match get(r, "result") { Some(v) => getOrElse(get(v, "value"), JNull), None => JNull }
+}
+
+func until(c: Chrome, script: string, left: int) -> () ! {Stream, IO, Clock} = match ask(c, script) {
+  JBool(true) => (),
+  _ => if left == 0 then { println("waited too long for ${script}"); exit(1) } else { sleep(50); until(c, script, left - 1) }
+}
+
+func show1(c: Chrome, url: string, width: int, height: int) -> () ! {Stream, IO, Clock} {
+  let _ = command(c, "Emulation.setDeviceMetricsOverride", [kv("width", jint(width)), kv("height", jint(height)), kv("deviceScaleFactor", jint(1)), kv("mobile", jb(false))])
+  let _ = command(c, "Emulation.setEmulatedMedia", [kv("features", ja([jo([kv("name", js("prefers-reduced-motion")), kv("value", js("reduce"))])]))])
+  let _ = command(c, "Page.navigate", [kv("url", js(url))])
+  until(c, "location.href !== 'about:blank' && document.readyState === 'complete' && !!window.player", 200)
+  let _ = ask(c, "document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => r(true))))")
+  ()
+}
+
+-- A picture of one element, or of what is in view if `of` is "".
+func shot(c: Chrome, of: string, file: string) -> () ! {Stream, IO, Clock, FS} {
+  let box = if of == "" then JNull else ask(c, "(() => { const r = document.querySelector('${of}').getBoundingClientRect(); return { x: Math.floor(r.x + scrollX), y: Math.floor(r.y + scrollY), width: Math.ceil(r.width), height: Math.ceil(r.height), scale: 1 }; })()")
+  let r = command(c, "Page.captureScreenshot", [kv("format", js("png"))] ++ (match box { JNull => [], _ => [kv("clip", box), kv("captureBeyondViewport", jb(true))] }))
+  match fromBase64(getOrElse(getString(r, "data"), "")) { Some(b) => writeFileBytes(file, b), None => { println("Chrome gave no picture"); exit(1) } }
+}
+
+func waitFor(file: string, left: int) -> () ! {FS, Clock, IO} =
+  if fileExists(file) && trim(readFile(file)) != "" then () else if left == 0 then { println("no ${file}"); exit(1) } else { sleep(100); waitFor(file, left - 1) }
+
+-- ---- The recordings: a GIF and two pictures for the README, and the picture for shared links ----
+
+func ofRecordings(root: string) -> () ! {FS, IO, Process, Stream, Clock, Env} {
+  let tmp = must("mktemp", ["-d", "/tmp/demo-XXXXXXXX"])
+  let app = getEnvOr("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+  let running = asyncExecProcessLines(app, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=${tmp}/chrome", "--no-first-run", "--hide-scrollbars", "about:blank"], "chrome", 1)
+  waitFor("${tmp}/chrome/DevToolsActivePort", 200)
+  let port = nthOr(lines(readFile("${tmp}/chrome/DevToolsActivePort")), 0, "")
+  let target = match decode(must("curl", ["-s", "-X", "PUT", "http://127.0.0.1:${port}/json/new?about:blank"])) { Ok(j) => getOrElse(getString(j, "webSocketDebuggerUrl"), ""), Err(e) => e }
+  match connect(target, { headers: [] }) {
+    Err(e) => { println("Chrome: ${show(e)}"); exit(1) },
+    Ok(conn) => {
+      let c = { conn: conn, source: sourceOfConn(conn, "chrome", 1) }
+      let page = "file://${root}/docs/index.html"
+      show1(c, page, 1180, 1000)
+      let _ = ask(c, "document.head.insertAdjacentHTML('beforeend', '<style>#tabs,.under{display:none!important}.window{border-radius:0!important;box-shadow:none!important;width:980px}</style>'), player.choose(1), true")
+      let fps = 8
+      let seconds = getOrElse(asNumber(ask(c, "player.length()")), 0.0)
+      forEachE(\i. {
+        let _ = ask(c, "player.seek(${show(intToFloat(i) / intToFloat(fps))}), true")
+        shot(c, ".window", "${tmp}/${padLeft(show(i), 4, "0")}.png")
+      }, range(0, floatToInt(seconds * intToFloat(fps)) + 1))
+      let _ = must("ffmpeg", ["-v", "error", "-y", "-framerate", show(fps), "-i", "${tmp}/%04d.png", "-vf",
+        "tpad=stop_mode=clone:stop_duration=4,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", "${root}/assets/demo.gif"])
+      forEachE(\(n, name). {
+        let _ = ask(c, "player.choose(${show(n)}), true")
+        shot(c, ".window", "${root}/assets/${name}.png")
+      }, [(2, "web"), (3, "helpers")])
+      show1(c, "${page}?card", 1200, 630)
+      let _ = ask(c, "player.choose(1), true")
+      shot(c, "", "${root}/docs/demo/card.png")
+      disconnect(conn)
+    }
+  }
+  let _ = cancelProcessSource(running)
+  let _ = must("rm", ["-rf", tmp])
+  println("Made demo.gif, web.png, helpers.png and card.png")
+}
+
+-- ---- oma in Tern ----
+
+func ctl(t: Take, words: [string]) -> string ! {Process} = sh("s=$1; shift; tern ctl --control \"$s\" \"$@\" 2>&1", "${t.place.dir}/s" :: words)
+
+func does(t: Take, all: [[string]]) -> () ! {Process} = forEachE(\words. { let _ = ctl(t, words); () }, all)
+
+-- Requests are answered while it draws.
+func rest(t: Take, ms: int) -> Take ! {FS, Process, Stream, Clock} = goOn(t, ms)
+
+func ofTern(root: string, name: string) -> () ! {FS, IO, Process, Stream, Clock, Env} {
+  let (height, ask, make) = inTern(name)
+  let t0 = prepare(root, getEnvOr("HOME", ""), make)
+  let dir = t0.place.dir
+  writeFile("${dir}/env", "export HOME=${t0.place.home} OMA_MODEL=gpt-demo OPENAI_API_KEY=fake ANTHROPIC_API_KEY=fake AILANG_MCP_URL=http://127.0.0.1:9/ OMA_OPENAI_URL=${t0.place.url}/v1\nunset ZDOTDIR; cd ${t0.place.home}/code/shop/cart; clear; ${root}/bin/oma\n")
+  let tern = asyncExecProcessLines("sh", ["-c", "cd \"$1/home/code/shop/cart\" && exec env -i PATH=\"$PATH\" HOME=\"$HOME\" USER=\"$USER\" SHELL=\"$SHELL\" TMPDIR=\"$TMPDIR\" LANG=\"$LANG\" tern serve --control \"$1/s\" --out \"$1/shots\"", "sh", dir], "lines", 1)
+  let t = { t0 | sources: tern :: t0.sources }
+  let t1 = rest(t, 3000)
+  does(t1, [["size", "1000", show(height)], ["appearance", "dark"], ["ready"], ["type", "\". ${dir}/env\""], ["key", "Enter"]])
+  let t2 = rest(t1, 6000)
+  let t3 = if ask == "" then t2 else {
+    does(t2, [["type", "\"${ask}\""], ["key", "Enter"]])
+    rest(t2, 8000)
+  }
+  println(ctl(t3, ["shot", name]))
+  let made = sh("find \"$1/shots\" -name \"$2.png\" | head -1", [dir, name])
+  if made == "" then { println("Tern gave no picture of ${name}"); close(t3); exit(1) } else ()
+  let _ = must("ffmpeg", ["-v", "error", "-y", "-i", made, "-vf", "scale=1400:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=220:reserve_transparent=0[p];[b][p]paletteuse=dither=none", "-frames:v", "1", "-update", "1", "${root}/docs/demo/${name}.png"])
+  does(t3, [["key", "Control+d"], ["quit"]])
+  close(t3)
+}
+
+export func main() -> () ! {FS, IO, Process, Stream, Clock, Env} {
+  let root = getEnvOr("DEMO_ROOT", ".")
+  let wanted = getArgs()
+  let has = \n. wanted == [] || holds(wanted, n)
+  if has("recordings") then ofRecordings(root) else ()
+  forEachE(\n. if has(n) then ofTern(root, n) else (), ["tern-intro", "tern-rich"])
+}
