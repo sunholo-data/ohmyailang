@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T09:52:04.82191Z",
+  "generated_at": "2026-12-29T10:03:18.971715Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -18,8 +18,7 @@
       "interface_hash": "sha256:a9c0a1f6a2bf7f3cb4e7f973ffbf64a1e30816d2c13744962741f67191501c09",
       "name": "sunholo/a2ui",
       "overridden_from": [
-        "sunholo/ailang_parse@0.79.0->0.2.0",
-        "sunholo/mcp_servers@0.6.0->path"
+        "sunholo/ailang_parse@0.79.0->0.2.0"
       ],
       "source": "registry",
       "version": "0.4.0"
@@ -353,7 +352,7 @@
     },
     {
       "ailang": ">=1.0.0-rc.4",
-      "content_hash": "sha256:4107af5645b5d8ec9f853aad95fb6a4705232b05b113a56189cec4933bba2f3a",
+      "content_hash": "sha256:452cf2e072ba93b13c7676196e840b00c9c59d36645bc6ce57648b7d015592a2",
       "effects": [
         "Env",
         "IO",
@@ -366,8 +365,7 @@
       ],
       "interface_hash": "sha256:94861610ad7bf0e45066718a865b0bcc988e1efb33b8d384a73b98ce5264bb05",
       "name": "sunholo/mcp_client",
-      "path": "../a2/packages/mcp-client",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
@@ -388,8 +386,7 @@
       ],
       "interface_hash": "sha256:9f2d45b96c9f780f5e85beacec83783eddf6f6c148765db57ed9b5aa0ea5b134",
       "name": "sunholo/mcp_login",
-      "path": "../a2/packages/mcp-login",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
@@ -416,8 +413,7 @@
       ],
       "interface_hash": "sha256:4dead66f0adadcc6e2b2667fa9e1b007d16db071faa0e6c20f586c5f579cba22",
       "name": "sunholo/mcp_servers",
-      "path": "../a2/packages/mcp-servers",
-      "source": "path",
+      "source": "registry",
       "version": "0.6.0"
     },
     {
@@ -441,7 +437,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:fe915f064ead01b3d1ea8fd89373105a4b2f25f9f03b833780f4c55e7aeb850e",
+      "content_hash": "sha256:04480102110862dc22e8f97bcb30fb77df8e6c7639662f0d9e2a80c206d85225",
       "effects": [
         "Env",
         "FS",
@@ -456,7 +452,7 @@
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.5.0"
+      "version": "0.6.0"
     },
     {
       "ailang": ">=1.7.0",
