@@ -123,7 +123,10 @@ Scanned pages and pictures of text are read too, if you have [uv](https://docs.a
 gets none of your keys. `OMA_OCR=docling` uses [docling](https://github.com/docling-project/docling), which finds headings but is some GB,
 slower, and may leave out a table that it takes for a picture. `OMA_OCR=off` turns this off.
 
-The model can't write to a document with `write` or `edit`, which would spoil it.
+Ask for a report, slides or a sheet and the model writes Markdown, which becomes a Word, PowerPoint, Excel or OpenDocument file, with pictures. Word
+files come in the looks `minimal`, `modern` and `classic`, and slides in `paper`, `bold` and `midnight`. Name one, or give a file of your own to take
+the look of. In a Word file that you have, the model can change words and leave all else as it is. It doesn't replace a document unless it says so
+in its Markdown, and `/undo` brings back the old one.
 
 ## The to-do list and questions
 

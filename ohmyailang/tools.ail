@@ -24,7 +24,12 @@ export type Place = { ailang: string, edit: string, seen: string, ext: [string],
 export pure func kept(more: string) -> [string] = buildNames() ++ filter(\n. n != "", split(join(" ", split(more, ",")), " "))
 
 export func run(a: Action, at: Place) -> string ! {FS, Process} {
-  let document = match a { Read(p, from, _) => Documents.answer(at.documents, p, from), _ => Documents.refusal(fileOf(a)) }
+  let document = match a {
+    Read(p, from, _) => Documents.answer(at.documents, p, from),
+    Write(p, text) => Documents.written(p, text),
+    Edit(p, old, new) => Documents.edited(p, old, new),
+    _ => Documents.refusal(fileOf(a))
+  }
   match document { Some(said) => said, None => runTool(a, { edit: at.edit, seen: at.seen, keep: at.keep }, \path text. if any(\d. d != "" && startsWith(path, "${d}/"), at.ext) then "" else ailangCheck(at.ailang, path, text)) }
 }
 

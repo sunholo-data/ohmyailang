@@ -15,12 +15,23 @@ def letter(oma):
     return oma.dir / "letter.docx"
 
 
+def test_a_document_is_made_and_changed_and_undone(oma, letter):
+    before = letter.read_bytes()
+    calls = [["edit", {"path": "letter.docx", "old": "reader", "new": "writer"}], ["read", {"path": "letter.docx"}],
+             ["write", {"path": "new.pptx", "content": "---\ntemplate: bold\n---\n# One\n\n---\n\n# Two"}], ["read", {"path": "new.pptx"}]]
+    assert oma([{"tools": calls}, {"say": "ok"}], "hi") == 0, oma.err
+    edited, letter_text, made, slides = oma.results()
+    assert edited == "edited letter.docx" and "Dear writer" in letter_text and made.startswith("made new.pptx") and "Two" in slides
+    assert oma([], "--resume", "/undo") == 0, oma.err
+    assert letter.read_bytes() == before and not (oma.dir / "new.pptx").exists()
+
+
 def test_a_document_is_read_and_not_spoilt(oma, letter):
     before = letter.read_bytes()
-    calls = [["read", {"path": "letter.docx"}], ["write", {"path": "letter.docx", "content": "x"}], ["edit", {"path": "letter.docx", "old": "Dear", "new": "x"}]]
+    calls = [["read", {"path": "letter.docx"}], ["write", {"path": "letter.docx", "content": "x"}], ["edit", {"path": "letter.docx", "old": "Bob", "new": "x"}]]
     assert oma([{"tools": calls}, {"say": "ok"}], "hi") == 0, oma.err
     read, *refused = oma.results()
-    assert "Dear reader" in read and all("would spoil it" in r for r in refused) and letter.read_bytes() == before
+    assert "Dear reader" in read and "it is there already" in refused[0] and "could not change letter.docx" in refused[1] and letter.read_bytes() == before
 
 
 def own_uv(oma):

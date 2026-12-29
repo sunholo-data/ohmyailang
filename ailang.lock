@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T14:23:03.648452Z",
+  "generated_at": "2026-12-29T14:42:39.735416Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -247,7 +247,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:3be88659bdd754172940bc0636befd46624cef487193f5ad9ffe4641b51dbc20",
+      "content_hash": "sha256:bd05f112e23c5449e4a48a3f4a3f0bbe933b3b9a582ece1b51d30c3833c53eee",
       "effects": [
         "FS",
         "IO",
@@ -259,12 +259,14 @@
         "sunholo/documents/page",
         "sunholo/documents/part",
         "sunholo/documents/read",
-        "sunholo/documents/tool"
+        "sunholo/documents/tool",
+        "sunholo/documents/write"
       ],
-      "interface_hash": "sha256:b5e805477c00492c48de5f2666bcf767f062a2c0e445364294b27d2dc1f9b49a",
+      "interface_hash": "sha256:a665ebea471850d8ff466e3a9e134ce0f4b1192dd60d51f13d679d78c7b04f89",
       "name": "sunholo/documents",
-      "source": "registry",
-      "version": "0.1.0"
+      "path": "../a4/packages/documents",
+      "source": "path",
+      "version": "0.2.0"
     },
     {
       "ailang": ">=1.7.0",
@@ -665,8 +667,9 @@
       ],
       "interface_hash": "sha256:e0971c3fb72440343687fc800eab851077297fb6df9ea963be2bc337903c0e22",
       "name": "sunholo/web_pages",
-      "source": "registry",
-      "version": "0.2.0"
+      "path": "../a4/packages/web-pages",
+      "source": "path",
+      "version": "0.2.1"
     },
     {
       "ailang": ">=1.7.0",
