@@ -17,18 +17,18 @@ modules = ["ohmyailang/text"]
 "sunholo/gemini_messages" = "0.1.0"
 "sunholo/anthropic_messages" = "0.3.0"
 "sunholo/coding_tools" = "0.2.1"
-"sunholo/compaction" = { path = "../prog/packages/compaction" }
+"sunholo/compaction" = "0.2.2"
 "sunholo/documents" = "0.2.0"
 "sunholo/extensions" = "0.3.0"
 "sunholo/mcp_apps" = "0.1.1"
 "sunholo/mcp_servers" = "0.7.1"
 "sunholo/model_choice" = "0.3.0"
-"sunholo/new_harness" = "0.8.0"
+"sunholo/new_harness" = "0.8.2"
 "sunholo/openai_responses" = "0.3.0"
-"sunholo/progress" = { path = "../prog/packages/progress" }
-"sunholo/replay" = { path = "../prog/packages/replay" }
+"sunholo/progress" = "0.1.0"
+"sunholo/replay" = "0.1.0"
 "sunholo/questions" = "0.1.0"
-"sunholo/sessions" = { path = "../prog/packages/sessions" }
+"sunholo/sessions" = "0.3.0"
 "sunholo/skills" = "0.1.1"
 "sunholo/subagents" = "0.3.0"
 "sunholo/tern_surface" = "0.2.0"
@@ -45,6 +45,3 @@ max = ["IO", "FS", "Env", "AI", "Process", "Clock", "Stream", "SharedMem", "Net"
 
 [stability]
 level = "experimental"
-
-[overrides]
-"sunholo/compaction" = { path = "../prog/packages/compaction" }

@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.10.0",
-  "generated_at": "2026-12-29T20:07:11.655515Z",
+  "generated_at": "2026-12-29T20:48:48.963354Z",
   "generator": "ailang lock v1.10.0",
   "packages": [
     {
@@ -259,12 +259,7 @@
       ],
       "interface_hash": "sha256:3aada14c95a8332696c8a979923f09bbb0e40447d73c1129bc2d66d9e373f322",
       "name": "sunholo/compaction",
-      "overridden_from": [
-        "sunholo/replay@0.1.0->path",
-        "sunholo/sessions@0.3.0->path"
-      ],
-      "path": "../prog/packages/compaction",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.2"
     },
     {
@@ -503,7 +498,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:71a2d81313754ddf65f653a92fbd1e33111db6486c5de515f131564a191c8367",
+      "content_hash": "sha256:11ad93e6fa5d151b6d258ead9ea6932049655a1f8eba3c84d868900b827b2acd",
       "effects": [
         "Env",
         "FS",
@@ -518,7 +513,7 @@
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.8.0"
+      "version": "0.8.2"
     },
     {
       "ailang": ">=1.7.0",
@@ -569,8 +564,7 @@
       ],
       "interface_hash": "sha256:6f5d9191a945315d57e104b27057e60821f423e7ebdf606a1410097ffe3c3832",
       "name": "sunholo/progress",
-      "path": "../prog/packages/progress",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
@@ -599,8 +593,7 @@
       ],
       "interface_hash": "sha256:a2aa5baae8eed62233394464bfca39f1e1823d680dbdf0c9c15b8f57f4f3e250",
       "name": "sunholo/replay",
-      "path": "../prog/packages/replay",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
@@ -617,8 +610,7 @@
       ],
       "interface_hash": "sha256:db4f8341da7cc754003baaeba9f4533cd662ea6ffb367eb70404907c3cbf1b6f",
       "name": "sunholo/sessions",
-      "path": "../prog/packages/sessions",
-      "source": "path",
+      "source": "registry",
       "version": "0.3.0"
     },
     {
