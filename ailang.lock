@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.7.0",
-  "generated_at": "2026-12-29T09:25:07.932096Z",
+  "generated_at": "2026-12-29T09:37:47.881991Z",
   "generator": "ailang lock v1.7.0",
   "packages": [
     {
@@ -378,8 +378,7 @@
       ],
       "interface_hash": "sha256:9f2d45b96c9f780f5e85beacec83783eddf6f6c148765db57ed9b5aa0ea5b134",
       "name": "sunholo/mcp_login",
-      "path": "../mcpd/packages/mcp-login",
-      "source": "path",
+      "source": "registry",
       "version": "0.1.0"
     },
     {
@@ -405,8 +404,7 @@
       ],
       "interface_hash": "sha256:4e2ff43061bcbb0323071e511f25f145023e9aeccc68a4a13e68215d09cf8ebc",
       "name": "sunholo/mcp_servers",
-      "path": "../mcpd/packages/mcp-servers",
-      "source": "path",
+      "source": "registry",
       "version": "0.5.0"
     },
     {
@@ -430,7 +428,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:4c4b42c9587653f950eb9cc404b1a5554d522500f40763e6b2ad8aec16f02f9d",
+      "content_hash": "sha256:fe915f064ead01b3d1ea8fd89373105a4b2f25f9f03b833780f4c55e7aeb850e",
       "effects": [
         "Env",
         "FS",
@@ -445,7 +443,7 @@
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.4.0"
+      "version": "0.5.0"
     },
     {
       "ailang": ">=1.7.0",
