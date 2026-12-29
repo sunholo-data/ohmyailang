@@ -8,7 +8,7 @@ import std/math (intToFloat)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Ok)
 import std/string (contains, split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
-import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts, Bottom)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts, Bottom)
 import pkg/sunholo/a2ui/view (Surface, View, Card, Line, applyAll, tree, answer, pressed)
 import pkg/sunholo/terminal_ui/input_box (Input)
 import pkg/sunholo/terminal_ui/rows (plain)
@@ -145,6 +145,7 @@ export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Jso
   },
   Answered(how, said) => if p.ask == "" then (p, []) else ({ p | ask: "" }, [set(p.ask, [kv("status", js(if how == "denied" then "cancelled" else "done")), kv("title", js(said)), kv("target", js(p.about)), kv("approved", js(how)), kv("collapsible", jb(true)), kv("collapsed", jb(true)), kv("preview", jo([kv("lines", jint(4))]))])]),
   Link(url) => block(p, "text", [kv("spans", ja([jo([kv("t", js(url)), kv("href", js(url))])])), kv("chatPart", js("notice"))], []),
+  Web(url, title) => block(p, "web", [kv("url", js(url))] ++ (if title == "" then [] else [kv("title", js(title))]), []),
   Hint(ls) => block(p, "ansi", [kv("text", js(join("\n", filter(\l. l != "", ls)))), kv("chatPart", js("notice"))], []),
   Ended(failed, word, seconds) => {
     let (q, ops) = settled(p)

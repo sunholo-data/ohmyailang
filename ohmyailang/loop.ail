@@ -23,7 +23,8 @@ import pkg/sunholo/background_jobs/run as Jobs (ended)
 import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/apps (save)
-import ohmyailang/report (app, card, asked, calling, returned, endOfText, listed, note, notes, piece, started, finished, used)
+import ohmyailang/pages as Pages (find, named, told, tool)
+import ohmyailang/report (app, card, asked, calling, returned, endOfText, listed, note, notes, page, piece, started, finished, used)
 import ohmyailang/own (untold)
 import ohmyailang/watch (heard)
 import pkg/sunholo/progress/watch as Progress (Call, Watch, hint, hinted, nudge, status, told)
@@ -69,7 +70,7 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
   }
 }
 
-func builtIns(s: Setup) -> [ToolSchema] ! {FS} = if s.mcpOnly then Offer.schemas(s.mcp.found, mostTools()) else Documents.offered(schemas(s.edit)) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools())
+func builtIns(s: Setup) -> [ToolSchema] ! {FS} = if s.mcpOnly then Offer.schemas(s.mcp.found, mostTools()) else Documents.offered(schemas(s.edit)) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.helper then [] else [Pages.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools())
 
 -- The extensions, and after them the tools the model made for itself. Only files that changed are read again.
 export func load(s: Setup, old: [Extension]) -> [Extension] ! {FS, Process} {
@@ -144,6 +145,15 @@ func performNow(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, E
   } else if c.name == "ask" && s.asks then {
     started(s.json, "ask", "", "")
     Ask.take(c.arguments)
+  } else if c.name == "show" && not s.helper then {
+    started(s.json, "show ${clip(Pages.named(c.arguments), 200)}", "FS, Net", "")
+    match Pages.find(s.undo.cwd, c.arguments) {
+      Ok(p) => {
+        page(s.json, s.pages, p.url, p.title)
+        Pages.told(s.pages, p)
+      },
+      Err(e) => "error: ${e}"
+    }
   } else if c.name == "background" && isSome(s.jobs) then {
     started(s.json, "background ${clip(c.arguments, 200)}", if s.helpers then "AI, FS, Process" else "Process", "")
     match s.jobs { Some(place) => Jobs.call(place, if s.helpers then Some(inBackground(s)) else None, c.arguments), None => "" }

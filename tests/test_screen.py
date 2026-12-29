@@ -328,7 +328,7 @@ class Tern(Screen):
             self.answered = True
             os.write(self.fd, b"\x1b_ts")
             time.sleep(0.05)  # an answer may come in parts
-            os.write(self.fd, b'p;r;{"r":"hello","v":1,"term":"tern"}\x1b\\\x1b[?62;52;c')
+            os.write(self.fd, b'p;r;{"r":"hello","v":1,"term":"tern","kinds":["md","web"]}\x1b\\\x1b[?62;52;c')
         frames = [json.loads(b)["s"] for v, b in self.messages() if v == "f"] if b"_tsp;f;" in self.raw[self.seen:] else []
         if frames and frames[-1] > self.drawn and not self.slow:
             assert frames[-1] - self.drawn <= 2, "more frames than Tern takes at once"

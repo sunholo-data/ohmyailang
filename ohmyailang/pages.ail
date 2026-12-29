@@ -1,0 +1,54 @@
+module ohmyailang/pages
+
+-- The `show` tool: puts a web page the model made, or one that a server gives, in front of the person. In Tern it is drawn in the
+-- conversation, elsewhere they get its address. A program that opens a browser would open it on this machine, which may not be theirs.
+import std/ai (ToolSchema)
+import std/fs (isFile)
+import std/json (decode, encode, getString, ja, jo, js, kv)
+import std/list (any, map)
+import std/net (urlEncode)
+import std/option (getOrElse)
+import std/result (Result, Ok, Err)
+import std/string (endsWith, join, split, startsWith, toLower, trim)
+
+export type Page = { url: string, title: string } deriving (Eq)
+
+export pure func tool() -> ToolSchema {
+  let field = \name what. kv(name, jo([kv("type", js("string")), kv("description", js(what))]))
+  {
+    name: "show",
+    description: "Show the person a web page, such as a chart or a map you made as an HTML file, or a server you started. Use this and never `open`, `xdg-open` or a browser: the person may be at another machine than this one, where they would not see it. The result says what they got.",
+    parameters: encode(jo([kv("type", js("object")), kv("properties", jo([field("page", "An .html, .svg or .pdf file, or an http(s) address"), field("title", "What it is, in a few words")])), kv("required", ja([js("page")]))]))
+  }
+}
+
+pure func isPage(path: string) -> bool tests [("a.HTML", true), ("a.svg", true), ("a.html.txt", false), ("html", false)] {
+  any(\e. endsWith(toLower(path), e), [".html", ".htm", ".svg", ".pdf"])
+}
+
+-- As a browser wants it, so that a space or a # in a folder's name stays part of the name.
+pure func fileUrl(path: string) -> string tests [("/a b/c#1.html", "file:///a%20b/c%231.html")] { "file://${join("/", map(urlEncode, split(path, "/")))}" }
+
+-- For the line that says what the call is.
+export pure func named(arguments: string) -> string tests [("{\"page\":\"a.html\"}", "a.html"), ("x", "")] {
+  match decode(arguments) { Ok(j) => getOrElse(getString(j, "page"), ""), Err(_) => "" }
+}
+
+export func find(cwd: string, arguments: string) -> Result[Page, string] ! {FS} = match decode(arguments) {
+  Err(_) => Err("the arguments are not JSON"),
+  Ok(j) => {
+    let page = trim(getOrElse(getString(j, "page"), ""))
+    let title = trim(getOrElse(getString(j, "title"), ""))
+    let path = if startsWith(page, "/") then page else "${cwd}/${page}"
+    if startsWith(page, "http://") || startsWith(page, "https://") then Ok({ url: page, title: title })
+    else if page == "" then Err("say which page")
+    else if not isPage(path) then Err("only .html, .svg and .pdf files, and http(s) addresses")
+    else if isFile(path) then Ok({ url: fileUrl(path), title: title })
+    else Err("there is no file ${path}")
+  }
+}
+
+-- What the model is told, so that it doesn't claim more.
+export pure func told(drawn: bool, p: Page) -> string =
+  if drawn then "The page is in the conversation, where the person can use it. You can't see whether it looks right."
+  else "The person was given this address, and nothing was opened: ${p.url}\nIf it is a file, it is on the machine you run on. Tell them where it is."

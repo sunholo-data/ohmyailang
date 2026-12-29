@@ -14,7 +14,7 @@ import std/list (any, map, dropWhile, flatMap, filter, foldl, length as listLeng
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsFold, StreamSource, StreamEvent, SourceText, ProcessExited)
-import std/string (split, join, length, substring, trim, startsWith)
+import std/string (contains, split, join, length, substring, trim, startsWith)
 import std/terminal (TerminalError, withTerminal, readEvent, info, TerminalSession, TerminalEvent, InputFailure, Key, Resize, EndOfInput, Interrupted, Idle, Reply, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Tab, Home, End, Delete)
 import pkg/sunholo/extensions/file (changes, commandList)
 import pkg/sunholo/extensions/load (Host, reload)
@@ -36,7 +36,7 @@ import pkg/sunholo/terminal_ui/status as Status (Busy, Failed, Finished, Gone, P
 import ohmyailang/permit (choices, folderOf)
 import pkg/sunholo/permissions/relay as Relay (reply)
 import pkg/sunholo/permissions/rule (Always, No, Once, answer)
-import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Ended, Welcome, Facts)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts)
 import ohmyailang/tern (Page, start, bottom, pieces, surface, css, ready, home, did, verdict)
 import pkg/sunholo/tern_surface/events (read, Hello, Attributes)
 import pkg/sunholo/tern_surface/surface (hello, listen as openSurface, close, style, frame, picture)
@@ -53,7 +53,8 @@ type Run = { source: StreamSource, began: int }
 -- An app that is open, and what it wants the model to know at the next message.
 type Open = { source: StreamSource, name: string, server: string, says: string }
 
-type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
+-- `pages` if this Tern draws web pages.
+type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, pages: bool, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
 
 type Step = Again(Ui) | Leave(Ui)
 
@@ -163,6 +164,7 @@ pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [st
     Answered(_, t) => also(state, [dim(firstRow(t, edge(u)))]),
     -- The terminal wraps it, so it stays one address.
     Link(url) => also(state, [plain(url)]),
+    Web(url, _) => also(state, [plain(url)]),
     Hint(ls) => also(state, map(\l. dim(firstRow(l, edge(u))), ls)),
     Ended(true, _, _) => also(state, [red("This run failed."), ""]),
     Ended(_, done, seconds) => also(state, if seconds < 3 then [""] else ["", dim("⬡ ${done} in ${show(seconds)} s"), ""]),
@@ -212,6 +214,7 @@ pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = m
     (None, _) if isSome(getString(j, "card")) => (u, out ++ [Shown(getOrElse(getString(j, "card"), ""), getOrElse(getArray(j, "messages"), []))]),
     (None, _) if isSome(getString(j, "app")) => ({ u | coming: u.coming ++ [{ file: getOrElse(getString(j, "app"), ""), name: getOrElse(getString(j, "name"), ""), server: getOrElse(getString(j, "server"), "") }] }, out),
     (None, _) if isSome(getString(j, "open")) => (u, out ++ [Link(getOrElse(getString(j, "open"), ""))]),
+    (None, _) if isSome(getString(j, "page")) => (u, out ++ [Web(getOrElse(getString(j, "page"), ""), getOrElse(getString(j, "title"), ""))]),
     (Some(name), Some(doing)) => (helping(u, name, doing), out),
     (Some(_), None) => ({ u | tokensIn: u.tokensIn + getOrElse(getInt(j, "in"), 0), tokensOut: u.tokensOut + getOrElse(getInt(j, "out"), 0) }, out),
     _ => match (getString(j, "text"), getString(j, "tool"), getString(j, "result"), getString(j, "note")) {
@@ -327,7 +330,7 @@ pure func asides(apps: [Open]) -> [string] = match filter(\a. a.says != "", apps
 func ask(u: Ui, message: string) -> Ui ! {IO, Env, Process, Stream, Clock} = say(u, message, [Said(message)])
 
 func say(u: Ui, message: string, shown: [Piece]) -> Ui ! {IO, Env, Process, Stream, Clock} {
-  let args = ["--json", "--session", u.session, "-m", u.model.model] ++ (if u.model.effort == "" then [] else ["--effort", u.model.effort]) ++ u.launch.flags ++ (if any(\f. f == "--ask", u.launch.flags) then ["--ask-in", folderOf(u.session)] else []) ++ (if u.launch.background then ["--jobs-of", show(getPid())] else []) ++ ["--apps"] ++ asides(u.apps) ++ ["--", message]
+  let args = ["--json", "--session", u.session, "-m", u.model.model] ++ (if u.model.effort == "" then [] else ["--effort", u.model.effort]) ++ u.launch.flags ++ (if any(\f. f == "--ask", u.launch.flags) then ["--ask-in", folderOf(u.session)] else []) ++ (if u.launch.background then ["--jobs-of", show(getPid())] else []) ++ ["--apps"] ++ (if u.pages then ["--pages"] else []) ++ asides(u.apps) ++ ["--", message]
   let u2 = draw(u, shown)
   draw({ u2 | apps: map(\a. { a | says: "" }, u2.apps), run: Some({ source: asyncExecProcessLines(u.launch.oma, args, "run", 1), began: now() }) }, [])
 }
@@ -536,14 +539,14 @@ func next(s: TerminalSession, before: Ui, step: Step, out: [Piece]) -> Ui ! {IO,
   Again(u) => loop(s, draw(u, out))
 }
 
--- Whether Tern will draw the screen, and what was typed while it made up its mind.
-func isTern(s: TerminalSession, until: int, typed: Input) -> (bool, Input) ! {IO, Clock} = {
+-- What Tern said, if it will draw the screen, and what was typed while it made up its mind.
+func isTern(s: TerminalSession, until: int, typed: Input) -> (Option[string], Input) ! {IO, Clock} = {
   let left = until - now()
-  if left <= 0 then (false, typed) else match readEvent(s, left) {
-    Ok(Reply(t)) => (match read(t) { Some(Hello(_)) => (true, typed), Some(Attributes) => (false, typed), _ => isTern(s, until, typed) }),
+  if left <= 0 then (None, typed) else match readEvent(s, left) {
+    Ok(Reply(t)) => (match read(t) { Some(Hello(_)) => (Some(t), typed), Some(Attributes) => (None, typed), _ => isTern(s, until, typed) }),
     Ok(Key(Text(t))) => isTern(s, until, insert(typed, t)),
-    Ok(EndOfInput) => (false, typed),
-    Err(why) => if unknownKey(why) then isTern(s, until, typed) else (false, typed),
+    Ok(EndOfInput) => (None, typed),
+    Err(why) => if unknownKey(why) then isTern(s, until, typed) else (None, typed),
     _ => isTern(s, until, typed)
   }
 }
@@ -551,8 +554,8 @@ func isTern(s: TerminalSession, until: int, typed: Input) -> (bool, Input) ! {IO
 func begin(s: TerminalSession, u: Ui, opening: [Piece]) -> Ui ! {IO, FS, Env, Process, Stream, Clock} = if listLength(opening) == 0 then loop(s, u) else {
   if u.launch.logo != "" then print(hello("oma", ["edit"])) else ()
   flush()
-  let (tern, typed) = if u.launch.logo == "" then (false, u.input) else isTern(s, now() + 1000, u.input)
-  loop(s, draw(if tern then onTern({ u | input: typed }) else { u | input: typed }, opening))
+  let (tern, typed) = if u.launch.logo == "" then (None, u.input) else isTern(s, now() + 1000, u.input)
+  loop(s, draw(match tern { Some(said) => onTern({ u | input: typed, pages: contains(said, "\"web\"") }), None => { u | input: typed } }, opening))
 }
 
 -- Closes Tern's surface while its last answers can still be read, so that they don't end up in the shell.
@@ -588,7 +591,7 @@ func history(path: string) -> [Piece] ! {FS} = match load(path) {
 export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let size = match info() { Ok(i) => getOrElse(i.size, { columns: 80, rows: 24 }), Err(_) => { columns: 80, rows: 24 } }
   let _ = clearJobs(jobsOf(launch.session))
-  let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], asked: [], told: Resting, past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
+  let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, pages: false, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], asked: [], told: Resting, past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
   let loaded = changes([], reload(launch.host, []))
   let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session) ++ (match unanswered(launch.session) { [] => [], qs => [Words("${questionsShown(qs)}\n"), Ended(false, "", 0)] })
   let end = sessions(u, opening)

@@ -131,6 +131,10 @@ in its Markdown, and `/undo` brings back the old one.
 
 ## The to-do list and questions
 
+When the model makes a web page, such as a chart or a map, or starts a server, it can show you the page. In Tern the page is drawn in
+the conversation. Elsewhere you get its address. `oma` tells the model not to open a browser, as that would open on the machine `oma`
+runs on. With `--ask` you are asked first.
+
 On a longer job the model keeps a to-do list. The screen shows it while the job runs, and `/todo` shows it at any time.
 
 When a decision is yours, the model can ask. The question ends its turn: type the number of your choice, or answer in your own words. You
