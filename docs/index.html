@@ -117,7 +117,7 @@ footer p{max-width:none}
   <ul class="parts" id="parts"></ul>
   <h2 class="next">Three harnesses to look at</h2>
   <div class="does">
-    <div><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to copy. A whole coding agent in one file of about 380 lines, on the packages above. Change the prompt, the tools or the screen.</p></div>
+    <div><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Run <code>oma new-harness</code>, choose the parts you want, and get a coding agent in one file of 250 to 380 lines. Change the prompt, the tools or the screen.</p></div>
     <div><h3><a href="https://github.com/sunholo-data/ohmyailang">Oh My AILANG</a></h3><p>The one for trying tactics, in the style of oh-my-pi. Most have a switch, so you can measure a job with and without them.</p></div>
     <div><h3><a href="https://github.com/arniwesth/motoko_agent">Motoko</a></h3><p>A separate project, also in AILANG, with its own extensions. Its session driver runs against a simulated world, so failures can be replayed and checked. Its code is written by agents.</p></div>
   </div>
@@ -138,10 +138,10 @@ oma</pre><button class="copy" id="copy">Copy</button></div>
   const parts = [
     ['extensions', 'Tools and hooks the model writes itself'], ['coding_tools', 'Read, write, edit, bash, grep and glob'], ['subagents', 'Helpers that work at the same time'],
     ['background_jobs', 'Long commands and helpers that report back'], ['compaction', 'Keeps long conversations inside the limit'], ['sessions', 'Saves a conversation, goes on with it, or goes back'], ['undo', 'Takes back file changes, and redoes them'],
-    ['web_pages', 'Web pages, PDFs, Office files, and search'], ['mcp_servers', 'MCP servers, local and remote'], ['skills', 'Instructions opened only when needed'],
+    ['web_pages', 'Web pages, PDFs, Office files, and search'], ['mcp_servers', 'MCP servers, local and remote'], ['mcp_login', 'Signing in to MCP servers through the browser'], ['skills', 'Instructions opened only when needed'],
     ['todo', 'A to-do list the agent keeps'], ['questions', 'Asks the person to choose'], ['model_choice', 'Short names for models, and their keys'],
     ['openai_responses', "OpenAI's API, streaming"], ['anthropic_messages', "Claude's API, streaming"], ['terminal_ui', 'Layout, Markdown and input boxes'],
-    ['tern_surface', 'Rich content in the Tern terminal'],
+    ['tern_surface', 'Rich content in the Tern terminal'], ['new_harness', 'Makes a harness of your own from these'],
   ];
   document.getElementById('parts').innerHTML = parts.map(([n, t]) => `<li><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/${n.replace('_', '-')}">${n}</a><span>${t}</span></li>`).join('');
   document.getElementById('copy').onclick = async e => { try { await navigator.clipboard.writeText(document.getElementById('cmd').textContent); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select the text to copy it'; } };

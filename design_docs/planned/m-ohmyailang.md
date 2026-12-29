@@ -348,7 +348,8 @@ change only when it can't, or when every harness would need the same workaround.
 | Questions | `sunholo/questions` | A question ends the turn, and the next message is the answer, so no run waits. oh-my-pi keeps the run open and draws HTML forms |
 | Taking back file changes | `sunholo/undo` | `/undo` and `/redo`, one message at a time. oh-my-pi has no undo for files. The starter uses it too |
 | Going back to a message | `sunholo/sessions`, `sunholo/undo` | `/rewind` starts a new session from before the message and takes the files back too. The session file only grows, so going back is a copy of its first lines, and the old one can still be resumed |
-| A small harness to copy | `sunholo/harness_starter` | About 340 lines on fifteen of these packages |
+| A small harness to copy | `sunholo/harness_starter` | About 380 lines on fifteen of these packages |
+| A harness of your own | `sunholo/new_harness` | `oma new-harness` asks what to have and writes the starter with only those parts, 250 to 380 lines. All 128 combinations compile. |
 | Helpers | `sunholo/subagents` | Made as a package from the start. A helper can be any program |
 | Compaction and handoff | `sunholo/compaction` | Taken from `oma`. Pure, so it suits any harness |
 | Sessions | This package, for now | Extract when a second harness needs them |
