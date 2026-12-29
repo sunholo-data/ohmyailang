@@ -297,6 +297,24 @@ room and tries again; if there is no room left to ask for a summary, it goes on 
 
 Your own messages are never shortened, so a conversation made mostly of those can still run out of room.
 
+**Going round in circles.** If the model spends 30 steps mostly rereading what it had been given before, without changing a file, `oma`
+tells it so and asks for a first version of the work. After old results are left out, it also tells the model how many steps are used and which files it
+changed. With `--own-tools`, it suggests a tool once the model has written 8 throwaway scripts. This comes from the
+[`progress`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/progress) package.
+
+**Try a limit on a conversation you already had:**
+
+```sh
+oma replay                                      # the last one in this folder
+oma replay --context 100000 --context 400000    # compare limits
+oma replay SESSION.jsonl --events               # what happened at which step
+```
+
+It shows how many tokens each limit would have sent, and how much the model read again because it had been left out. No model is asked, so it
+costs nothing, and it only reads. The model's replies stay as they were: it can't show what the model would have done instead.
+
+Conversations are in `~/.oma/sessions`, one file each, with one JSON line for each thing that happened and when.
+
 ## In a web app
 
 `oma --agui` does one run for an app that speaks [AG-UI](https://docs.ag-ui.com) 1.0. It reads the app's request from standard input and
