@@ -11,8 +11,8 @@ license = "Apache-2.0"
 modules = ["ohmyailang/text"]
 
 [dependencies]
-"sunholo/acp" = { path = "../a4/packages/acp" }
-"sunholo/permissions" = { path = "../a4/packages/permissions" }
+"sunholo/acp" = "0.2.0"
+"sunholo/permissions" = "0.1.0"
 "sunholo/agui" = "0.3.0"
 "sunholo/gemini_messages" = "0.1.0"
 "sunholo/anthropic_messages" = "0.3.0"
