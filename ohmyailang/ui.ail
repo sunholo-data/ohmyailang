@@ -403,6 +403,7 @@ func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Env, Process, Stream, C
     -- Text straight after Enter was pasted, not typed, so the message goes on.
     Ok(Key(Text(t))) => keys(s, { u | input: insert(insert(u.input, "\n"), t) }),
     Ok(Key(Enter)) => keys(s, { u | input: insert(u.input, "\n\n") }),
+    Ok(Resize(size)) => Again(submit({ u | columns: size.columns, rows: size.rows })),
     Err(_) => Leave(submit(u)),
     _ => Again(submit(u))
   }

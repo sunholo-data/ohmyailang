@@ -224,11 +224,24 @@ def test_a_narrow_window_and_a_resize(oma, screen):
     fcntl.ioctl(s.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 40, 0, 0))
     os.kill(s.pid, signal.SIGWINCH)
     s.term.resize(24, 40)
-    s.rest()
+    s.wait(lambda: "─" * 39 in [r.rstrip() for r in s.now().split("\n")]).rest()  # drawn again
     s.type("go").enter().wait("100 in").rest()
     assert s.now().count("word") == 30
     after = s.now().split("\nλ go\n")[1]  # above it, the terminal may leave a piece of the old box
     assert after.split("\n").count("─" * 39) == 2 and "─" * 40 not in after  # drawn for the new width
+
+
+def test_a_resize_just_after_enter_is_not_lost(oma, screen):
+    s = screen([{"say": "hello"}], columns=60)
+    os.kill(s.pid, signal.SIGSTOP)  # so that both are waiting when it reads on
+    try:
+        s.type("go").enter()
+        fcntl.ioctl(s.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 40, 0, 0))
+        os.kill(s.pid, signal.SIGWINCH)
+        s.term.resize(24, 40)
+    finally:
+        os.kill(s.pid, signal.SIGCONT)
+    s.wait("100 in").wait(lambda: "─" * 39 in s.now().split("\n"), 5)
 
 
 def test_commands_on_the_screen(oma, screen):
