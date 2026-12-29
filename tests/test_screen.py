@@ -466,6 +466,15 @@ def test_a_slow_tern_gets_fewer_and_larger_frames(oma, tern):
     s.wait(lambda: box(s)[0] == "slowly")
 
 
+def test_what_tern_says_right_after_enter_is_heard(oma, tern):
+    s = tern([{"say": "hello there"}]).rest()
+    s.slow = True
+    s.type("go").rest()
+    last = max(json.loads(b)["s"] for v, b in s.messages() if v == "f")
+    os.write(s.fd, b"\r\x1b_tsp;e;" + json.dumps({"ev": "ack", "sf": "oma", "s": last}).encode() + b"\x1b\\")
+    s.wait(lambda: any(p["text"] == "go" for p in kinds(s, "md")))
+
+
 def test_nothing_from_tern_is_left_for_the_shell(oma, tern):
     s = tern([]).rest()
     s.type(CTRL_D).wait(lambda: s.messages()[-1][0] == "x").say(ev="ack", s=99)
