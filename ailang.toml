@@ -11,7 +11,8 @@ license = "Apache-2.0"
 modules = ["ohmyailang/text"]
 
 [dependencies]
-"sunholo/acp" = "0.1.0"
+"sunholo/acp" = "0.2.0"
+"sunholo/permissions" = "0.1.0"
 "sunholo/agui" = "0.3.0"
 "sunholo/gemini_messages" = "0.1.0"
 "sunholo/anthropic_messages" = "0.3.0"
@@ -28,7 +29,7 @@ modules = ["ohmyailang/text"]
 "sunholo/sessions" = "0.2.1"
 "sunholo/skills" = "0.1.1"
 "sunholo/subagents" = "0.3.0"
-"sunholo/tern_surface" = { path = "../a4/packages/tern-surface" }
+"sunholo/tern_surface" = "0.2.0"
 "sunholo/a2ui" = "0.4.0"
 "sunholo/todo" = "0.1.0"
 "sunholo/undo" = "0.2.0"

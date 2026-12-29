@@ -5,13 +5,15 @@ module ohmyailang/acp
 import std/clock (now)
 import std/fs (fileExists, isDir, mkdirAllResult, removeFileResult, writeFileResult)
 import std/json (Json, decode, getInt, getString)
-import std/list (filter, flatMap)
+import std/list (any, filter, flatMap)
 import std/option (getOrElse, isSome)
 import std/rand (randInt)
 import std/result (Result, Ok, Err)
 import std/string (contains, split, startsWith, trim)
-import pkg/sunholo/acp/message (Broke, CallEnded, CallMore, CallStarted, Change, CutOff, Edits, Ending, Fetches, Finished, Kind, Other, PersonSaid, Plan, Reads, Runs, Said, Searches, Shown, StepLimit, Thinks, Thought, Update, Used, Step, NotYet, InProgress, Completed, Wish, Words, mcpFile)
+import pkg/sunholo/acp/message (Broke, Choice, Once as ThisTime, Always as EachTime, Refused, Permission, CallEnded, CallMore, CallStarted, Change, CutOff, Edits, Ending, Fetches, Finished, Kind, Other, PersonSaid, Plan, Reads, Runs, Said, Searches, Shown, StepLimit, Thinks, Thought, Update, Used, Step, NotYet, InProgress, Completed, Wish, Words, mcpFile)
 import pkg/sunholo/acp/serve as Protocol (serve)
+import pkg/sunholo/permissions/relay as Relay (reply)
+import pkg/sunholo/permissions/rule (Always, No, Once)
 import pkg/sunholo/coding_tools/calls (Bash, Edit, Glob, Grep, Read, Write, decodeAction, describe)
 import pkg/sunholo/coding_tools/text (clip)
 import pkg/sunholo/compaction/log (isPerson)
@@ -63,6 +65,7 @@ pure func heard(w: Now, line: string) -> (Now, [Update]) = match decode(line) {
       let failed = startsWith(text("content"), "error:")
       ({ w | call: "", showing: false }, [CallEnded({ id: text("returned"), ok: not failed, shown: if w.showing && not failed then [] else [Words(clip(text("content"), 20000))] })])
     }
+    else if text("permission") != "" then (w, [Permission({ id: text("permission"), call: w.call, title: clip(text("what"), 200), about: text("what"), always: text("scope") })])
     else if text("change") != "" && w.call != "" && not w.showing then ({ w | showing: true }, [CallMore({ id: w.call, title: "", shown: [Words(text("change"))] })])
     else if text("card") != "" && w.call != "" then ({ w | showing: true }, [CallMore({ id: w.call, title: "", shown: [Words(text("card"))] })])
     else if text("doing") != "" && w.call != "" then (w, [CallMore({ id: w.call, title: "", shown: [Words("${text("helper")}: ${text("doing")}")] })])
@@ -107,6 +110,14 @@ func reopen(home: string, dir: string, id: string, w: Wish) -> Result[[Update], 
     (_, Err(e)) => Err(e)
   }
 
+-- Lasting permissions are kept here too, so they go when the client does.
+pure func asksOf(dir: string, id: string) -> string = "${dir}/${id}.asks"
+
+func chosen(dir: string, id: string, question: string, c: Choice) -> () ! {FS, Clock, Rand} {
+  let _ = Relay.reply(asksOf(dir, id), question, match c { ThisTime => Once, EachTime => Always, Refused => No("") })
+  ()
+}
+
 func forget(dir: string, id: string) -> () ! {FS, Clock, Rand} {
   let _ = removeFileResult(serversOf(dir, id))
   ()
@@ -117,9 +128,10 @@ export func run(oma: string, home: string, dir: string, version: string, flags: 
   Protocol.serve({ name: "ohmyailang", title: "Oh My AILANG", version: version }, {
     create: \w. create(home, dir, w),
     reopen: \id w. reopen(home, dir, id, w),
-    turn: \id w text. { command: "sh", args: ["-c", "cd \"$1\" || { echo '{\"note\":\"its folder is gone\"}'; exit 1; }; shift; exec \"$@\"", "sh", w.cwd, oma, "--json", "--session", fileOf(home, w.cwd, id), "--mcp", serversOf(dir, id)] ++ flags ++ ["--", text] },
+    turn: \id w text. { command: "sh", args: ["-c", "cd \"$1\" || { echo '{\"note\":\"its folder is gone\"}'; exit 1; }; shift; exec \"$@\"", "sh", w.cwd, oma, "--json", "--session", fileOf(home, w.cwd, id), "--mcp", serversOf(dir, id)] ++ flags ++ (if any(\f. f == "--ask", flags) then ["--ask-in", asksOf(dir, id)] else []) ++ ["--", text] },
     start: \w. { cwd: w.cwd, room: room, call: "", showing: false, note: "" },
     hear: heard,
     finish: over,
+    chose: \id q c. chosen(dir, id, q, c),
     close: \id. forget(dir, id)
   })

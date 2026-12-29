@@ -24,6 +24,7 @@ import ohmyailang/model (Setup, Reply, Failure, ask)
 import ohmyailang/policy (RunTools, Finished, CutOff, StepLimit, next, retryWaitMs, mayStop)
 import ohmyailang/apps (save)
 import ohmyailang/report (app, card, asked, calling, returned, endOfText, listed, note, notes, piece, started, finished, used)
+import ohmyailang/permit (refused)
 import ohmyailang/session (append, add, noteUsage, noteStopped, noteNative, provider, unanswered)
 import pkg/sunholo/coding_tools/text (clip)
 import ohmyailang/tools (effectsOf, fileOf, run)
@@ -95,11 +96,16 @@ export pure func host(s: Setup) -> Host = { ailang: s.ailang, files: s.extFiles,
 pure func ownFolders(s: Setup) -> [string] = match s.own { Some(o) => [o.dir, substring(o.dir, length(o.root) + 1, length(o.dir))], None => [] }
 
 -- With --mcp-only a model may still name a tool that it wasn't offered.
-pure func refused(mcpOnly: bool, name: string) -> bool
+pure func notOffered(mcpOnly: bool, name: string) -> bool
 tests [((true, "bash"), true), ((true, "mcp__world__read"), false), ((true, "recall"), false), ((false, "bash"), false)]
 { mcpOnly && name != "recall" && not startsWith(name, "mcp__") }
 
-func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = if refused(s.mcpOnly, c.name) then "error: there is no tool ${c.name}" else match findTool(exts, c.name) {
+func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match refused(s.permits, s.json, exts, c.name, c.arguments) {
+  "" => performNow(s, exts, c),
+  no => no
+}
+
+func performNow(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = if notOffered(s.mcpOnly, c.name) then "error: there is no tool ${c.name}" else match findTool(exts, c.name) {
   Some(t) => {
     started(s.json, "${c.name} ${clip(c.arguments, 200)}", join(", ", t.effects), "")
     let made = match s.own { Some(o) if Own.isOwn(o, t) => Own.call(o, t, c.arguments, 120000), _ => call(host(s), t, if trim(c.arguments) == "" then "{}" else c.arguments, 120000) }

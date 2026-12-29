@@ -24,6 +24,7 @@ import pkg/sunholo/extensions/own (Own)
 import pkg/sunholo/background_jobs/run as Jobs (jobs)
 import pkg/sunholo/extensions/run (objection as ruled, watches)
 import pkg/sunholo/gemini_messages/vertex (hosts)
+import ohmyailang/permit (Permits)
 import ohmyailang/report (piece)
 import ohmyailang/session (decodeCall, provider)
 import ohmyailang/text (printable, unescaped)
@@ -42,7 +43,7 @@ export type Mcp = { place: Pool.Place, servers: [Server], found: [Found] }
 -- Whether pages may be read, what searches the web, and the flags that say so to a helper.
 export type Web = { on: bool, search: Option[Search], flags: [string] }
 
-export type Setup = { user: string, keep: [string], undo: Place, skills: [Skill], mcp: Mcp, mcpFlags: [string], mcpOnly: bool, apps: bool, aside: string, web: Web, jobs: Option[Jobs.Place], helpers: bool, asks: bool, helper: bool, home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, url: string, extFiles: [string], extDir: string, own: Option[Own], json: bool, context: int, ocr: Ocr }
+export type Setup = { user: string, keep: [string], undo: Place, skills: [Skill], mcp: Mcp, mcpFlags: [string], mcpOnly: bool, apps: bool, aside: string, web: Web, jobs: Option[Jobs.Place], helpers: bool, asks: bool, helper: bool, home: string, ailang: string, model: string, effort: string, session: string, maxSteps: int, edit: string, url: string, extFiles: [string], extDir: string, own: Option[Own], json: bool, context: int, ocr: Ocr, permits: Option[Permits] }
 
 
 -- Why the reply should stop, or "". A rule that crashes stops nothing, but the person is told.

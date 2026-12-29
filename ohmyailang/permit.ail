@@ -1,0 +1,102 @@
+module ohmyailang/permit
+
+-- With --ask, the person is asked before a command runs or something outside the project changes. sunholo/permissions says what
+-- to ask about; this says what each of oma's tools does, and carries the question to whoever can answer.
+import std/clock (now)
+import std/env (getPid)
+import std/fs (appendFileResult, mkdirAllResult, readFileResult)
+import std/io (eprint, eprintln, readLineOpt)
+import std/json (Json, decode, encode, getString, has, js)
+import std/list (filterMap, mapE)
+import std/option (Option, Some, None, getOrElse)
+import std/result (Result, Ok, Err)
+import std/string (endsWith, split, startsWith)
+import pkg/sunholo/background_jobs/job as Background (Command)
+import pkg/sunholo/coding_tools/calls (Bash, change, decodeAction)
+import pkg/sunholo/extensions/file (Extension, findTool)
+import pkg/sunholo/permissions/place (real)
+import pkg/sunholo/permissions/relay as Relay (reply, wait)
+import pkg/sunholo/permissions/rule (Always, Answer, Changes, Deed, Free, No, Once, Question, Runs, Uses, answer, question, refusal)
+import ohmyailang/report (permission)
+import ohmyailang/text (printable)
+import ohmyailang/tools (fileOf)
+
+-- Who answers: someone at this terminal, or the program that started this run and named a folder for the answers, or nobody.
+export type Who = Terminal | Through(string) | Nobody
+
+-- `allowed` is the file with what was allowed for the whole session. `guard` are files that are asked about in the project too.
+export type Permits = { who: Who, cwd: string, home: string, allowed: string, guard: [string] }
+
+-- Where a session's answers and lasting permissions are.
+export pure func folderOf(session: string) -> string = "${session}.asks"
+
+pure func after(flags: [string]) -> [string] tests [(["--mcp-only", "--mcp", "a", "--mcp", "b"], ["a", "b"]), ([], [])] {
+  match flags { "--mcp" :: f :: rest => f :: after(rest), _ :: rest => after(rest), [] => [] }
+}
+
+-- Files whose text decides what oma starts at the next step.
+export pure func loadedFiles(extensions: [string], mcpFlags: [string]) -> [string] = extensions ++ after(mcpFlags)
+
+-- What a call does. Extensions and the model's own tools are AILANG with effects that were agreed to, and a helper asks for itself.
+func deed(p: Permits, exts: [Extension], name: string, arguments: string) -> Deed ! {Process} = match findTool(exts, name) {
+  Some(_) => Free,
+  None => if startsWith(name, "mcp__") then outsider(name, arguments) else if name == "background" then match Background.parse(arguments, true) { Ok(Command(_, c)) => Runs(c), _ => Free }
+    else {
+      let action = decodeAction(name, arguments)
+      match action { Bash(c, _) => Runs(c), _ => match fileOf(action) { "" => Free, f => Changes(real(p.cwd, f)) } }
+    }
+}
+
+-- A server with many tools is offered as one, which only explains a tool when there are no arguments for it.
+pure func outsider(name: string, arguments: string) -> Deed tests [(("mcp__a__b", "{\"x\":1}"), Uses("mcp__a__b", "{\"x\":1}")), (("mcp__a__", "{\"tool\":\"t\"}"), Free), (("mcp__a__", "{\"tool\":\"t\",\"arguments\":{}}"), Uses("mcp__a__t", "{\"tool\":\"t\",\"arguments\":{}}"))] {
+  if not endsWith(name, "__") then Uses(name, arguments) else match decode(arguments) {
+    Ok(j) => if has(j, "arguments") then Uses("${name}${getOrElse(getString(j, "tool"), "")}", arguments) else Free,
+    Err(_) => Uses(name, arguments)
+  }
+}
+
+func granted(p: Permits) -> [string] ! {FS} = match readFileResult(p.allowed) {
+  Ok(t) => filterMap(\l. match decode(l) { Ok(j) => getString(j, "allow"), Err(_) => None }, split(t, "\n")),
+  Err(_) => []
+}
+
+-- The error for the model, or "" if the call may go on.
+export func refused(permits: Option[Permits], json: bool, exts: [Extension], name: string, arguments: string) -> string ! {IO, FS, Env, Process, Clock} = match permits {
+  None => "",
+  Some(p) => match deed(p, exts, name, arguments) {
+    Free => "",
+    d => match question({ inside: real("/", p.cwd), guarded: mapE(\f. real(p.cwd, f), ["${p.home}/.oma", ".git", ".mcp.json"] ++ p.guard), granted: granted(p) }, d) {
+      None => "",
+      Some(q) => match ask(p, json, { q | what: withChange(q.what, d, name, arguments) }) {
+        Once => "",
+        Always => {
+          let _ = appendFileResult(p.allowed, "{\"allow\":${encode(js(q.grant))}}\n")
+          ""
+        },
+        No(why) => refusal(why)
+      }
+    }
+  }
+}
+
+pure func withChange(what: string, d: Deed, name: string, arguments: string) -> string = match d { Changes(_) => "${what}\n${change(decodeAction(name, arguments))}", _ => what }
+
+func ask(p: Permits, json: bool, q: Question) -> Answer ! {IO, FS, Env, Clock} = match p.who {
+  Nobody => No("nobody is there to ask. Do what you can without it, and say what is left."),
+  Terminal => typed(q.what, q.scope),
+  Through(dir) => {
+    let _ = mkdirAllResult(dir)
+    let id = "${show(getPid())}-${show(now())}"
+    permission(json, id, q.what, q.scope)
+    Relay.wait(dir, id, 3600000)
+  }
+}
+
+-- A question in a plain terminal.
+export func typed(what: string, scope: string) -> Answer ! {IO} {
+  eprintln("\n${printable(what)}")
+  eprint("${choices(scope)} ")
+  match readLineOpt() { Some(l) => answer(l), None => No("") }
+}
+
+export pure func choices(scope: string) -> string = "Allow? y: yes · a: always in this session, ${scope} · n: no, or say what to do instead"

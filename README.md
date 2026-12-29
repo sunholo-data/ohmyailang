@@ -11,7 +11,7 @@ The website shows [each package `oma` is built from at work](https://www.sunholo
 
 > [!WARNING]
 > `oma` runs the model's commands and edits files, inside the current folder or not, without asking first. Use it
-> where you accept that.
+> where you accept that, or have it [ask first](#asking-first) with `--ask`.
 
 **Status:** early. It has done small jobs with GPT-6 Luna, Claude Haiku 5.5 and free OpenRouter models. Gemini is new: Flash-Lite has done a few small jobs. See the
 [design](design_docs/planned/m-ohmyailang.md) for what is next.
@@ -314,13 +314,31 @@ In Zed's `settings.json`:
 ```
 
 Other flags go in `args` too, such as `-m haiku`. The model's key has to be in the client's environment, or come from a
-`key` line in `~/.oma/models`. `oma` doesn't ask the client for permission: it runs commands and edits files as it does in the terminal.
+`key` line in `~/.oma/models`. With `--ask` too, the client
+puts [`oma`'s questions](#asking-first) to you.
 
 A session is one of the folder's own, so `oma --resume` takes it up in the terminal, and the client can open it again. MCP servers from the client
 are used beside yours, and what they need to know is kept in a private folder that goes when `oma` ends.
 
 **`--mcp-only`** is for a program with its own rules for what an agent may do. The model then gets no tools but those of the MCP servers it is given
 (by the client, or with `--mcp`): no files, no `bash`, no web, no extensions or helpers, and none of your own servers.
+
+## Asking first
+
+With `--ask`, `oma` works freely where it can be held to limits, and asks you about the rest:
+
+| Goes ahead | Asks you |
+|---|---|
+| Reading, searching and the web | Shell commands, in the background too |
+| Changing files in the project | Changing files anywhere else, also through a link |
+| Your extensions, and tools it makes with `--own-tools`: AILANG code with effects you agreed to | Tools of MCP servers |
+| | Changing `.git`, `.mcp.json` or a loaded extension, which decide what runs later |
+
+Answer `y` for yes, `a` to allow exactly this command, file or tool for the rest of the session, or `n`. Anything else is a no that the model hears:
+`use make instead`. Helpers ask through you as well. Where nobody can answer, as in a script or a helper in the background, the answer is no.
+
+This is a question and not a wall. A command you allow can do whatever you can, and a program in the project that `oma` changed freely runs as changed. A tool it made with
+`--own-tools` may touch the whole project folder, so it can change `.git` in there without a question.
 
 ## What limits it
 
@@ -332,7 +350,8 @@ AILANG checks what each part may do, and refuses the rest:
 | The model worker | the network, for model calls only | run commands |
 | An extension | the effects in its type | use anything else, or see your model API keys |
 
-**The file tools are not kept to the current folder.** `read`, `write` and `edit` take any path you could open yourself.
+**The file tools are not kept to the current folder.** `read`, `write` and `edit` take any path you could open yourself. With `--ask`, changes
+elsewhere need your word.
 
 **`bash` is not limited.** A shell command from the model can do anything you can, including change files elsewhere,
 use the network, or edit an extension. An extension with the `Process` effect can do the same.
@@ -353,7 +372,7 @@ Commands, extensions and MCP servers get `PATH`, `HOME` and what compilers need 
 To give them more, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. This is no sandbox: they can still read your files.
 
 The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `sessions`, `skills`, `background_jobs`, `mcp_apps`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
+`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `permissions`, `sessions`, `skills`, `background_jobs`, `mcp_apps`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
 
 Needs AILANG 1.10 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 

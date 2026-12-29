@@ -281,6 +281,14 @@ pure func questions(p: Place) -> Demo = small(p, ask("Keep the carts when the sh
   say("SQLite it is. Carts will be in `carts.db`.\n")
 ])
 
+pure func permissions(p: Place) -> Demo {
+  let d = small(p, typed("Fix the total, test it, and push it.") ++ [Until("Allow?"), Rest(2500)] ++ typed("y")
+    ++ [Until("git push"), Rest(2500)] ++ typed("not yet, I want to read it first") ++ [Until("not pushed"), Rest(3000)], [
+    use([fixIt()]), use([bash("python3 cart.py")]), use([bash("git push")]), say("Fixed, and the check passes. It is **not pushed**: tell me when you have read it.\n")
+  ])
+  { d | command: d.command ++ ["--ask"] }
+}
+
 pure func modelChoice(p: Place) -> Demo = {
   withFiles(small(p, line("/model", 3000) ++ line("/model deep", 2000) ++ ask("Which model are you?"), [say("I am `gpt-6-luna` now, and I think harder.\n")]), [(".oma/models", "model deep gpt-6-luna high\nmodel local ollama:my-model\n")])
   | env: [("OMA_MODEL", "claude-haiku-5-5"), ("ANTHROPIC_API_KEY", "fake")] }
@@ -306,7 +314,7 @@ pure func newHarness(p: Place) -> Demo = shell(p, 22,
 
 export pure func parts() -> [(string, Place -> Demo)] = [
   ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
-  ("web_pages", webPages), ("documents", documents), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
+  ("web_pages", webPages), ("documents", documents), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("permissions", permissions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
 ]
 
 -- ---- Compaction: not a recording, but how much of the conversation went to the model in each request ----

@@ -16,7 +16,9 @@ import pkg/sunholo/worker_rpc/env (InheritAll)
 import ohmyailang/model (Setup)
 import ohmyailang/models (named)
 import pkg/sunholo/model_choice/list (Choice, Listed, pick)
-import ohmyailang/report (helperDid, helperUsed, note, started)
+import ohmyailang/permit (Through, Terminal, folderOf, typed)
+import pkg/sunholo/permissions/relay as Relay (reply)
+import ohmyailang/report (permission, helperDid, helperUsed, note, started)
 import ohmyailang/session (load, noteHelpers)
 import pkg/sunholo/coding_tools/text (clip)
 
@@ -36,9 +38,14 @@ pure func modelFor(s: Setup, t: Task, list: [Listed]) -> Choice {
 }
 
 -- A helper needs the model key, so it gets everything. What it runs gets as little as here.
-pure func job(s: Setup, t: Task, session: string, c: Choice) -> Job = { name: t.name, command: "${s.home}/bin/oma", arguments: "--json" :: flags(s, t, session, c), env: InheritAll }
+pure func job(s: Setup, t: Task, session: string, c: Choice) -> Job = { name: t.name, command: "${s.home}/bin/oma", arguments: "--json" :: asksOf(s) ++ flags(s, t, session, c), env: InheritAll }
 
--- The command for a helper in the background. It prints only the helper's answer, or the end of what went wrong.
+-- A helper's questions go the same way as this run's.
+pure func answers(s: Setup) -> string = match s.permits { Some(p) => match p.who { Through(dir) => dir, _ => folderOf(s.session) }, None => "" }
+
+pure func asksOf(s: Setup) -> [string] = if isSome(s.permits) then ["--ask-in", answers(s)] else []
+
+-- The command for a helper in the background, which has nobody to ask. It prints only the helper's answer, or the end of what went wrong.
 export func inBackground(s: Setup) -> ((string, string) -> [string]) ! {FS, Clock} {
   let dir = "${s.session}.helpers"
   let _ = mkdirAllResult(dir)
@@ -54,17 +61,25 @@ export func inBackground(s: Setup) -> ((string, string) -> [string]) ! {FS, Cloc
 
 pure func flags(s: Setup, t: Task, session: string, c: Choice) -> [string] =
   ["--helper", "--no-helpers", "--session", session, "--undo", s.undo.dir, "-m", c.model] ++ (if c.effort == "" then [] else ["--effort", c.effort])
-    ++ ["--edit", s.edit, "--max-steps", show(steps(s.maxSteps)), "--context", show(s.context)] ++ (if s.extDir == "" then ["--no-extensions"] else []) ++ (if isSome(s.own) then ["--own-tools"] else []) ++ (if listLength(s.skills) == 0 then ["--no-skills"] else []) ++ s.mcpFlags ++ s.web.flags ++ extensionFlags(s.extFiles) ++ ["--", brief(t)]
+    ++ ["--edit", s.edit, "--max-steps", show(steps(s.maxSteps)), "--context", show(s.context)] ++ (if s.extDir == "" then ["--no-extensions"] else []) ++ (if isSome(s.own) then ["--own-tools"] else []) ++ (if isSome(s.permits) then ["--ask"] else []) ++ (if listLength(s.skills) == 0 then ["--no-skills"] else []) ++ s.mcpFlags ++ s.web.flags ++ extensionFlags(s.extFiles) ++ ["--", brief(t)]
 
 pure func extensionFlags(files: [string]) -> [string] = match files { [] => [], f :: rest => "-e" :: f :: extensionFlags(rest) }
 
-func heard(json: bool, name: string, line: string) -> () ! {IO} = match decode(line) {
+func heard(s: Setup, name: string, line: string) -> () ! {IO, FS} = match decode(line) {
   Err(_) => (),
+  Ok(j) if isSome(getString(j, "permission")) => {
+    let said = \k. getOrElse(getString(j, k), "")
+    let what = "${name}: ${said("what")}"
+    if s.json then permission(true, said("permission"), what, said("scope")) else {
+      let _ = Relay.reply(answers(s), said("permission"), typed(what, said("scope")))
+      ()
+    }
+  },
   Ok(j) => match (getString(j, "tool"), getString(j, "note"), getInt(j, "in"), getInt(j, "done")) {
-    (Some(what), _, _, _) => helperDid(json, name, what),
-    (_, Some(n), _, _) => helperDid(json, name, n),
-    (_, _, Some(n), _) => helperUsed(json, name, n, count(j, "out") + count(j, "thinking")),
-    (_, _, _, Some(code)) => helperDid(json, name, if code == 0 then "done" else "failed"),
+    (Some(what), _, _, _) => helperDid(s.json, name, what),
+    (_, Some(n), _, _) => helperDid(s.json, name, n),
+    (_, _, Some(n), _) => helperUsed(s.json, name, n, count(j, "out") + count(j, "thinking")),
+    (_, _, _, Some(code)) => helperDid(s.json, name, if code == 0 then "done" else "failed"),
     _ => ()
   }
 }
@@ -113,7 +128,7 @@ export func help(s: Setup, arguments: string) -> string ! {IO, FS, Process, Stre
       let stamp = now()
       -- Named here: helpers that start together would all pick the same name.
       let sessions = map(\n. "${dir}/${show(stamp)}-${show(n)}.jsonl", numbers(1, ts))
-      let es = runAll(jobs(s, ts, sessions, list), atOnce(), \name line. heard(s.json, name, line))
+      let es = runAll(jobs(s, ts, sessions, list), atOnce(), \name line. heard(s, name, line))
       let (tokensIn, cached, tokensOut) = (sum(es, "in"), sum(es, "cached"), sum(es, "out") + sum(es, "thinking"))
       let _ = noteHelpers(s.session, listLength(es), tokensIn, cached, tokensOut)
       if s.json then () else note(false, "${show(listLength(es))} helpers used ${show(tokensIn)} tokens in (${show(cached)} cached), ${show(tokensOut)} out")

@@ -52,6 +52,9 @@ export func returned(json: bool, id: string, content: string) -> () ! {IO} = if 
 
 export func asked(json: bool, text: string) -> () ! {IO} = if json then event(jo([kv("asked", js(text))])) else ()
 
+-- A question that the run waits for. Whoever reads the events answers it, with sunholo/permissions/relay.
+export func permission(json: bool, id: string, what: string, scope: string) -> () ! {IO} = if json then event(jo([kv("permission", js(id)), kv("what", js(what)), kv("scope", js(scope))])) else ()
+
 -- What a helper is doing, and what it has used.
 export func helperDid(json: bool, name: string, what: string) -> () ! {IO} = if json then event(jo([kv("helper", js(name)), kv("doing", js(clip(what, 200)))])) else eprintln("  ${printable(name)} > ${printable(what)}")
 
