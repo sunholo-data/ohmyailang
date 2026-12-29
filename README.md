@@ -335,7 +335,8 @@ With `--ask`, `oma` works freely where it can be held to limits, and asks you ab
 Answer `y` for yes, `a` to allow exactly this command, file or tool for the rest of the session, or `n`. Anything else is a no that the model hears:
 `use make instead`. Helpers ask through you as well. Where nobody can answer, as in a script or a helper in the background, the answer is no.
 
-This is a question and not a wall. A command you allow can do whatever you can, and a program in the project that `oma` changed freely runs as changed.
+This is a question and not a wall. A command you allow can do whatever you can, and a program in the project that `oma` changed freely runs as changed. A tool it made with
+`--own-tools` may touch the whole project folder, so it can change `.git` in there without a question.
 
 ## What limits it
 
