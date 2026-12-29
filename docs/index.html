@@ -53,6 +53,10 @@ nav img{width:34px;height:30px}
 
 .does{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 44px;margin-top:34px}
 .does p{color:var(--soft);margin:0}
+.papers{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:36px;align-items:start}
+.papers img{width:100%;height:auto;border-radius:6px;box-shadow:0 10px 30px #0006;display:block}
+.papers>img{aspect-ratio:1/1.05;object-fit:cover;object-position:top}
+.slides{display:grid;gap:22px}
 .tern{background:#f4ede2;color:#1c1410}
 .tern .two{display:grid;grid-template-columns:1fr 1.5fr;gap:44px;align-items:center}
 .tern h2+p+p+img{margin-top:26px}
@@ -79,7 +83,7 @@ pre{background:var(--night);color:#e8e6e1;padding:18px 20px;border-radius:10px;o
 .copy{font:600 15px 'Schibsted Grotesk',system-ui,sans-serif;min-height:44px;padding:0 18px;border:2px solid #fff;border-radius:8px;background:none;color:#fff;cursor:pointer}
 footer{color:var(--soft);font-size:15px}
 footer p{max-width:none}
-@media(max-width:860px){.hero,.tern .two,.install .two{grid-template-columns:minmax(0,1fr)}.does{grid-template-columns:repeat(2,minmax(0,1fr))}.map{gap:16px}.map>div{grid-column:span 3}.map .loop{order:0}.map .loop,.map .do,.map .start{grid-column:span 6}.map .do ul{grid-template-columns:repeat(2,minmax(0,1fr))}.map .loop::before,.map .loop::after,.map .do::before{display:none}}
+@media(max-width:860px){.papers,.hero,.tern .two,.install .two{grid-template-columns:minmax(0,1fr)}.does{grid-template-columns:repeat(2,minmax(0,1fr))}.map{gap:16px}.map>div{grid-column:span 3}.map .loop{order:0}.map .loop,.map .do,.map .start{grid-column:span 6}.map .do ul{grid-template-columns:repeat(2,minmax(0,1fr))}.map .loop::before,.map .loop::after,.map .do::before{display:none}}
 @media(max-width:560px){.does,.map .do ul{grid-template-columns:minmax(0,1fr)}.map>div{grid-column:span 6}nav{gap:0 18px}}
 </style>
 </head>
@@ -102,15 +106,28 @@ footer p{max-width:none}
 <section class="band" id="does">
   <h2>What it does</h2>
   <div class="does">
-    <div><h3>Writes its own tools</h3><p>An extension is one AILANG file. Its type says what it may touch, and code that touches anything else doesn't compile.</p></div>
+    <div><h3>Writes its own tools</h3><p>An extension is one AILANG file. Its type says what it may touch, and code that touches anything else doesn't compile. With <code>--own-tools</code> it makes them without asking, within limits you set.</p></div>
     <div><h3>Shares out the work</h3><p>Helpers take parts of a job at the same time, each with a conversation of its own. Helpers and long commands can also run in the background, and report back.</p></div>
-    <div><h3>Reads the web</h3><p>Web pages, PDFs and Office files become Markdown. With a key for Ollama, Brave, Exa or Tavily it searches too.</p></div>
+    <div><h3>Reads almost anything</h3><p>Web pages, PDFs, Office files and e-books become Markdown on your own machine, and so do scans and pictures of text. With a key for Ollama, Brave, Exa or Tavily it searches the web too.</p></div>
+    <div><h3>Makes documents</h3><p>Word, PowerPoint, Excel and OpenDocument files, in a look that comes with it or your own. In a Word file you have, it changes the words and leaves the rest as it is.</p></div>
     <div><h3>Takes changes back</h3><p><code>/undo</code> puts back the files from your last message, the helpers' changes included. <code>/redo</code> brings them again. <code>/rewind</code> goes back to an earlier message, files and all.</p></div>
     <div><h3>Knows your skills and servers</h3><p>It opens the same <code>SKILL.md</code> folders as Claude Code, and uses MCP servers from the usual <code>mcp.json</code>. <code>/login</code> signs in to remote ones.</p></div>
     <div><h3>Keeps going</h3><p>Long conversations are cut down to what still matters. Every session is saved, and <code style="white-space:nowrap">--resume</code> goes on with it.</p></div>
     <div><h3>Asks when it's your call</h3><p>A question ends its turn. Type a number, or answer in your own words, now or tomorrow.</p></div>
     <div><h3>Uses the model you choose</h3><p>OpenAI, Claude, Gemini (also on Google Cloud), OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p></div>
+    <div><h3>Shows more than text</h3><p>Tools on MCP servers can answer with a card or a small app. Tern draws the cards, other terminals show their text, and apps open in your browser.</p></div>
+    <div><h3>Works in other programs</h3><p><code>--json</code> gives a script one event per line. <code style="white-space:nowrap">--agui</code> does a run for a web app that speaks AG-UI.</p></div>
     <div><h3>Asks no permission</h3><p>It runs the model's commands and edits files without asking first, in the current folder or not. Use it where you accept that.</p></div>
+  </div>
+</section>
+
+<section class="band" id="documents">
+  <div class="papers">
+    <div><h2>From a table to a report and slides</h2>
+      <p>The model writes Markdown, and <a href="https://github.com/sunholo-data/ailang-parse">AILANG Parse</a> turns it into real files. These are the ones from the recording “Make a report and slides”, opened in LibreOffice.</p>
+      <p>There are three looks for Word and three for slides. Give it your letterhead or a slide deck, and it takes the look of that. <code>/undo</code> takes documents back too.</p></div>
+    <img src="demo/report.png" loading="lazy" alt="A one-page Word report with purple headings, a table of three months, and two recommendations">
+    <div class="slides"><img src="demo/slide-1.png" loading="lazy" alt="A slide with the title Tea overtakes coffee and two points"><img src="demo/slide-2.png" loading="lazy" alt="A slide with a table of the last three months"></div>
   </div>
 </section>
 
@@ -131,7 +148,7 @@ footer p{max-width:none}
   <p class="wide"><a class="more" href="packages.html">See each package at work</a></p>
   <h2 class="next">Three harnesses to look at</h2>
   <div class="does">
-    <div><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Run <code>oma new-harness</code>, choose the parts you want, and get a coding agent in one file of 260 to 420 lines. Change the prompt, the tools or the screen.</p></div>
+    <div><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Run <code>oma new-harness</code>, choose the parts you want, and get a coding agent in one file of 260 to 440 lines. Change the prompt, the tools or the screen.</p></div>
     <div><h3><a href="https://github.com/sunholo-data/ohmyailang">Oh My AILANG</a></h3><p>The one for trying tactics, in the style of oh-my-pi. Most have a switch, so you can measure a job with and without them.</p></div>
     <div><h3><a href="https://github.com/arniwesth/motoko_agent">Motoko</a></h3><p>A separate project, also in AILANG, with its own extensions. Its session driver runs against a simulated world, so failures can be replayed and checked. Its code is written by agents.</p></div>
   </div>

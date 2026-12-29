@@ -14,7 +14,7 @@ import std/process (execWith)
 import std/result (Result, Ok, Err)
 import std/stream (StreamConn, StreamSource, Message, SourceText, asyncExecProcessLines, cancelProcessSource, connect, disconnect, selectEventsFold, sourceOfConn, transmit)
 import std/string (contains, join, length, lines, padLeft, replace, split, startsWith, trim)
-import docs/demo/demos (budget, inTern)
+import docs/demo/demos (budget, inTern, papers)
 import docs/demo/screen (text)
 import docs/demo/take (Take, close, filmAnd, goOn, prepare, sh)
 
@@ -113,12 +113,29 @@ func ofRecordings(root: string) -> () ! {FS, IO, Process, Stream, Clock, Env} {
     forEachE(\(n, name). {
       let _ = ask(c, "player.choose(${show(n)}), true")
       shot(c, ".window", "${root}/assets/${name}.png")
-    }, [(2, "web"), (3, "helpers")])
+    }, [(3, "web"), (4, "helpers")])
     show1(c, "${page}?card", 1200, 630)
     let _ = ask(c, "player.choose(1), true")
     shot(c, "", "${root}/docs/demo/card.png")
   })
   println("Made demo.gif, web.png, helpers.png and card.png")
+}
+
+-- ---- The report and the slides that oma makes on the front page ----
+
+func ofPapers(root: string) -> () ! {FS, IO, Process, Stream, Clock, Env} {
+  let made = filmAnd(root, getEnvOr("PATH", ""), getEnvOr("HOME", ""), papers, \t. {
+    let dir = must("mktemp", ["-d", "/tmp/demo-XXXXXXXX"])
+    forEachE(\(file, name). {
+      let _ = must("soffice", ["-env:UserInstallation=file://${dir}/office", "--headless", "--convert-to", "pdf", "--outdir", dir, "${t.place.home}/cart/${file}"])
+      let _ = must("pdftoppm", ["-r", "110", "-png", "${dir}/${name}.pdf", "${dir}/${name}"])
+      ()
+    }, [("report.docx", "report"), ("slides.pptx", "slides")])
+    forEachE(\(page, name). { let _ = must("cp", ["${dir}/${page}.png", "${root}/docs/demo/${name}.png"]); () }, [("report-1", "report"), ("slides-1", "slide-1"), ("slides-2", "slide-2")])
+    let _ = must("rm", ["-rf", dir])
+    ()
+  })
+  match made { Ok(_) => println("Made report.png, slide-1.png and slide-2.png"), Err(why) => { println(why); exit(1) } }
 }
 
 -- ---- An app of an MCP server, opened from oma ----
@@ -176,6 +193,7 @@ export func main() -> () ! {FS, IO, Process, Stream, Clock, Env} {
   let wanted = getArgs()
   let has = \n. wanted == [] || holds(wanted, n)
   if has("recordings") then ofRecordings(root) else ()
+  if has("papers") then ofPapers(root) else ()
   if has("app") then ofApp(root) else ()
   forEachE(\n. if has(n) then ofTern(root, n) else (), ["tern-intro", "tern-rich"])
 }

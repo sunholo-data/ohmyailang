@@ -344,7 +344,7 @@ oma new-harness tidy --about "You tidy folders." --without web,mcp
 ./tidy/tidy                      # start it
 ```
 
-You get a folder with one AILANG file of 260 to 420 lines that is yours to change, and only the packages you chose. It is a
+You get a folder with one AILANG file of 260 to 440 lines that is yours to change, and only the packages you chose. It is a
 smaller agent than `oma`, made from [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter),
 without the full screen. The command is a package too:
 [`new_harness`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/new-harness).

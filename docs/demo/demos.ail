@@ -139,8 +139,57 @@ pure func helped(r: Request, _n: int) -> Answer {
 
 pure func helpers(p: Place) -> Demo = big(p, modules(), "Use helpers to look at all three modules at once.", helped)
 
+pure func sales() -> string = "month,tea,coffee\nOctober,410,980\nNovember,620,940\nDecember,1130,890\n"
+
+pure func report() -> string = "---
+title: Tea overtakes coffee
+template: modern
+---
+# Tea overtakes coffee
+
+Tea sold for **1,130** in December, more than coffee for the first time. In October it was less than half.
+
+## The last three months
+
+| Month | Tea | Coffee |
+|---|---:|---:|
+| October | 410 | 980 |
+| November | 620 | 940 |
+| December | 1,130 | 890 |
+
+## What to do
+
+- Order more tea for January. Sales nearly doubled from November to December.
+- Keep coffee as it is. It lost 9 percent since October.
+"
+
+pure func slides() -> string = "---
+template: bold
+---
+# Tea overtakes coffee
+
+- Tea sold for **1,130** in December, coffee for 890
+- In October tea was less than half of coffee
+
+---
+
+# The last three months
+
+| Month | Tea | Coffee |
+|---|---:|---:|
+| October | 410 | 980 |
+| November | 620 | 940 |
+| December | 1,130 | 890 |
+"
+
+-- Also for the pictures of what it makes.
+export pure func papers(p: Place) -> Demo = big(p, [("sales.csv", sales())], "Make a one-page Word report from sales.csv, and two slides.", script([
+  use([read("sales.csv")]), use([write("report.docx", report())]), use([write("slides.pptx", slides())]),
+  say("Both are ready:\n\n| file | what is in it |\n|---|---|\n| report.docx | the numbers, and what to do about them |\n| slides.pptx | the same in two slides |\n\n**The news is that tea sold more than coffee in December**, for the first time.\n")
+]))
+
 -- The recordings on the front page, with the names of their tabs.
-export pure func front() -> [(string, string, Place -> Demo)] = [("fix", "Fix a bug", fix), ("own_tool", "Write its own tool", ownTool), ("web", "Read a PDF from the web", web), ("helpers", "Share out the work", helpers)]
+export pure func front() -> [(string, string, Place -> Demo)] = [("fix", "Fix a bug", fix), ("own_tool", "Write its own tool", ownTool), ("papers", "Make a report and slides", papers), ("web", "Read a PDF from the web", web), ("helpers", "Share out the work", helpers)]
 
 -- ---- One for each package ----
 
@@ -179,6 +228,18 @@ pure func undo(p: Place) -> Demo = small(p, ask("Fix the total, and write it dow
 pure func webPages(p: Place) -> Demo {
   let (words, turns) = paper()
   small(p, ask(words), turns)
+}
+
+pure func documents(p: Place) -> Demo = small(p, ask("Write the invitation in invite.docx.") ++ ask("It is on Friday.") ++ line("/undo", 2500), [
+  use([write("invite.docx", "---\ntemplate: classic\n---\n# Tea for everyone\n\nCome on **Thursday** at four.\n")]), say("The invitation is in `invite.docx`.\n"),
+  use([words("edit", [("path", "invite.docx"), ("old", "Thursday"), ("new", "Friday")]), read("invite.docx")]), say("It says Friday now, and is still in bold.\n")
+])
+
+pure func agui(p: Place) -> Demo {
+  let request = jo([kv("threadId", js("shop")), kv("runId", js("1")), kv("messages", ja([jo([kv("id", js("m")), kv("role", js("user")), kv("content", js("Does cart.py pass its check?"))])]))])
+  withFiles(shell(p, 22, line("cat request.json", 1500) ++ typed("oma --agui < request.json | grep data | cut -c 7-76") ++ [Until("RUN_FINISHED"), Rest(1500)], [
+    use([bash("python3 cart.py")]), say("No: three at 2.00 should cost 6.00.\n")
+  ]), [("cart/request.json", "${encode(request)}\n")])
 }
 
 pure func mcpServers(p: Place) -> Demo {
@@ -232,12 +293,12 @@ assert total([]) == 0
 ")]))
 
 pure func newHarness(p: Place) -> Demo = shell(p, 22,
-  typed("oma new-harness") ++ [Until("What is it called?"), Rest(1000)] ++ flatMap(\a. line(a, 500), ["tidy", "You tidy folders.", "n", "n", "y", "y", "y", "y", "y"])
+  typed("oma new-harness") ++ [Until("What is it called?"), Rest(1000)] ++ flatMap(\a. line(a, 500), ["tidy", "You tidy folders.", "y", "n", "n", "y", "y", "y", "y", "y"])
   ++ [Until("./tidy/tidy"), Rest(1000)] ++ line("wc -l tidy/*.ail", 1000), [])
 
 export pure func parts() -> [(string, Place -> Demo)] = [
   ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
-  ("web_pages", webPages), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
+  ("web_pages", webPages), ("documents", documents), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
 ]
 
 -- ---- Compaction: not a recording, but how much of the conversation went to the model in each request ----
