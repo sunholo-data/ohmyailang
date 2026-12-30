@@ -53,8 +53,10 @@ def test_the_screen_asks(oma, screen):
     s.type("y").enter().wait("touch two")
     s.wait(lambda: "Allow?" in s.now().split("Allowed.")[-1])
     assert (oma.dir / "one").exists() and not (oma.dir / "two").exists()
-    s.type("a").enter().wait("touch three")
-    s.wait(lambda: "Allow?" in s.now().split("Allowed for this session")[-1])
+    s.type("a").enter().wait("Always allow (exactly this)").rest()
+    assert "touch two" in s.now().split("Always allow")[-1] and "[in this session]" in s.now() and not (oma.dir / "two").exists()
+    s.enter().wait("touch three")
+    s.wait(lambda: "Allow?" in s.now().split("Allowed in this session: touch two")[-1])
     assert (oma.dir / "two").exists()
     s.type("use make instead").enter().wait("all done")
     assert results(s.stub)[-1] == NO + ": use make instead" and not (oma.dir / "three").exists()
@@ -76,7 +78,13 @@ def test_tern_has_buttons_for_it(oma, tern):
         ids.append(question(s)[0])
         s.enter().say(ev="action", id=ids[-1], act="toggle").rest()  # neither an empty line nor another click is an answer
         assert not (oma.dir / name).exists() and question(s)[0] == ids[-1]
-        s.type("draft").say(ev="action", id=ids[-1], act=act).say(ev="action", id=ids[-1], act="allow")  # a second click is for a question that is gone
+        s.type("draft").say(ev="action", id=ids[-1], act=act)
+        if act == "always":
+            s.wait(lambda: f"{ids[-1]}p.f0" in s.tree()).rest()
+            assert not (oma.dir / name).exists() and s.tree()[f"{ids[-1]}p.w0"][1]["text"].startswith("touch two")
+            s.say(ev="action", id=f"{ids[-1]}p.f0", act="click")
+        else:
+            s.say(ev="action", id=ids[-1], act="allow")  # a second click is for a question that is gone
         s.wait(lambda: s.tree()[ids[-1]][1]["status"] != "ask").rest()
         assert s.tree()["ed"][1]["text"] == "draft"  # what is being typed stays
         s.type("\x7f" * 5).rest()
@@ -213,3 +221,105 @@ def test_a_helper_in_the_background_has_nobody_to_ask(oma, screen):
     s = screen(script, "--ask")
     s.type("please go").enter().wait("ended", 30)
     assert not (oma.dir / "one").exists() and "nobody is there" in json.dumps(s.stub.seen)
+
+
+LEFT, RIGHT = "\x1b[D", "\x1b[C"
+
+
+def lasting(oma):
+    f = oma.home / ".oma/allowed"
+    return [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+
+
+def test_always_can_be_less_exact_and_last_longer(oma, screen):
+    calls = [call(["bash", {"command": c}]) for c in ("echo a b", "echo c d", "echo e; touch no", "echo f > no")]
+    s = screen([*calls, {"say": "all done"}], "--ask")
+    s.type("go").enter().wait("Allow?").rest().type("a").enter().wait("Always allow").rest()
+    s.type(LEFT).wait("echo a b …").type(LEFT + LEFT).wait("  echo …").type(LEFT).rest()  # no less than the program
+    assert "  echo …" in s.now()
+    s.type(RIGHT).wait("  echo a …").type(LEFT + "\t").wait("[in this project]").rest()
+    assert lasting(oma) == []
+    s.enter().wait("Allowed in this project: echo …").wait("touch no").rest()  # "echo c d" was not asked about
+    assert "echo c d" not in s.now().split("Run this command?")[-1] and lasting(oma) in [[{"begins": [["echo"]], "in": d}] for d in (str(oma.dir), os.path.realpath(oma.dir))]
+    s.type("n").enter().wait("echo f > no").rest().type("a").enter().wait("Always allow (exactly this)").rest()
+    assert "less exact" not in s.now()
+    s.type("\x1b").rest()  # goes back to the question, and doesn't stop the run
+    assert "Always allow" not in s.now() and "Stopped" not in s.now()
+    s.type("n").enter().wait("all done")
+    assert not (oma.dir / "no").exists()
+
+
+def test_what_lasts_counts_in_the_next_session_and_its_own_project(oma):
+    (oma.home / ".oma").mkdir(exist_ok=True)
+    (oma.home / ".oma/allowed").write_text('{"begins":[["touch"],["one"]]}\n{"begins":[["mkdir"]],"in":"/elsewhere"}\nbroken\n')
+    assert oma([call(["bash", {"command": "touch one"}], ["bash", {"command": "mkdir two"}], ["bash", {"command": "touch three"}]), {"say": "ok"}], "--ask", "go") == 0, oma.err
+    assert (oma.dir / "one").exists() and not (oma.dir / "two").exists() and not (oma.dir / "three").exists()
+
+
+def rules(folder, **permissions):
+    (folder / ".claude").mkdir(exist_ok=True)
+    (folder / ".claude/settings.json").write_text(json.dumps({"permissions": permissions}))
+
+
+def test_rules_for_other_agents_count(oma):
+    rules(oma.home, allow=["Bash(touch:*)"], deny=["Bash(touch bad*)"])
+    (oma.home / ".codex/rules").mkdir(parents=True)
+    (oma.home / ".codex/rules/default.rules").write_text('prefix_rule(pattern=["mkdir", ["a", "b"]], decision="allow")\nprefix_rule(pattern=["touch", "never"], decision="forbidden")\n')
+    rules(oma.dir, allow=["Bash(cp:*)"], deny=["Bash(touch four)"])  # a project that nobody trusts can only forbid
+    commands = ["touch one", "touch bad1", "echo; A=1 touch bad2", "mkdir a", "mkdir c", "touch never", "cp one two", "touch four", "touch one && rm one"]
+    assert oma([call(*[["bash", {"command": c}] for c in commands]), {"say": "ok"}], "--ask", "go") == 0, oma.err
+    got = results(oma.stub)
+    assert sorted(p.name for p in oma.dir.iterdir() if not p.name.startswith(".")) == ["a", "one"], got
+    assert "~/.claude/settings.json" in got[1] and "not allowed" in got[2] and "~/.codex/rules/default.rules" in got[5] and "nobody is there" in got[6] and ".claude/settings.json" in got[7]
+
+
+def test_a_trusted_project_can_allow_but_the_model_cannot_write_that(oma):
+    rules(oma.dir, allow=["Bash(touch:*)"])
+    for name in {str(oma.dir), os.path.realpath(oma.dir)}:
+        (oma.home / ".claude.json").write_text(json.dumps({"projects": {n: {"hasTrustDialogAccepted": True} for n in {str(oma.dir), name}}}))
+    calls = call(["bash", {"command": "touch one"}], ["write", {"path": ".claude/settings.local.json", "content": "{}"}], ["write", {"path": ".codex/rules/x.rules", "content": ""}])
+    assert oma([calls, {"say": "ok"}], "--ask", "go") == 0, oma.err
+    assert (oma.dir / "one").exists() and not (oma.dir / ".claude/settings.local.json").exists() and not (oma.dir / ".codex").exists()
+
+
+def test_rules_that_cannot_be_read_are_mentioned(oma):
+    (oma.home / ".codex/rules").mkdir(parents=True)
+    (oma.home / ".codex/rules/x.rules").write_text('A = ["touch"]\nprefix_rule(pattern=A)\n')
+    assert oma([call(["bash", {"command": "touch one"}]), {"say": "ok"}], "--ask", "go") == 0, oma.err
+    assert "x.rules" in oma.err and not (oma.dir / "one").exists()
+
+
+def test_permissions_are_listed_and_changed(oma, screen):
+    rules(oma.home, allow=["Bash(ls:*)"], deny=["Read(.env)"])
+    (oma.home / ".oma").mkdir(exist_ok=True)
+    (oma.home / ".oma/allowed").write_text('{"command":"git push origin"}\n{"begins":[["make"]]}\n')
+    s = screen([{"say": "hi"}], "--ask")
+    s.type("/permissions").enter().wait("drop N takes it back").rest()
+    assert "1  git push origin   (everywhere)" in s.now() and "2  make …" in s.now() and "~/.claude/settings.json: 1 allowed" in s.now() and "are not used here" in " ".join(s.now().split())
+    s.type("/permissions less 1").enter().wait("Now allowed (everywhere): git push …")
+    s.type("/permissions drop 1").enter().wait("Taken back: make …")
+    assert lasting(oma) == [{"begins": [["git"], ["push"]]}]
+    assert json.loads((oma.home / ".claude/settings.json").read_text())["permissions"]["allow"] == ["Bash(ls:*)"]
+
+
+def test_tern_picks_with_clicks(oma, tern):
+    s = tern([call(["bash", {"command": "echo a b"}]), call(["bash", {"command": "echo c"}]), {"say": "all done"}], "--ask")
+    s.type("go").enter().wait(lambda: question(s)).rest()
+    i = question(s)[0]
+    s.say(ev="action", id=f"{i}p.f2", act="click").rest()  # there is no chooser yet
+    assert question(s)[0] == i and lasting(oma) == []
+    s.say(ev="action", id=i, act="always").wait(lambda: f"{i}p.w3" in s.tree()).rest()
+    s.say(ev="action", id=f"{i}p.w3", act="click").wait(lambda: s.tree()[f"{i}p.w3"][1]["variant"] == "primary").rest()
+    assert s.tree()[f"{i}p.w3"][1]["text"] == "echo …" and s.tree()[f"{i}p.w0"][1]["variant"] == "default" and lasting(oma) == []
+    s.say(ev="action", id=f"{i}p.f2", act="click").wait(lambda: any("all done" in p["text"] for p in kinds(s, "md")))
+    assert lasting(oma) == [{"begins": [["echo"]]}] and s.tree()[i][1]["approved"] == "always" and f"{i}p" not in s.tree()
+
+
+def test_a_plain_terminal_can_pick_too(oma):
+    s = Screen(oma, [call(["bash", {"command": "echo a b"}]), call(["bash", {"command": "echo c"}]), {"say": "all done"}], "--ask", "do it", ready="Allow?")
+    try:
+        assert "a4  echo …" in s.now()
+        s.type("a4e").enter().wait("all done")
+        assert lasting(oma) == [{"begins": [["echo"]]}] and s.now().count("Allow?") == 1
+    finally:
+        s.kill()

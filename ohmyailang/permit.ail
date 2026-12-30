@@ -6,17 +6,18 @@ import std/clock (now)
 import std/env (getPid)
 import std/fs (appendFileResult, mkdirAllResult, readFileResult)
 import std/io (eprint, eprintln, readLineOpt)
-import std/json (Json, decode, encode, getString, has, js)
-import std/list (filterMap, mapE)
+import std/json (decode, getString, has)
+import std/list (foldl, forEachE, mapE, nth, length as count)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
-import std/string (endsWith, split, startsWith)
+import std/string (endsWith, join, startsWith)
 import pkg/sunholo/background_jobs/job as Background (Command)
 import pkg/sunholo/coding_tools/calls (Bash, change, decodeAction)
 import pkg/sunholo/extensions/file (Extension, findTool)
 import pkg/sunholo/permissions/place (real)
 import pkg/sunholo/permissions/relay as Relay (reply, wait)
-import pkg/sunholo/permissions/rule (Always, Answer, Changes, Deed, Free, No, Once, Question, Runs, Uses, answer, question, refusal)
+import pkg/sunholo/permissions/rule (Always, Answer, Changes, Deed, Free, Go, No, Once, Project, Put, Question, Refuse, Runs, Session, Span, Uses, answer, question, refusal)
+import pkg/sunholo/permissions/allowed (Offer, Rule, read, written)
 import ohmyailang/report (permission)
 import ohmyailang/text (printable)
 import ohmyailang/tools (fileOf)
@@ -24,8 +25,15 @@ import ohmyailang/tools (fileOf)
 -- Who answers: someone at this terminal, or the program that started this run and named a folder for the answers, or nobody.
 export type Who = Terminal | Through(string) | Nobody
 
--- `allowed` is the file with what was allowed for the whole session. `guard` are files that are asked about in the project too.
-export type Permits = { who: Who, cwd: string, home: string, allowed: string, guard: [string] }
+-- `allowed` is the file with what was allowed for the whole session. `guard` are files that are asked about in the project too. `root` is
+-- the top of the project, and `others` are the person's rules for Claude Code and Codex, as they were when the run began.
+export type Permits = { who: Who, cwd: string, root: string, home: string, allowed: string, guard: [string], others: [Rule] }
+
+-- What is allowed for longer than a session. The projects' are in here too, so that a project can't bring its own.
+export pure func lasting(home: string) -> string = "${home}/.oma/allowed"
+
+-- The files that say what is allowed, and the other agents' folders, are asked about wherever they are.
+pure func guarded(home: string) -> [string] = ["${home}/.oma", "${home}/.claude", "${home}/.claude.json", "${home}/.codex", ".git", ".mcp.json", ".claude", ".codex"]
 
 -- Where a session's answers and lasting permissions are.
 export pure func folderOf(session: string) -> string = "${session}.asks"
@@ -55,9 +63,17 @@ pure func outsider(name: string, arguments: string) -> Deed tests [(("mcp__a__b"
   }
 }
 
-func granted(p: Permits) -> [string] ! {FS} = match readFileResult(p.allowed) {
-  Ok(t) => filterMap(\l. match decode(l) { Ok(j) => getString(j, "allow"), Err(_) => None }, split(t, "\n")),
-  Err(_) => []
+func rulesIn(file: string, root: string, name: string) -> [Rule] ! {FS} = match readFileResult(file) { Ok(t) => read(t, root, name), Err(_) => [] }
+
+func known(p: Permits) -> [Rule] ! {FS} = rulesIn(p.allowed, p.root, "this session") ++ rulesIn(lasting(p.home), p.root, "~/.oma/allowed") ++ p.others
+
+-- Nothing is kept if there is no such offer.
+func keep(p: Permits, offers: [Offer], n: int, span: Span) -> () ! {FS} = match nth(offers, n) {
+  None => (),
+  Some(o) => forEachE(\x. {
+    let _ = appendFileResult(if span == Session then p.allowed else lasting(p.home), "${written(if span == Project then p.root else "", x)}\n")
+    ()
+  }, o.patterns)
 }
 
 -- The error for the model, or "" if the call may go on.
@@ -65,12 +81,13 @@ export func refused(permits: Option[Permits], json: bool, exts: [Extension], nam
   None => "",
   Some(p) => match deed(p, exts, name, arguments) {
     Free => "",
-    d => match question({ inside: real("/", p.cwd), guarded: mapE(\f. real(p.cwd, f), ["${p.home}/.oma", ".git", ".mcp.json"] ++ p.guard), granted: granted(p) }, d) {
-      None => "",
-      Some(q) => match ask(p, json, { q | what: withChange(q.what, d, name, arguments) }) {
+    d => match question({ inside: real("/", p.cwd), guarded: mapE(\f. real(p.cwd, f), guarded(p.home) ++ p.guard), known: known(p) }, d) {
+      Go => "",
+      Refuse(why) => "error: not allowed, because ${why}. Don't try the same another way; do without it, or say what is needed.",
+      Put(q) => match ask(p, json, { q | what: withChange(q.what, d, name, arguments) }) {
         Once => "",
-        Always => {
-          let _ = appendFileResult(p.allowed, "{\"allow\":${encode(js(q.grant))}}\n")
+        Always(n, span) => {
+          keep(p, q.offers, n, span)
           ""
         },
         No(why) => refusal(why)
@@ -83,20 +100,27 @@ pure func withChange(what: string, d: Deed, name: string, arguments: string) -> 
 
 func ask(p: Permits, json: bool, q: Question) -> Answer ! {IO, FS, Env, Clock} = match p.who {
   Nobody => No("nobody is there to ask. Do what you can without it, and say what is left."),
-  Terminal => typed(q.what, q.scope),
+  Terminal => typed(q.what, q.offers),
   Through(dir) => {
     let _ = mkdirAllResult(dir)
     let id = "${show(getPid())}-${show(now())}"
-    permission(json, id, q.what, q.scope)
+    permission(json, id, q.what, q.offers)
     Relay.wait(dir, id, 3600000)
   }
 }
 
 -- A question in a plain terminal.
-export func typed(what: string, scope: string) -> Answer ! {IO} {
+export func typed(what: string, offers: [Offer]) -> Answer ! {IO} {
   eprintln("\n${printable(what)}")
-  eprint("${choices(scope)} ")
+  eprint("${printable(choices(offers))} ")
   match readLineOpt() { Some(l) => answer(l), None => No("") }
 }
 
-export pure func choices(scope: string) -> string = "Allow? y: yes · a: always in this session, ${scope} · n: no, or say what to do instead"
+pure func row(o: Offer, n: int) -> string = "  a${show(n)}  ${o.shown}${if o.note == "" then "" else "   (${o.note})"}"
+
+-- For a line at a time, where nothing can be picked with keys.
+pure func choices(offers: [Offer]) -> string {
+  let rows = foldl(\acc o. acc ++ [row(o, count(acc) + 1)], [], offers)
+  let always = if rows == [] then "" else " · a1${if count(rows) > 1 then " to a${show(count(rows))}" else ""}: always in this session (a1p: in this project, a1e: everywhere)"
+  join("\n", (if rows == [] then [] else "To allow for longer:" :: rows) ++ ["Allow? y: yes${always} · n: no, or say what to do instead"])
+}

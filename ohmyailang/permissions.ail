@@ -1,0 +1,85 @@
+module ohmyailang/permissions
+
+-- /permissions: what is always allowed, by whom, and changing it.
+import std/fs (appendFileResult, fileExists, readFileResult, writeFileResult)
+import std/list (any, filter, flatMap, foldl, map, nth, reverse, drop, take, length as count)
+import std/option (Option, Some, None)
+import std/result (Ok, Err)
+import std/string (join, split, startsWith, stringToInt, trim)
+import pkg/sunholo/permissions/allowed (Allow, Ask, Begins, Deny, Like, Exactly, Pattern, Rule, read, shown, written)
+import pkg/sunholo/permissions/command (parts, runsAnything)
+import pkg/sunholo/permissions/others (others)
+import ohmyailang/permit (lasting)
+
+-- The top of the repository, or else the folder itself.
+export func rootOf(cwd: string) -> string ! {FS} = match above(cwd) { "" => cwd, d => d }
+
+func above(dir: string) -> string ! {FS} = if dir == "" || fileExists("${dir}/.git") then dir else above(join("/", reverse(drop(1, reverse(split(dir, "/"))))))
+
+-- A permission with the line it is written as, in oma's own files. `folder` is the project, or "".
+type Mine = { file: string, line: string, rule: Rule, where: string, folder: string }
+
+func mine(file: string, root: string, session: bool) -> [Mine] ! {FS} = match readFileResult(file) {
+  Err(_) => [],
+  Ok(t) => flatMap(\l. {
+    let everywhere = read(l, "", "")
+    map(\r. { file: file, line: l, rule: r, where: if session then "this session" else if everywhere == [] then "this project" else "everywhere", folder: if everywhere == [] then root else "" }, read(l, root, ""))
+  }, split(t, "\n"))
+}
+
+pure func says(r: Rule) -> string = "${if r.verdict == Allow then "allows" else if r.verdict == Ask then "asks for" else "forbids"} ${shown(r.pattern)}"
+
+pure func numbered(xs: [string]) -> [string] = foldl(\acc x. acc ++ ["${show(count(acc) + 1)}  ${x}"], [], xs)
+
+-- A word less, or `None` if it would then allow anything.
+export pure func less(p: Pattern) -> Option[Pattern]
+tests [(Exactly("git push origin"), Some(Begins([["git"], ["push"]]))), (Exactly("ls"), Some(Begins([["ls"]]))), (Begins([["git"], ["push"]]), Some(Begins([["git"]]))), (Begins([["git"]]), None), (Exactly("a; b"), None), (Begins([["bash"], ["x"]]), None), (Like("git push *"), Some(Begins([["git"]])))] {
+  let fewer = \words. { let some = take(if count(words) > 1 then count(words) - 1 else 1, words); if some == [] || runsAnything(some) then None else Some(Begins(map(\w. [w], some))) }
+  match p {
+    Exactly(c) => match parts(c) { Some([x]) => fewer(x.words), _ => None },
+    Begins(cs) => if count(cs) < 2 then None else match filter(\c. count(c) != 1, cs) { [] => fewer(flatMap(\c. c, cs)), _ => None },
+    Like(t) => match filter(\w. w != "", split(t, " ")) { ws => match reverse(ws) { "*" :: more => if count(more) < 2 || any(\w. w == "*", more) then None else fewer(reverse(more)), _ => None } },
+    _ => None
+  }
+}
+
+func numberOf(all: [Mine], n: string) -> Option[Mine] ! {} = match stringToInt(n) { Some(k) => if k < 1 then None else nth(all, k - 1), None => None }
+
+func without(m: Mine) -> bool ! {FS} = match readFileResult(m.file) {
+  Ok(t) => match writeFileResult(m.file, join("\n", filter(\l. l != m.line, split(t, "\n")))) { Ok(_) => true, Err(_) => false },
+  Err(_) => false
+}
+
+pure func perFile(rs: [Rule]) -> [string] {
+  let names = foldl(\acc r. if any(\n. n == r.from, acc) then acc else acc ++ [r.from], [], rs)
+  map(\n. { let here = filter(\r. r.from == n, rs); let no = count(filter(\r. r.verdict != Allow, here)); "${n}: ${show(count(here) - no)} allowed${if no == 0 then "" else ", ${show(no)} forbidden or always asked"}" }, names)
+}
+
+-- `words` is what follows /permissions.
+export func command(home: string, cwd: string, session: string, asking: bool, words: [string]) -> [string] ! {FS} {
+  let root = rootOf(cwd)
+  let all = mine(session, root, true) ++ mine(lasting(home), root, false)
+  let found = others(home, root, true)
+  match filter(\w. w != "", words) {
+    ["drop", n] => match numberOf(all, n) {
+      Some(m) => [if without(m) then "Taken back: ${shown(m.rule.pattern)} (${m.where})." else "${m.file} could not be changed."],
+      None => ["There is no permission ${n} of yours. /permissions lists them."]
+    },
+    ["less", n] => match numberOf(all, n) {
+      None => ["There is no permission ${n} of yours. /permissions lists them."],
+      Some(m) => match less(m.rule.pattern) {
+        None => ["${shown(m.rule.pattern)} can't be made less exact."],
+        Some(p) => match appendFileResult(m.file, "${written(m.folder, p)}\n") {
+          Ok(_) => { let _ = without(m); ["Now allowed (${m.where}): ${shown(p)}"] },
+          Err(e) => ["${m.file} could not be changed: ${e}"]
+        }
+      }
+    },
+    ["all"] => if found.rules == [] then ["Claude Code and Codex have no rules here that oma uses."] else map(\r. "${r.from} ${says(r)}", found.rules),
+    [] => (if asking then [] else ["oma was started without --ask, so it asks about nothing. These count with --ask:"])
+      ++ (if count(all) == 0 then ["You have allowed nothing for longer yet. Answer a question with \"a\" to do that."] else numbered(map(\m. "${shown(m.rule.pattern)}   (${m.where})", all)))
+      ++ (if count(found.rules) == 0 then [] else ["Also used, and never changed:"] ++ map(\l. "   ${l}", perFile(found.rules))) ++ map(\l. "   ${l}", found.unread ++ found.unused)
+      ++ ["/permissions less N makes one less exact, drop N takes it back, all lists the others' rules."],
+    _ => ["/permissions, /permissions less N, /permissions drop N or /permissions all."]
+  }
+}

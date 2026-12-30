@@ -18,7 +18,7 @@ import ohmyailang/models (named)
 import pkg/sunholo/model_choice/list (Choice, Listed, pick)
 import ohmyailang/permit (Through, Terminal, folderOf, typed)
 import pkg/sunholo/permissions/relay as Relay (reply)
-import ohmyailang/report (permission, helperDid, helperUsed, note, started)
+import ohmyailang/report (offersOf, permission, helperDid, helperUsed, note, started)
 import ohmyailang/session (load, noteHelpers)
 import pkg/sunholo/coding_tools/text (clip)
 
@@ -70,8 +70,8 @@ func heard(s: Setup, name: string, line: string) -> () ! {IO, FS} = match decode
   Ok(j) if isSome(getString(j, "permission")) => {
     let said = \k. getOrElse(getString(j, k), "")
     let what = "${name}: ${said("what")}"
-    if s.json then permission(true, said("permission"), what, said("scope")) else {
-      let _ = Relay.reply(answers(s), said("permission"), typed(what, said("scope")))
+    if s.json then permission(true, said("permission"), what, offersOf(j)) else {
+      let _ = Relay.reply(answers(s), said("permission"), typed(what, offersOf(j)))
       ()
     }
   },

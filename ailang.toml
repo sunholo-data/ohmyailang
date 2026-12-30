@@ -12,7 +12,7 @@ modules = ["ohmyailang/text"]
 
 [dependencies]
 "sunholo/acp" = "0.2.0"
-"sunholo/permissions" = "0.1.0"
+"sunholo/permissions" = { path = "../permit/packages/permissions" }
 "sunholo/agui" = "0.3.0"
 "sunholo/gemini_messages" = "0.1.0"
 "sunholo/anthropic_messages" = "0.3.0"

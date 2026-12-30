@@ -17,7 +17,7 @@ import docs/demo/model (Answer, head)
 import docs/demo/screen (Look, Screen, clean, feed, noLook, see, start, text, whole)
 
 -- What the person does, in order. Times are in milliseconds.
-export type Step = Type(string, int) | Enter | Rest(int) | Until(string) | Gone(string) | Cut
+export type Step = Type(string, int) | Enter | Key(string) | Rest(int) | Until(string) | Gone(string) | Cut
 
 -- `lines` are the first ones: "POST /path HTTP/1.1" and the headers.
 export type Request = { method: string, path: string, lines: [string], body: Json, raw: string }
@@ -164,6 +164,8 @@ func wait(t: Take, what: string, there: bool) -> Result[Take, string] ! {FS, Pro
 func step(t: Take, s: Step) -> Result[Take, string] ! {FS, Process, Stream, Clock} = match s {
   Type(words, pace) => Ok(foldlE(\acc c. { press(acc, c); goOn(acc, pace) }, t, chars(words))),
   Enter => { press(t, "\r"); Ok(t) },
+  -- What a key sends that is more than one character, all at once.
+  Key(sent) => { press(t, sent); Ok(t) },
   Rest(ms) => Ok(goOn(t, ms)),
   Until(what) => wait(t, what, true),
   Gone(what) => wait(t, what, false),

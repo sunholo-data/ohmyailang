@@ -13,7 +13,8 @@ import std/string (contains, split, startsWith, trim)
 import pkg/sunholo/acp/message (Broke, Choice, Once as ThisTime, Always as EachTime, Refused, Permission, CallEnded, CallMore, CallStarted, Change, CutOff, Edits, Ending, Fetches, Finished, Kind, Other, PersonSaid, Plan, Reads, Runs, Said, Searches, Shown, StepLimit, Thinks, Thought, Update, Used, Step, NotYet, InProgress, Completed, Wish, Words, mcpFile)
 import pkg/sunholo/acp/serve as Protocol (serve)
 import pkg/sunholo/permissions/relay as Relay (reply)
-import pkg/sunholo/permissions/rule (Always, No, Once)
+import ohmyailang/report (offersOf)
+import pkg/sunholo/permissions/rule (Always, No, Once, Session)
 import pkg/sunholo/coding_tools/calls (Bash, Edit, Glob, Grep, Read, Write, decodeAction, describe)
 import pkg/sunholo/coding_tools/text (clip)
 import pkg/sunholo/compaction/log (isPerson)
@@ -65,7 +66,7 @@ pure func heard(w: Now, line: string) -> (Now, [Update]) = match decode(line) {
       let failed = startsWith(text("content"), "error:")
       ({ w | call: "", showing: false }, [CallEnded({ id: text("returned"), ok: not failed, shown: if w.showing && not failed then [] else [Words(clip(text("content"), 20000))] })])
     }
-    else if text("permission") != "" then (w, [Permission({ id: text("permission"), call: w.call, title: clip(text("what"), 200), about: text("what"), always: text("scope") })])
+    else if text("permission") != "" then (w, [Permission({ id: text("permission"), call: w.call, title: clip(text("what"), 200), about: text("what"), always: match offersOf(j) { o :: _ => o.shown, [] => "" } })])
     else if text("change") != "" && w.call != "" && not w.showing then ({ w | showing: true }, [CallMore({ id: w.call, title: "", shown: [Words(text("change"))] })])
     else if text("card") != "" && w.call != "" then ({ w | showing: true }, [CallMore({ id: w.call, title: "", shown: [Words(text("card"))] })])
     else if text("doing") != "" && w.call != "" then (w, [CallMore({ id: w.call, title: "", shown: [Words("${text("helper")}: ${text("doing")}")] })])
@@ -114,7 +115,7 @@ func reopen(home: string, dir: string, id: string, w: Wish) -> Result[[Update], 
 pure func asksOf(dir: string, id: string) -> string = "${dir}/${id}.asks"
 
 func chosen(dir: string, id: string, question: string, c: Choice) -> () ! {FS, Clock, Rand} {
-  let _ = Relay.reply(asksOf(dir, id), question, match c { ThisTime => Once, EachTime => Always, Refused => No("") })
+  let _ = Relay.reply(asksOf(dir, id), question, match c { ThisTime => Once, EachTime => Always(0, Session), Refused => No("") })
   ()
 }
 

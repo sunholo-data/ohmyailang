@@ -14,7 +14,7 @@ import std/list (any, map, dropWhile, flatMap, filter, foldl, length as listLeng
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsFold, StreamSource, StreamEvent, SourceText, ProcessExited)
-import std/string (contains, split, join, length, substring, trim, startsWith)
+import std/string (contains, split, join, length, substring, trim, startsWith, stringToInt)
 import std/terminal (TerminalError, withTerminal, readEvent, info, TerminalSession, TerminalEvent, InputFailure, Key, Resize, EndOfInput, Interrupted, Idle, Reply, Text, Up, Down, Left, Right, Enter, Escape, Backspace, Tab, Home, End, Delete)
 import pkg/sunholo/extensions/file (changes, commandList)
 import pkg/sunholo/extensions/load (Host, reload)
@@ -33,10 +33,13 @@ import pkg/sunholo/terminal_ui/markdown (Held, start as plainStart, line, end, u
 import pkg/sunholo/terminal_ui/rows (wrap, hardWrap, plain, paint, dim, firstRows, bare)
 import pkg/sunholo/terminal_ui/input_box (Input, insert, erase, delete, move, box)
 import pkg/sunholo/terminal_ui/status as Status (Busy, Failed, Finished, Gone, Permission, Resting, Status, Waiting, report)
-import ohmyailang/permit (choices, folderOf)
+import ohmyailang/permit (folderOf)
+import ohmyailang/report (offersOf)
+import ohmyailang/permissions (command as permissionsSay)
 import pkg/sunholo/permissions/relay as Relay (reply)
-import pkg/sunholo/permissions/rule (Always, No, Once, answer)
-import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts)
+import pkg/sunholo/permissions/rule (Always, Answer, Everywhere, No, Once, Project, Session, Span, answer, spanWords)
+import pkg/sunholo/permissions/allowed (Offer)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts, spans)
 import ohmyailang/tern (Page, start, bottom, pieces, surface, css, ready, home, did, verdict)
 import pkg/sunholo/tern_surface/events (read, Hello, Attributes)
 import pkg/sunholo/tern_surface/surface (hello, listen as openSurface, close, style, frame, picture)
@@ -46,7 +49,7 @@ import ohmyailang/view (changeRows, short)
 export type Launch = { background: bool, oma: string, session: string, home: string, model: Choice, flags: [string], cwd: string, host: Host, context: int, place: string, version: string, tint: int, logo: string }
 
 -- A question of the run, which waits for the answer.
-type Asked = { id: string, what: string, scope: string }
+type Asked = { id: string, what: string, offers: [Offer] }
 
 type Run = { source: StreamSource, began: int }
 
@@ -54,7 +57,7 @@ type Run = { source: StreamSource, began: int }
 type Open = { source: StreamSource, name: string, server: string, says: string }
 
 -- `pages` if this Tern draws web pages.
-type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, pages: bool, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
+type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, pages: bool, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], pick: Option[{ at: int, span: int }], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
 
 type Step = Again(Ui) | Leave(Ui)
 
@@ -99,6 +102,21 @@ func statusRows(u: Ui) -> [string] ! {Clock} = match u.run {
   }
 }
 
+-- "Always" being picked. What it would allow is shown in full, as far as the screen has room.
+pure func pickRows(u: Ui) -> [string] = match (u.pick, u.asked) {
+  (Some(k), q :: _) => match nth(q.offers, k.at) {
+    Some(o) => {
+      let rows = take(if u.rows > 14 then 6 else 2, flatMap(\l. wrap(l, edge(u) - 4), split(plain(o.shown), "\n")))
+      let less = if k.at + 1 < listLength(q.offers) then "← less exact · " else ""
+      let more = if k.at > 0 then "→ more exact · " else ""
+      [gold("Always allow${if o.note == "" then "" else " (${o.note})"}:")] ++ map(\r. "  ${paint("1", r)}", rows)
+        ++ [gold("  ${join("  ", map(\s. if s == getOrElse(nth(spans(), k.span), "") then "[${s}]" else " ${s} ", spans()))}")] ++ map(dim, wrap("  ${less}${more}Tab: for how long · Enter allows · Esc goes back", edge(u)))
+    },
+    None => []
+  },
+  _ => []
+}
+
 pure func prompt(rows: [string]) -> [string] = map(\r. if startsWith(r, "λ ") then "${orange("λ")}${substring(r, 1, length(r))}" else r, rows)
 
 pure func spent(u: Ui) -> string = "${short(u.tokensIn)} in, ${short(u.tokensOut)} out"
@@ -109,7 +127,7 @@ func drawRows(u0: Ui, new: [Piece]) -> Ui ! {IO, Clock} {
   let partial = lastRows(if u.rows > 14 then u.rows - 12 else 2, unfinished(u.partial, u.held, edge(u)))
   let b = box(u.input, "λ ", edge(u), if u.rows > 14 then 6 else 2)
   let line = rule(u.launch.tint, edge(u))
-  let head = partial ++ statusRows(u) ++ [line]
+  let head = partial ++ statusRows(u) ++ pickRows(u) ++ [line]
   let all = head ++ prompt(b.rows) ++ [line, footer(edge(u), firstRow(shown(u.model), 60), u.full, u.launch.context, spent(u), plain(u.launch.place))]
   let ink = \s. if u.launch.tint == 0 then bare(s) else s
   let row = listLength(head) + b.row
@@ -160,7 +178,7 @@ pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [st
     Shown(t, _) => also(state, map(\l. "${gold("  ┃")} ${l}", cardRows(t, edge(u) - 4)) ++ [""]),
     Note(t) => also(state, map(gold, wrapAll(t, edge(u)))),
     -- All of it: an end that is cut off could be what matters.
-    Asking(t, scope) => also(state, map(gold, flatMap(\l. wrap(l, edge(u)), split(plain("${t}\n${choices(scope)}"), "\n")))),
+    Asking(t, longer) => also(state, map(gold, flatMap(\l. wrap(l, edge(u)), split(plain("${t}\nAllow? y: yes · ${if longer then "a: always, and choose what and for how long · " else ""}n: no, or say what to do instead"), "\n")))),
     Answered(_, t) => also(state, [dim(firstRow(t, edge(u)))]),
     -- The terminal wraps it, so it stays one address.
     Link(url) => also(state, [plain(url)]),
@@ -179,7 +197,7 @@ func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
   Some(p) => {
     let (p2, ops) = pieces(p, new, facts(u), now())
     let (began, doing) = match u.run { Some(r) => (r.began, doing(u, r)), None => (0, "") }
-    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, helpers: helperLines(u), waiting: u.waiting })
+    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, helpers: helperLines(u), waiting: u.waiting, picking: match (u.pick, u.asked) { (Some(k), q :: _) => Some({ offers: map(\o. { shown: o.shown, note: o.note }, q.offers), at: k.at, span: k.span }), _ => None } })
     let (p4, out) = ready(p3, ops ++ more)
     let now1 = status(u, new)
     print("${frame(surface(), p4.sent, out)}${if now1 == u.told then "" else report("oma", now1)}")
@@ -202,13 +220,13 @@ pure func facts(u: Ui) -> Facts = { model: shown(u.model), place: u.launch.place
 
 -- ---- What a run says ----
 
-pure func asking(q: Asked) -> Piece = Asking(q.what, q.scope)
+pure func asking(q: Asked) -> Piece = Asking(q.what, q.offers != [])
 
 pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = match state {
   (u, out) => match (getString(j, "helper"), getString(j, "doing")) {
     (None, _) if isSome(getString(j, "todo")) => (match parse(getOrElse(getString(j, "todo"), "")) { Ok(items) => { u | todo: items }, Err(_) => u }, out),
     (None, _) if isSome(getString(j, "permission")) => {
-      let q = { id: getOrElse(getString(j, "permission"), ""), what: getOrElse(getString(j, "what"), ""), scope: getOrElse(getString(j, "scope"), "") }
+      let q = { id: getOrElse(getString(j, "permission"), ""), what: getOrElse(getString(j, "what"), ""), offers: offersOf(j) }
       ({ u | asked: u.asked ++ [q] }, if listLength(u.asked) == 0 then out ++ [asking(q)] else out)
     },
     (None, _) if isSome(getString(j, "card")) => (u, out ++ [Shown(getOrElse(getString(j, "card"), ""), getOrElse(getArray(j, "messages"), []))]),
@@ -227,7 +245,7 @@ pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = m
         let wrote = getOrElse(getInt(j, "out"), 0)
         ({ u | launch: match getInt(j, "limit") { Some(k) => { u.launch | context: k }, None => u.launch }, full: if n == 0 then u.full else n + wrote, tokensIn: u.tokensIn + n, tokensOut: u.tokensOut + wrote + getOrElse(getInt(j, "thinking"), 0) }, out)
       },
-      (_, Some(code)) => ({ u | run: None, helpers: [], asked: [] }, out ++ [Ended(code == 1, match u.run { Some(r) => (match word(r.began) { (_, done) => done }), None => "" }, seconds)]),
+      (_, Some(code)) => ({ u | run: None, helpers: [], asked: [], pick: None }, out ++ [Ended(code == 1, match u.run { Some(r) => (match word(r.began) { (_, done) => done }), None => "" }, seconds)]),
       _ => state
     }
   }
@@ -264,7 +282,20 @@ pure func replied(u: Ui, reply: string) -> Ui = match (u.page, read(reply)) {
 -- A click on the buttons under a question, as the answer that could be typed.
 pure func clicked(u: Ui, reply: string) -> string = match (u.page, read(reply)) { (Some(p), Some(e)) => verdict(p, e), _ => "" }
 
-func told(u: Ui, reply: string) -> Ui ! {IO, FS, Clock} = match clicked(u, reply) { "" => replied(u, reply), words => decide(u, words) }
+func told(u: Ui, reply: string) -> Ui ! {IO, FS, Clock} = match clicked(u, reply) { "" => replied(u, reply), words => heardClick(u, words) }
+
+pure func numberIn(words: string) -> int = match split(words, " ") { _ :: n :: _ => getOrElse(stringToInt(n), 0 - 1), _ => 0 - 1 }
+
+-- A button of the question, or of the chooser: how much, or for how long, which is the last word.
+func heardClick(u: Ui, words: string) -> Ui ! {IO, FS, Clock} = match u.pick {
+  Some(k) if startsWith(words, "pick ") => { u | pick: Some({ k | at: within(u, numberIn(words)) }) },
+  Some(k) if startsWith(words, "for ") => decideAs(u, Always(k.at, spanAt(numberIn(words)))),
+  _ => decide(u, words)
+}
+
+pure func within(u: Ui, n: int) -> int = match u.asked { q :: _ => if n < 0 then 0 else if n >= listLength(q.offers) then listLength(q.offers) - 1 else n, [] => 0 }
+
+pure func spanAt(n: int) -> Span = if n == 1 then Project else if n == 2 then Everywhere else Session
 
 -- ---- Apps ----
 
@@ -384,13 +415,21 @@ func withEffort(u: Ui, c: Choice, said: string) -> Ui ! {IO, FS, Env, Clock} = m
 }
 
 -- The person's word on the question that is shown. If helpers have asked more, the next one follows.
-func decide(u: Ui, words: string) -> Ui ! {IO, FS, Clock} = match u.asked {
+func decide(u: Ui, words: string) -> Ui ! {IO, FS, Clock} = match (u.asked, answer(words)) {
+  (q :: _, Always(0, Session)) if q.offers != [] => { u | pick: Some({ at: 0, span: 0 }) },
+  (_, a) => decideAs(u, a)
+}
+
+func decideAs(u: Ui, a: Answer) -> Ui ! {IO, FS, Clock} = match u.asked {
   [] => u,
   q :: rest => {
-    let a = answer(words)
-    let said = match a { Once => Answered("once", "Allowed."), Always => Answered("session", "Allowed for this session: ${plain(q.scope)}."), No(_) => Answered("denied", "Not allowed.") }
+    let said = match a {
+      Once => Answered("once", "Allowed."),
+      Always(n, s) => match nth(q.offers, n) { Some(o) => Answered(if s == Session then "session" else "always", "Allowed ${spanWords(s)}: ${plain(o.shown)}"), None => Answered("once", "Allowed, this once.") },
+      No(_) => Answered("denied", "Not allowed.")
+    }
     let news = match Relay.reply(folderOf(u.session), q.id, a) { Ok(_) => said, Err(e) => Note("The answer could not be passed on: ${e}") }
-    draw({ u | asked: rest }, news :: (match rest { n :: _ => [asking(n)], [] => [] }))
+    draw({ u | asked: rest, pick: None }, news :: (match rest { n :: _ => [asking(n)], [] => [] }))
   }
 }
 
@@ -400,7 +439,7 @@ func submit(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} {
   match split(words, " ") {
     "" :: _ => u,
     "/quit" :: _ => { clear | quit: true },
-    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model        List the models; /model NAME uses that one, Tab the next.", "/effort LEVEL How hard the model thinks: low, medium, high.", "/new          Start a new session.", "/skills       List the skills; /NAME and what to do uses one.", "/todo         Show the model's to-do list.", "/mcp          List the MCP servers, asking each what it offers.", "/login NAME   Sign in to an MCP server; /logout NAME forgets it.", "/jobs         List what runs in the background; /jobs stop NAME stops one.", "/undo         Put back the files changed for your last message; /redo brings the changes back.", "/rewind       List your messages; /rewind N goes back to before one, with the files.", "/compact      Leave old tool results out of what the model is sent.", "/keep NAME    With --own-tools: keep a tool the model made, for every session.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
+    "/help" :: _ => draw(clear, [Hint(["/help         List the commands.", "/model        List the models; /model NAME uses that one, Tab the next.", "/effort LEVEL How hard the model thinks: low, medium, high.", "/new          Start a new session.", "/skills       List the skills; /NAME and what to do uses one.", "/todo         Show the model's to-do list.", "/mcp          List the MCP servers, asking each what it offers.", "/login NAME   Sign in to an MCP server; /logout NAME forgets it.", "/permissions  List what is always allowed; /permissions less N makes one less exact, drop N takes it back.", "/jobs         List what runs in the background; /jobs stop NAME stops one.", "/undo         Put back the files changed for your last message; /redo brings the changes back.", "/rewind       List your messages; /rewind N goes back to before one, with the files.", "/compact      Leave old tool results out of what the model is sent.", "/keep NAME    With --own-tools: keep a tool the model made, for every session.", "/quit         Leave; oma --resume goes on later."] ++ map(plain, commandList(reload(u.launch.host, []))) ++ [""])]),
     "/model" :: [] => draw(clear, [Hint(map(plain, modelRows(available(u.launch.home), u.model.model)) ++ ["/model NAME or its number uses that one; Tab on an empty line goes to the next. ~/.oma/models adds your own.", ""])]),
     "/model" :: name :: rest => match (pick(name, available(u.launch.home)), rest) {
       (Err(e), _) => draw(clear, [Hint([plain(e), ""])]),
@@ -409,6 +448,7 @@ func submit(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} {
     },
     "/effort" :: e :: [] => withEffort(clear, u.model, e),
     "/effort" :: _ => draw(clear, [Hint(["Now: ${if u.model.effort == "" then "the model's default" else plain(u.model.effort)}. /effort low, medium, high or default changes it.", ""])]),
+    "/permissions" :: rest => draw(clear, [Hint(flatMap(\l. wrap(plain(l), edge(u)), permissionsSay(u.launch.home, u.launch.cwd, "${folderOf(u.session)}/allowed", any(\f. f == "--ask", u.launch.flags), rest)) ++ [""])]),
     "/jobs" :: "stop" :: name :: _ => {
       let gone = stop(jobsOf(u.session), name)
       draw(withJobs(clear), [Hint([if gone then "Stopped ${plain(name)}." else "No job called ${plain(name)} is running.", ""])])
@@ -444,7 +484,7 @@ func stopRun(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match u.run {
     let (u2, out) = listen(inBox(u), r)
     let _ = cancelProcessSource(r.source)
     let waiting = join("\n", u.waiting)
-    draw({ u2 | run: None, helpers: [], asked: [], waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
+    draw({ u2 | run: None, helpers: [], asked: [], pick: None, waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
   }
 }
 
@@ -473,7 +513,18 @@ func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Env, Process, Stream, C
     _ => Again(submit(u))
   }
 
-func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, Process, Stream, Clock} = match e {
+func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, Process, Stream, Clock} = match (u.pick, e) {
+  (Some(k), Key(Left)) => keys(s, { u | pick: Some({ k | at: within(u, k.at + 1) }) }),
+  (Some(k), Key(Right)) => keys(s, { u | pick: Some({ k | at: within(u, k.at - 1) }) }),
+  (Some(k), Key(Tab)) => keys(s, { u | pick: Some({ k | span: if k.span == 2 then 0 else k.span + 1 }) }),
+  (Some(k), Key(Enter)) => Again(decideAs(u, Always(k.at, spanAt(k.span)))),
+  (Some(_), Key(Escape)) => keys(s, { u | pick: None }),
+  -- Typing is for an answer in words.
+  (Some(_), Key(Text(_))) => usual(s, { u | pick: None }, e),
+  _ => usual(s, u, e)
+}
+
+func usual(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, Process, Stream, Clock} = match e {
   Key(Text(t)) => keys(s, { u | input: insert(u.input, t) }),
   Key(Enter) => enter(s, u),
   Key(Backspace) => keys(s, { u | input: erase(u.input) }),
@@ -591,7 +642,7 @@ func history(path: string) -> [Piece] ! {FS} = match load(path) {
 export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let size = match info() { Ok(i) => getOrElse(i.size, { columns: 80, rows: 24 }), Err(_) => { columns: 80, rows: 24 } }
   let _ = clearJobs(jobsOf(launch.session))
-  let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, pages: false, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], asked: [], told: Resting, past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
+  let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, pages: false, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], asked: [], pick: None, told: Resting, past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
   let loaded = changes([], reload(launch.host, []))
   let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session) ++ (match unanswered(launch.session) { [] => [], qs => [Words("${questionsShown(qs)}\n"), Ended(false, "", 0)] })
   let end = sessions(u, opening)

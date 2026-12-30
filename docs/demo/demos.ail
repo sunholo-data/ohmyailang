@@ -7,7 +7,7 @@ import std/option (Some, None, getOrElse)
 import std/string (contains, join, length as size, repeat, startsWith)
 import docs/demo/model (Answer, Turn, say, streamed, use)
 import docs/demo/services (signIn, weather)
-import docs/demo/take (Demo, Gone, Cut, Enter, Place, Request, Rest, Step, Type, Until)
+import docs/demo/take (Demo, Gone, Cut, Enter, Key, Place, Request, Rest, Step, Type, Until)
 
 pure func cart() -> string = "def total(items):
     t = 0
@@ -301,12 +301,15 @@ pure func questions(p: Place) -> Demo = small(p, ask("Keep the carts when the sh
   say("SQLite it is. Carts will be in `carts.db`.\n")
 ])
 
+-- Allows all of git for this project, a word less at a time. The chain after it still needs a word, because of what else is in it.
 pure func permissions(p: Place) -> Demo {
-  let d = small(p, typed("Fix the total, test it, and push it.") ++ [Until("Allow?"), Rest(2500)] ++ typed("y")
-    ++ [Until("git push"), Rest(2500)] ++ typed("not yet, I want to read it first") ++ [Until("not pushed"), Rest(3000)], [
-    use([fixIt()]), use([bash("python3 cart.py")]), use([bash("git push")]), say("Fixed, and the check passes. It is **not pushed**: tell me when you have read it.\n")
+  let less = [Key("\u{1B}[D"), Rest(900)]
+  let d = small(p, typed("Fix the total and commit it.") ++ [Until("Allow?"), Rest(1200)] ++ typed("a") ++ [Until("Always allow"), Rest(1200)] ++ less ++ less ++ less ++ [Key("\t"), Rest(1500), Enter]
+    ++ [Until("rm -rf"), Rest(2000)] ++ typed("leave old alone") ++ [Until("is committed"), Rest(1200)] ++ line("/permissions", 4000), [
+    use([fixIt()]), use([bash("git diff --stat")]), use([bash("git commit -qam 'Count every item'")]), use([bash("git push && rm -rf old")]), say("The fix is committed. I left `old` alone, and **nothing is pushed** yet.\n")
   ])
-  { d | command: d.command ++ ["--ask"] }
+  let start = "git init -q && git add . && git commit -qm Start && exec \"$0\" --ask"
+  { d | command: ["/bin/sh", "-c", start] ++ d.command, env: d.env ++ [("GIT_AUTHOR_NAME", "You"), ("GIT_AUTHOR_EMAIL", "you@example.com"), ("GIT_COMMITTER_NAME", "You"), ("GIT_COMMITTER_EMAIL", "you@example.com")] }
 }
 
 pure func modelChoice(p: Place) -> Demo = {

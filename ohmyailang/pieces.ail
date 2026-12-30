@@ -1,6 +1,7 @@
 module ohmyailang/pieces
 
 import std/json (Json)
+import std/option (Option)
 
 -- What the screen can show, whoever draws it: plain.ail for any terminal, tern.ail for Tern.
 
@@ -11,8 +12,8 @@ export type Piece =
   | Result(string, int)              -- the start of its result, and how many lines there are in all
   | Shown(string, [Json])            -- a card that a tool sent, as Markdown and as the A2UI messages that make it
   | Note(string)                     -- from the harness
-  | Asking(string, string)           -- what the run wants to do, whole, and what "always" would allow
-  | Answered(string, string)         -- the person's word on it (once, session or denied), and that in a sentence
+  | Asking(string, bool)             -- what the run wants to do, whole, and whether it can be allowed for longer
+  | Answered(string, string)         -- the person's word on it (once, session, always or denied), and that in a sentence
   | Link(string)                     -- an address to open, in one piece
   | Web(string, string)              -- a web page to draw: its address and title
   | Hint([string])                   -- help and answers to commands
@@ -22,5 +23,10 @@ export type Piece =
 -- What an opening screen says.
 export type Facts = { model: string, place: string, version: string }
 
+-- "Always" being picked: the ways to say it, the one that is chosen, and how long it is to last (0 session, 1 project, 2 everywhere).
+export type Picking = { offers: [{ shown: string, note: string }], at: int, span: int }
+
+export pure func spans() -> [string] = ["in this session", "in this project", "everywhere"]
+
 -- The part below the conversation.
-export type Bottom = { text: string, at: int, model: string, tokens: int, limit: int, spent: string, place: string, began: int, word: string, helpers: [string], waiting: [string] }
+export type Bottom = { text: string, at: int, model: string, tokens: int, limit: int, spent: string, place: string, began: int, word: string, helpers: [string], waiting: [string], picking: Option[Picking] }

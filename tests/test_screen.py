@@ -373,6 +373,11 @@ class Tern(Screen):
                     add(op[4], op[2])
                 elif op[0] == "set":
                     nodes[op[1]][1].update(op[2])
+                elif op[0] == "del":
+                    gone = {op[1]}
+                    while more := {i for i, (_, _, up) in nodes.items() if up in gone} - gone:
+                        gone |= more
+                    nodes = {i: n for i, n in nodes.items() if i not in gone}
                 elif op[0] == "text":
                     nodes[op[1]][1]["text"] += op[3]
         return nodes

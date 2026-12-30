@@ -28,6 +28,8 @@ import pkg/sunholo/compaction/room (Wanted)
 import ohmyailang/own as Own (agreed, keep, place, untold)
 import ohmyailang/loop (load as loadExtensions, turns, host, room)
 import ohmyailang/model (Setup)
+import ohmyailang/permissions (rootOf)
+import pkg/sunholo/permissions/others (others)
 import ohmyailang/permit (Nobody, Terminal, Through, folderOf, loadedFiles)
 import ohmyailang/tools (kept)
 import pkg/sunholo/compaction/log (fromHarness, message)
@@ -425,7 +427,10 @@ func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[
       let who = if o.askIn != "" then Through(o.askIn) else if not o.json && not o.helper && atKeyboard() then Terminal else Nobody
       let asks = match who { Through(dir) => dir, _ => folderOf(path) }
       let _ = if o.ask then mkdirAllResult(asks) else Ok(())
-      let permits = if o.ask then Some({ who: who, cwd: getEnvOr("OMA_CWD", ""), home: home, allowed: "${asks}/allowed", guard: loadedFiles(o.files, mcpFlags(o)) }) else None
+      let root = rootOf(getEnvOr("OMA_CWD", ""))
+      let theirs = if o.ask then others(home, root, not o.ownTools) else { rules: [], unread: [], unused: [] }
+      let _ = notes(o.json, theirs.unread)
+      let permits = if o.ask then Some({ who: who, cwd: getEnvOr("OMA_CWD", ""), root: root, others: theirs.rules, home: home, allowed: "${asks}/allowed", guard: loadedFiles(o.files, mcpFlags(o)) }) else None
       let context = if o.context > 0 then o.context else roomFor(model)
       let s = { jobs: if owner == 0 then None else Some({ dir: "${path}.jobs", owner: owner, keep: keep }), user: home, keep: keep, mcp: { place: place, servers: servers, found: found }, mcpFlags: mcpFlags(o), mcpOnly: o.mcpOnly, apps: o.apps, pages: o.pages, aside: o.aside, web: { on: o.web, search: search, flags: webFlags(o) }, skills: skills, undo: { dir: if o.undo == "" then "${path}.undo" else o.undo, cwd: getEnvOr("OMA_CWD", ""), by: show(getPid()) }, helpers: o.helpers, helper: o.helper, asks: o.questions && (o.json || trim(o.prompt) == "" || atKeyboard()), home: getEnvOr("OMA_HOME", ""), ailang: getEnvOr("OMA_AILANG", "ailang"), model: model, effort: c.effort, session: path, maxSteps: o.maxSteps, edit: edit, url: match provider(model) { "claude" => getEnvOr("OMA_CLAUDE_URL", "https://api.anthropic.com/v1"), "gemini" => getEnvOr("OMA_GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta"), "vertex" => getEnvOr("OMA_VERTEX_URL", ""), _ => getEnvOr("OMA_OPENAI_URL", "https://api.openai.com/v1") }, extFiles: o.files, extDir: extensionDir(o, home), own: own, json: o.json, context: context, contextFlags: roomFlags(o), ocr: ocr, permits: permits }
       if trim(o.prompt) != "" then {
