@@ -233,6 +233,18 @@ pure func talk() -> string {
 
 pure func replay(p: Place) -> Demo = withFiles(shell(p, 21, typed("oma replay talk.jsonl --context 20000") ++ [Until("nowhere"), Rest(4000)], []), [("cart/talk.jsonl", talk())])
 
+-- Three saved conversations, for `oma usage`: two models with a price, and one without.
+pure func bills() -> [(string, string)] {
+  let chat = \name day model calls. {
+    let used = \n. jo([kv("usage", jo([kv("in", jint(9000 + n * 2100)), kv("cached", jint(n * 2000)), kv("thinking", jint(180)), kv("out", jint(420))])), kv("timestamp", js("2026-12-${day}T10:${show(10 + n)}:00Z"))])
+    let first = jo([kv("model", js(model)), kv("effort", js("")), kv("cwd", js("/shop")), kv("timestamp", js("2026-12-${day}T10:00:00Z"))])
+    (".oma/sessions/-shop/${name}.jsonl", join("", map(\j. "${encode(j)}\n", first :: map(used, range(0, calls)))))
+  }
+  [chat("1", "28", "gpt-6-luna", 38), chat("2", "29", "claude-sonnet-5-6", 12), chat("3", "30", "ollama:qwen", 9)]
+}
+
+pure func usage(p: Place) -> Demo = withFiles(shell(p, 21, typed("oma usage") ++ [Until("a million tokens"), Rest(2500)] ++ typed("clear; oma usage --by model") ++ [Rest(600), Until("a million tokens"), Rest(4000)], []), bills())
+
 pure func progress(p: Place) -> Demo {
   let notes = join("", map(\i. "Order ${show(i)}: three cups of tea and a cake, paid by card.\n", range(0, 30)))
   let again = map(\_. { use([read("orders.txt")]) | delay: 0, pace: 0 }, range(0, 31))
@@ -336,7 +348,7 @@ pure func newHarness(p: Place) -> Demo = shell(p, 22,
   ++ [Until("./tidy/tidy"), Rest(1000)] ++ line("wc -l tidy/*.ail", 1000), [])
 
 export pure func parts() -> [(string, Place -> Demo)] = [
-  ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
+  ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("usage", usage), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
   ("web_pages", webPages), ("documents", documents), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("permissions", permissions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
 ]
 
