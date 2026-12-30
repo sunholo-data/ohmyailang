@@ -94,7 +94,7 @@ class Screen:
 
     def close(self):
         """Wait for oma to end by itself; its exit code, or None if it had to be killed."""
-        end = time.time() + 8
+        end = time.time() + limit(8)
         while time.time() < end and self.pump():
             pass
         return self.kill()

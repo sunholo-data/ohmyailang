@@ -132,7 +132,7 @@ def test_a_turn_can_be_stopped(oma, client):
     assert c.answer(c.ask(s, "more"))["error"]["code"] == -32600  # one turn at a time
     began = time.time()
     c.raw(json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": s}}))
-    assert stop(c.answer(n)) == "cancelled" and time.time() - began < 5
+    assert stop(c.answer(n)) == "cancelled" and time.time() - began < limit(5)
     time.sleep(1)
     assert not group(oma)
     assert stop(c.answer(c.ask(s, "go on"))) == "end_turn" and c.said() == "again"

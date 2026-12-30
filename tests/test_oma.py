@@ -137,7 +137,7 @@ def test_stops_at_the_step_limit_and_resumes(oma):
 
 def test_interrupt_stops_the_model_worker_and_keeps_the_session(oma):
     p = oma.start([{"delay": 20}], "go")
-    deadline = time.time() + 15
+    deadline = time.time() + limit(15)
     while not oma.stub.seen and time.time() < deadline:
         time.sleep(0.02)
     session = str(oma.sessions()[0])
