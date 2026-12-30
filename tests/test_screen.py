@@ -80,7 +80,12 @@ class Screen:
             self.pump()
         return self
 
+    def running(self):
+        return " s · Esc stops" in self.now()
+
     def type(self, text):
+        if re.match(r"/(rewind|new|undo|redo|compact)\b", text):  # refused until the run has ended, which is a moment after its last words
+            self.wait(lambda: not self.running())
         for c in ([text] if text.startswith(ESC) else text):
             os.write(self.fd, c.encode())
             time.sleep(0.01)
@@ -353,6 +358,9 @@ class Tern(Screen):
             if b"m" not in keys:
                 out.append((m[1].decode(), b"".join(parts.pop(keys.get(b"c"))).decode()))
         return out
+
+    def running(self):
+        return not self.tree()["run"][1]["hidden"]
 
     def tree(self):
         """The document after every frame, as Tern would hold it: id -> [kind, props, parent]."""
