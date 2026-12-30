@@ -6,7 +6,17 @@ export type Next = RunTools | Finished | CutOff | StepLimit deriving (Eq)
 
 export pure func next(step: int, maxSteps: int, calls: int, cut: bool) -> Next ! {}
 requires { step >= 0, maxSteps >= 0, calls >= 0 }
-ensures { (result == RunTools) == (calls > 0 && step < maxSteps), (result == Finished) == (calls == 0 && not cut) }
+ensures { (result == RunTools) == (calls > 0 && step < maxSteps),
+          (result == StepLimit) == (calls > 0 && step >= maxSteps),
+          (result == CutOff) == (calls == 0 && cut),
+          (result == Finished) == (calls == 0 && not cut) }
+tests [
+  ((1, 2, 1, true), RunTools),
+  ((2, 2, 1, false), StepLimit),
+  ((3, 2, 1, true), StepLimit),
+  ((2, 2, 0, true), CutOff),
+  ((2, 2, 0, false), Finished)
+]
 {
   if calls > 0 then (if step < maxSteps then RunTools else StepLimit)
   else if cut then CutOff
