@@ -9,7 +9,7 @@ import pytest
 
 from test_extensions import tools
 from test_mcp import SERVER, config
-from test_oma import oma  # noqa: F401  (the fixture)
+from test_oma import group, oma  # noqa: F401  (the fixture)
 from stub_model import limit
 
 
@@ -124,7 +124,7 @@ def test_a_session_goes_on_and_can_be_opened_again(oma, client):
 
 
 def test_a_turn_can_be_stopped(oma, client):
-    c = client([{"tools": [["bash", {"command": f"sleep 41 # {oma.dir}"}]]}, {"say": "again"}])
+    c = client([{"tools": [["bash", {"command": "echo $$ > pid; sleep 41; true"}]]}, {"say": "again"}])
     s = c.new()
     n = c.ask(s, "wait")
     c.until("sleep 41")
@@ -134,7 +134,7 @@ def test_a_turn_can_be_stopped(oma, client):
     c.raw(json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": s}}))
     assert stop(c.answer(n)) == "cancelled" and time.time() - began < 5
     time.sleep(1)
-    assert subprocess.run(["pgrep", "-f", f"sleep 41 # {oma.dir}"], capture_output=True).stdout == b""
+    assert not group(oma)
     assert stop(c.answer(c.ask(s, "go on"))) == "end_turn" and c.said() == "again"
 
 
@@ -167,7 +167,7 @@ def test_the_clients_servers_and_their_secrets(oma, client):
 
 @pytest.mark.parametrize("how", ["it is told to stop", "nobody reads it"])
 def test_nothing_is_left_when_it_is_cut_off(oma, client, how):
-    c = client([{"tools": [["bash", {"command": f"sleep 42 # {oma.dir}"}]]}])
+    c = client([{"tools": [["bash", {"command": f"echo $$ > pid; sleep 42; true # {oma.dir}"}]]}])
     s = c.new(server("s", "look", TOKEN="secret"))
     c.ask(s, "wait")
     c.until("sleep 42")
@@ -180,7 +180,7 @@ def test_nothing_is_left_when_it_is_cut_off(oma, client, how):
         c.raw(json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": s}})), c.p.stdin.close()
     c.p.wait(timeout=limit(10))
     time.sleep(1.5)
-    assert list((oma.home / ".oma").glob("acp-*")) == [] and subprocess.run(["pgrep", "-f", str(oma.dir)], capture_output=True).stdout == b""
+    assert list((oma.home / ".oma").glob("acp-*")) == [] and subprocess.run(["pgrep", "-f", str(oma.dir)], capture_output=True).stdout == b"" and not group(oma)
 
 
 def test_only_the_clients_tools(oma, client):

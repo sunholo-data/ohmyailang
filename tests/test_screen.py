@@ -18,7 +18,7 @@ import pyte
 import pytest
 
 from test_extensions import COUNT, folder
-from test_oma import OMA, oma  # noqa: F401  (the fixture)
+from test_oma import OMA, group, oma  # noqa: F401  (the fixture)
 from stub_model import limit, Stub
 
 ESC, CTRL_C, CTRL_D, UP = "\x1b", "\x03", "\x04", "\x1b[A"
@@ -431,6 +431,13 @@ def test_tern_draws_the_screen_itself(oma, tern):
     drawn = re.sub(rb"\x1b_.*?\x1b\\|\x1b\[c", b"", s.raw, flags=re.S)
     assert b"Oh My" not in drawn and b"Done" not in drawn
     assert s.type(CTRL_D).close() == 0 and [v for v, _ in s.messages()][-1] == "x"
+
+
+def test_esc_stops_the_command_too(oma, screen):
+    s = screen([{"tools": [["bash", {"command": "echo $$ > pid; sleep 41; true"}]]}, {"say": "x"}])
+    s.type("go").enter().wait(lambda: (oma.dir / "pid").exists()).rest()
+    assert group(oma)
+    s.type(ESC).wait("Stopped.").wait(lambda: not group(oma), 5)
 
 
 def test_tern_shows_waiting_messages_and_a_stop(oma, tern):

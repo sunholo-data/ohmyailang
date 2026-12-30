@@ -19,6 +19,12 @@ def stub_env(stub):
     return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1", "OMA_CLAUDE_URL": stub.url + "/v1", "OMA_GEMINI_URL": stub.url + "/v1beta", "OMA_VERTEX_URL": stub.url}
 
 
+def group(oma):
+    """What still runs of a command that wrote its number to the file `pid`. A search by its text can miss it: some shells turn into their last program."""
+    n = (oma.dir / "pid").read_text().strip()
+    return [l for l in subprocess.run(["ps", "-axo", "pgid=,command="], capture_output=True, text=True).stdout.splitlines() if l.split()[0] == n]
+
+
 @pytest.fixture
 def oma(tmp_path):
     work, home = tmp_path / "work", tmp_path / "home"
