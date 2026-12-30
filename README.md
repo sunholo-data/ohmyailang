@@ -247,7 +247,8 @@ replies are billed, but the provider doesn't say for how much, so `oma` counts t
 A function named `cmd_review(a: { text: string })` is your command `/review`: what it returns is sent to the model.
 `/help` lists commands.
 
-[`extensions/`](extensions) has four to try: `look.ail` lists the functions in AILANG code without reading it all,
+[`extensions/`](extensions) has four to try. In `look.ail`, `look` lists AILANG functions and their types without showing the code,
+and `callers` finds the functions that directly call a named function, with their files and line numbers.
 `careful.ail` refuses commands that throw work away, `no_gaps.ail` stops a file being written with "rest of the code"
 where the code should be, and `keep_edits.ail` is another way to make room. Load one with `-e extensions/look.ail`, or copy it into the folder.
 `--no-extensions` starts without the folder.

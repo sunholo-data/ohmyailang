@@ -125,6 +125,28 @@ def test_look_lists_functions_without_code(oma):
     assert oma.results() == ["m\n  twice(int) -> int"]
 
 
+def test_callers_finds_local_and_imported_calls(oma):
+    (oma.dir / "mathops.ail").write_text(
+        "module mathops\n"
+        "export pure func twice(n: int) -> int = n * 2\n"
+        "export pure func localUse(n: int) -> int = twice(n)\n"
+    )
+    (oma.dir / "other.ail").write_text(
+        "module other\n"
+        "import mathops (twice)\n"
+        "export pure func importedUse(n: int) -> int = twice(n)\n"
+    )
+    assert oma([{"tools": [
+        ["callers", {"path": ".", "name": "twice"}],
+        ["callers", {"path": ".", "name": "mathops.twice"}],
+        ["callers", {"path": ".", "name": "localUse"}],
+    ]}, {"say": "ok"}], "-e", str(SHIPPED / "look.ail"), "hi") == 0, oma.err
+    both, imported, unused = oma.results()
+    assert sorted(both.splitlines()) == ["mathops.ail:3 localUse", "other.ail:3 importedUse"]
+    assert imported == "other.ail:3 importedUse"
+    assert unused == "No direct callers found."
+
+
 def test_chat_keeps_the_conversation(oma):
     p = oma.start([{"say": "Hello."}, {"say": "You said one."}])
     out, err = p.communicate("one\n\ntwo\n", timeout=limit(60))
