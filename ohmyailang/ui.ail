@@ -10,7 +10,7 @@ import std/env (getPid)
 import std/fs (readFileResult)
 import std/io (print, flush)
 import std/json (Json, decode, encode, getString, getInt, getArray, jo, kv, jint)
-import std/list (any, map, dropWhile, flatMap, filter, foldl, length as listLength, reverse, take, drop, nth, last)
+import std/list (any, map, dropWhile, flatMap, filter, foldl, length as listLength, range, reverse, take, drop, nth, last)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsFold, StreamSource, StreamEvent, SourceText, ProcessExited)
@@ -39,7 +39,8 @@ import ohmyailang/permissions (command as permissionsSay)
 import pkg/sunholo/permissions/relay as Relay (reply)
 import pkg/sunholo/permissions/rule (Always, Answer, Everywhere, No, Once, Project, Session, Span, answer, spanWords)
 import pkg/sunholo/permissions/allowed (Offer)
-import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts, spans)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts)
+import ohmyailang/picking (Pick, choose, down, first, rowsIn, spans, turn, wordsOf)
 import ohmyailang/tern (Page, start, bottom, pieces, surface, css, ready, home, did, verdict)
 import pkg/sunholo/tern_surface/events (read, Hello, Attributes)
 import pkg/sunholo/tern_surface/surface (hello, listen as openSurface, close, style, frame, picture)
@@ -57,7 +58,7 @@ type Run = { source: StreamSource, began: int }
 type Open = { source: StreamSource, name: string, server: string, says: string }
 
 -- `pages` if this Tern draws web pages.
-type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, pages: bool, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], pick: Option[{ at: int, span: int }], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
+type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, pages: bool, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], pick: Option[Pick], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
 
 type Step = Again(Ui) | Leave(Ui)
 
@@ -102,17 +103,25 @@ func statusRows(u: Ui) -> [string] ! {Clock} = match u.run {
   }
 }
 
--- "Always" being picked. What it would allow is shown in full, as far as the screen has room.
+-- What can be allowed for longer. A small screen shows only what is chosen.
 pure func pickRows(u: Ui) -> [string] = match (u.pick, u.asked) {
-  (Some(k), q :: _) => match nth(q.offers, k.at) {
-    Some(o) => {
-      let rows = take(if u.rows > 14 then 6 else 2, flatMap(\l. wrap(l, edge(u) - 4), split(plain(o.shown), "\n")))
-      let less = if k.at + 1 < listLength(q.offers) then "← less exact · " else ""
-      let more = if k.at > 0 then "→ more exact · " else ""
-      [gold("Always allow${if o.note == "" then "" else " (${o.note})"}:")] ++ map(\r. "  ${paint("1", r)}", rows)
-        ++ [gold("  ${join("  ", map(\s. if s == getOrElse(nth(spans(), k.span), "") then "[${s}]" else " ${s} ", spans()))}")] ++ map(dim, wrap("  ${less}${more}Tab: for how long · Enter allows · Esc goes back", edge(u)))
-    },
-    None => []
+  (Some(k), q :: _) => {
+    let rows = rowsIn(q.offers)
+    let many = listLength(rows) > 1
+    let says = \n. match nth(q.offers, n) { Some(o) => if n == 0 && o.note != "" then o.note else plain(o.shown), None => "" }
+    let mark = \n. if any(\c. c == n, k.chosen) then "[${says(n)}]" else " ${says(n)} "
+    let row = \at. match nth(rows, at) {
+      None => [],
+      Some(r) => {
+        let line = "${if many then (if at == k.row then "› " else "  ") else "  "}${if r.name == "" then "" else "${plain(r.name)}:  "}${join("  ", map(mark, r.items))}"
+        map(\l. if at == k.row then gold(l) else dim(l), wrap(line, edge(u)))
+      }
+    }
+    let small = u.rows < 18
+    let what = if small then [gold(firstRow("  [${if k.chosen == [0] then says(0) else plain(wordsOf(q.offers, k.chosen))}]", edge(u)))] else flatMap(row, range(0, listLength(rows)))
+    let keysNow = "${if k.armed then "Enter: always allow it · " else ""}← → how much · ${if many then "↑ ↓ which program · " else ""}Tab how long${if k.armed then " · Esc goes back" else ""}"
+    dim("Always allow:") :: what
+      ++ [gold("  ${join("  ", map(\s. if s == getOrElse(nth(spans(), k.span), "") then "[${s}]" else " ${s} ", spans()))}")] ++ map(\l. if k.armed then gold(l) else dim(l), wrap("  ${keysNow}", edge(u)))
   },
   _ => []
 }
@@ -178,7 +187,7 @@ pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [st
     Shown(t, _) => also(state, map(\l. "${gold("  ┃")} ${l}", cardRows(t, edge(u) - 4)) ++ [""]),
     Note(t) => also(state, map(gold, wrapAll(t, edge(u)))),
     -- All of it: an end that is cut off could be what matters.
-    Asking(t, longer) => also(state, map(gold, flatMap(\l. wrap(l, edge(u)), split(plain("${t}\nAllow? y: yes · ${if longer then "a: always, and choose what and for how long · " else ""}n: no, or say what to do instead"), "\n")))),
+    Asking(t, longer) => also(state, map(gold, flatMap(\l. wrap(l, edge(u)), split(plain("${t}\nAllow? y: this once · ${if longer then "← →: always · " else ""}n: no, or say what to do instead"), "\n")))),
     Answered(_, t) => also(state, [dim(firstRow(t, edge(u)))]),
     -- The terminal wraps it, so it stays one address.
     Link(url) => also(state, [plain(url)]),
@@ -197,7 +206,7 @@ func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
   Some(p) => {
     let (p2, ops) = pieces(p, new, facts(u), now())
     let (began, doing) = match u.run { Some(r) => (r.began, doing(u, r)), None => (0, "") }
-    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, helpers: helperLines(u), waiting: u.waiting, picking: match (u.pick, u.asked) { (Some(k), q :: _) => Some({ offers: map(\o. { shown: o.shown, note: o.note }, q.offers), at: k.at, span: k.span }), _ => None } })
+    let (p3, more) = bottom(p2, { text: u.input.text, at: u.input.at, model: shown(u.model), tokens: u.full, limit: u.launch.context, spent: spent(u), place: u.launch.place, began: began, word: doing, helpers: helperLines(u), waiting: u.waiting, picking: match (u.pick, u.asked) { (Some(k), q :: _) => Some({ offers: q.offers, pick: k }), _ => None } })
     let (p4, out) = ready(p3, ops ++ more)
     let now1 = status(u, new)
     print("${frame(surface(), p4.sent, out)}${if now1 == u.told then "" else report("oma", now1)}")
@@ -220,6 +229,9 @@ pure func facts(u: Ui) -> Facts = { model: shown(u.model), place: u.launch.place
 
 -- ---- What a run says ----
 
+-- For the first question.
+pure func picksFor(asked: [Asked]) -> Option[Pick] = match asked { q :: _ if q.offers != [] => Some(first(q.offers)), _ => None }
+
 pure func asking(q: Asked) -> Piece = Asking(q.what, q.offers != [])
 
 pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = match state {
@@ -227,7 +239,7 @@ pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = m
     (None, _) if isSome(getString(j, "todo")) => (match parse(getOrElse(getString(j, "todo"), "")) { Ok(items) => { u | todo: items }, Err(_) => u }, out),
     (None, _) if isSome(getString(j, "permission")) => {
       let q = { id: getOrElse(getString(j, "permission"), ""), what: getOrElse(getString(j, "what"), ""), offers: offersOf(j) }
-      ({ u | asked: u.asked ++ [q] }, if listLength(u.asked) == 0 then out ++ [asking(q)] else out)
+      ({ u | asked: u.asked ++ [q], pick: if listLength(u.asked) == 0 then picksFor([q]) else u.pick }, if listLength(u.asked) == 0 then out ++ [asking(q)] else out)
     },
     (None, _) if isSome(getString(j, "card")) => (u, out ++ [Shown(getOrElse(getString(j, "card"), ""), getOrElse(getArray(j, "messages"), []))]),
     (None, _) if isSome(getString(j, "app")) => ({ u | coming: u.coming ++ [{ file: getOrElse(getString(j, "app"), ""), name: getOrElse(getString(j, "name"), ""), server: getOrElse(getString(j, "server"), "") }] }, out),
@@ -286,14 +298,15 @@ func told(u: Ui, reply: string) -> Ui ! {IO, FS, Clock} = match clicked(u, reply
 
 pure func numberIn(words: string) -> int = match split(words, " ") { _ :: n :: _ => getOrElse(stringToInt(n), 0 - 1), _ => 0 - 1 }
 
--- A button of the question, or of the chooser: how much, or for how long, which is the last word.
+-- A button of the question, or one of the choices under it.
 func heardClick(u: Ui, words: string) -> Ui ! {IO, FS, Clock} = match u.pick {
-  Some(k) if startsWith(words, "pick ") => { u | pick: Some({ k | at: within(u, numberIn(words)) }) },
-  Some(k) if startsWith(words, "for ") => decideAs(u, Always(k.at, spanAt(numberIn(words)))),
-  _ => decide(u, words)
+  Some(k) if startsWith(words, "pick ") => { u | pick: Some(choose(offersNow(u), k, numberIn(words))) },
+  Some(k) if startsWith(words, "for ") => { u | pick: Some({ k | span: numberIn(words), armed: true }) },
+  Some(k) if words == "grant" => decideAs(u, Always(k.chosen, spanAt(k.span))),
+  _ => if words == "grant" then u else decide(u, words)
 }
 
-pure func within(u: Ui, n: int) -> int = match u.asked { q :: _ => if n < 0 then 0 else if n >= listLength(q.offers) then listLength(q.offers) - 1 else n, [] => 0 }
+pure func offersNow(u: Ui) -> [Offer] = match u.asked { q :: _ => q.offers, [] => [] }
 
 pure func spanAt(n: int) -> Span = if n == 1 then Project else if n == 2 then Everywhere else Session
 
@@ -416,7 +429,8 @@ func withEffort(u: Ui, c: Choice, said: string) -> Ui ! {IO, FS, Env, Clock} = m
 
 -- The person's word on the question that is shown. If helpers have asked more, the next one follows.
 func decide(u: Ui, words: string) -> Ui ! {IO, FS, Clock} = match (u.asked, answer(words)) {
-  (q :: _, Always(0, Session)) if q.offers != [] => { u | pick: Some({ at: 0, span: 0 }) },
+  -- "a" alone is no number yet: Enter then allows what is marked.
+  (q :: _, Always([0], Session)) if q.offers != [] => { u | pick: match u.pick { Some(k) => Some({ k | armed: true }), None => None } },
   (_, a) => decideAs(u, a)
 }
 
@@ -425,11 +439,11 @@ func decideAs(u: Ui, a: Answer) -> Ui ! {IO, FS, Clock} = match u.asked {
   q :: rest => {
     let said = match a {
       Once => Answered("once", "Allowed."),
-      Always(n, s) => match nth(q.offers, n) { Some(o) => Answered(if s == Session then "session" else "always", "Allowed ${spanWords(s)}: ${plain(o.shown)}"), None => Answered("once", "Allowed, this once.") },
+      Always(ns, s) => match wordsOf(q.offers, ns) { "" => Answered("once", "Allowed, this once."), t => Answered(if s == Session then "session" else "always", "Allowed ${spanWords(s)}: ${plain(t)}") },
       No(_) => Answered("denied", "Not allowed.")
     }
     let news = match Relay.reply(folderOf(u.session), q.id, a) { Ok(_) => said, Err(e) => Note("The answer could not be passed on: ${e}") }
-    draw({ u | asked: rest, pick: None }, news :: (match rest { n :: _ => [asking(n)], [] => [] }))
+    draw({ u | asked: rest, pick: picksFor(rest) }, news :: (match rest { n :: _ => [asking(n)], [] => [] }))
   }
 }
 
@@ -524,14 +538,16 @@ func enter(s: TerminalSession, u: Ui) -> Step ! {IO, FS, Env, Process, Stream, C
     _ => Again(submit(u))
   }
 
-func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, Process, Stream, Clock} = match (u.pick, e) {
-  (Some(k), Key(Left)) => keys(s, { u | pick: Some({ k | at: within(u, k.at + 1) }) }),
-  (Some(k), Key(Right)) => keys(s, { u | pick: Some({ k | at: within(u, k.at - 1) }) }),
-  (Some(k), Key(Tab)) => keys(s, { u | pick: Some({ k | span: if k.span == 2 then 0 else k.span + 1 }) }),
-  (Some(k), Key(Enter)) => Again(decideAs(u, Always(k.at, spanAt(k.span)))),
-  (Some(_), Key(Escape)) => keys(s, { u | pick: None }),
+func press(s: TerminalSession, u: Ui, e: TerminalEvent) -> Step ! {IO, FS, Env, Process, Stream, Clock} = match (if u.input.text == "" && not inField(u) then u.pick else None, e) {
+  (Some(k), Key(Left)) => keys(s, { u | pick: Some(turn(offersNow(u), k, 1)) }),
+  (Some(k), Key(Right)) => keys(s, { u | pick: Some(turn(offersNow(u), k, 0 - 1)) }),
+  (Some(k), Key(Up)) if listLength(rowsIn(offersNow(u))) > 1 => keys(s, { u | pick: Some(down(offersNow(u), k, 0 - 1)) }),
+  (Some(k), Key(Down)) if listLength(rowsIn(offersNow(u))) > 1 => keys(s, { u | pick: Some(down(offersNow(u), k, 1)) }),
+  (Some(k), Key(Tab)) => keys(s, { u | pick: Some({ k | span: if k.span == 2 then 0 else k.span + 1, armed: true }) }),
+  (Some(k), Key(Enter)) if k.armed => Again(decideAs(u, Always(k.chosen, spanAt(k.span)))),
+  (Some(k), Key(Escape)) if k.armed => keys(s, { u | pick: picksFor(u.asked) }),
   -- Typing is for an answer in words.
-  (Some(_), Key(Text(_))) => usual(s, { u | pick: None }, e),
+  (Some(k), Key(Text(_))) => usual(s, { u | pick: Some({ k | armed: false }) }, e),
   _ => usual(s, u, e)
 }
 

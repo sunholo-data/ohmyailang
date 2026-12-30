@@ -3,12 +3,13 @@ module ohmyailang/tern
 -- Draws the screen as Tern's own components: Markdown, tool cards with diffs, a real input box.
 -- Pure: pieces go in, operations on Tern's document come out. Tern does the layout and the motion.
 import std/json (Json, encode, getString, jo, ja, kv, js, jint, jnum, jb)
-import std/list (any, map, foldl, filter, find, last, length as listLength)
+import std/list (any, map, foldl, filter, find, last, nth, length as listLength)
 import std/math (intToFloat)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Ok)
 import std/string (contains, split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
-import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts, Bottom, Picking, spans)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts, Bottom, Picking)
+import ohmyailang/picking (rowsIn, spans, wordsOf)
 import pkg/sunholo/a2ui/view (Surface, View, Card, Line, applyAll, tree, answer, pressed)
 import pkg/sunholo/terminal_ui/input_box (Input)
 import pkg/sunholo/terminal_ui/rows (plain)
@@ -78,22 +79,35 @@ export pure func bottom(p: Page, b: Bottom) -> (Page, [Json]) {
   ({ q | dock: now }, changedOnly(ops, now, p.dock) ++ more)
 }
 
--- The chooser for "always", under the question it belongs to.
+-- What can be allowed for longer, under the question it belongs to. Tern's own buttons say what they do.
 pure func picked(p: Page, x: Option[Picking]) -> (Page, [Json]) = match (p.pick, x) {
   (None, None) => (p, []),
   (Some(old), None) => ({ p | pick: None }, [del(getOrElse(getString(old, "id"), ""))]),
-  (None, Some(c)) => if p.ask == "" then (p, []) else { let n = chooser("${p.ask}p", c); ({ p | pick: Some(n) }, [add(p.ask, "${p.ask}p", n)]) },
-  (Some(old), Some(c)) => { let n = chooser("${p.ask}p", c); ({ p | pick: Some(n) }, redraw(p.ask, old, n)) }
+  (_, Some(_)) if p.ask == "" => (p, []),
+  (None, Some(c)) => { let n = chooser("${p.ask}p", c); ({ p | pick: Some(n) }, [add(p.ask, "${p.ask}p", n), buttons(p.ask, c)]) },
+  (Some(old), Some(c)) => {
+    let n = chooser("${p.ask}p", c)
+    if encode(old) == encode(n) then (p, []) else if getOrElse(getString(old, "id"), "") != "${p.ask}p" then ({ p | pick: Some(n) }, [del(getOrElse(getString(old, "id"), "")), add(p.ask, "${p.ask}p", n), buttons(p.ask, c)])
+    else ({ p | pick: Some(n) }, redraw(p.ask, old, n) ++ [buttons(p.ask, c)])
+  }
+}
+
+pure func buttons(ask: string, c: Picking) -> Json {
+  let words = match (c.pick.chosen, c.offers) { ([0], o :: _) => if o.note == "" then plain(o.shown) else o.note, (ns, os) => plain(wordsOf(os, ns)) }
+  set(ask, [kv("ask", jo([kv("text", js("Or type what to do instead.")), kv("allow", js("Allow once")), kv("always", js("Always allow ${if length(words) > 50 then "what is marked" else words}, ${getOrElse(nth(spans(), c.pick.span), "")}"))]))])
 }
 
 pure func numbered[a](xs: [a]) -> [(int, a)] = foldl(\acc x. acc ++ [(listLength(acc), x)], [], xs)
 
 pure func chooser(id: string, c: Picking) -> Json {
   let one = \key text on. node("${id}.${key}", "button", [kv("text", js(text)), kv("variant", js(if on then "primary" else "default"))], [])
+  let offer = \n. match nth(c.offers, n) { Some(o) => one("w${show(n)}", if o.note == "" then plain(o.shown) else if n == 0 then o.note else plain("${o.shown}  (${o.note})"), any(\k. k == n, c.pick.chosen)), None => one("w${show(n)}", "", false) }
+  let rows = rowsIn(c.offers)
+  let many = listLength(rows) > 1
   node(id, "col", [kv("gap", js("sm")), kv("role", js("oma.pick"))], [
-    node("${id}.a", "text", [kv("text", js("Always allow: click how much, then for how long. Or use ← → and Tab, then Enter; Esc goes back."))], []),
-    node("${id}.w", "col", [kv("gap", js("xs"))], map(\x. match x { (n, o) => one("w${show(n)}", plain("${o.shown}${if o.note == "" then "" else "  (${o.note})"}"), n == c.at) }, numbered(c.offers))),
-    node("${id}.f", "row", [kv("gap", js("sm"))], map(\x. match x { (n, t) => one("f${show(n)}", t, n == c.span) }, numbered(spans())))
+    node("${id}.a", "text", [kv("spans", ja([span(if many then "Always allow all of it, or some of its programs:   ← → how much, ↑ ↓ which, Tab for how long, Enter" else "Always allow:   ← → how much, Tab for how long, Enter", "muted")]))], []),
+    node("${id}.w", "col", [kv("gap", js("xs"))], map(\x. match x { (k, r) => node("${id}.r${show(k)}", "row", [kv("gap", js("xs")), kv("wrap", jb(true))], map(offer, r.items)) }, numbered(rows))),
+    node("${id}.f", "row", [kv("gap", js("sm"))], map(\x. match x { (n, t) => one("f${show(n)}", t, n == c.pick.span) }, numbered(spans())))
   ])
 }
 
@@ -160,7 +174,7 @@ export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Jso
     let id = "n${show(p.n)}"
     block({ p | ask: id, about: if contains(head, "Run this") then firstLine(body) else head }, "tool", [
       kv("name", js(if contains(head, "Run this") then "bash" else if contains(head, "Change ") then "edit" else "ask")), kv("title", js(head)), kv("status", js("ask")), kv("confirm", js("card")), kv("role", js("oma.ask")),
-      kv("ask", jo([kv("text", js("Or type what to do instead.${if longer then " \"Always\" lets you choose what, and for how long." else ""}"))]))
+      kv("ask", jo([kv("text", js("Or type what to do instead.")), kv("allow", js("Allow once")), kv("always", if longer then js("Always allow") else jb(false))]))
     ], if body == "" then [] else [node("${id}w", "ansi", [kv("text", js(body))], [])])
   },
   Answered(how, said) => if p.ask == "" then (p, []) else ({ p | ask: "" }, [set(p.ask, [kv("status", js(if how == "denied" then "cancelled" else "done")), kv("title", js(said)), kv("target", js(p.about)), kv("approved", js(how)), kv("collapsible", jb(true)), kv("collapsed", jb(true)), kv("preview", jo([kv("lines", jint(4))]))])]),
@@ -221,7 +235,7 @@ export pure func home(p: Page, now: Input) -> (Page, Input) = match p.field {
 
 -- A click on the open question's own buttons, as the word a person would type, or "". Those of a card have other names.
 export pure func verdict(p: Page, e: Event) -> string = match e {
-  Pressed(x) if p.ask != "" && x.id == p.ask => match x.act { "allow" => "y", "always" => "a", "deny" => "n", _ => "" },
+  Pressed(x) if p.ask != "" && x.id == p.ask => match x.act { "allow" => "y", "always" => "grant", "deny" => "n", _ => "" },
   Pressed(x) if p.ask != "" && isSome(p.pick) && startsWith(x.id, "${p.ask}p.w") => "pick ${substring(x.id, length(p.ask) + 3, length(x.id))}",
   Pressed(x) if p.ask != "" && isSome(p.pick) && startsWith(x.id, "${p.ask}p.f") => "for ${substring(x.id, length(p.ask) + 3, length(x.id))}",
   _ => ""

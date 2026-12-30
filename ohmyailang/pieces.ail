@@ -2,6 +2,8 @@ module ohmyailang/pieces
 
 import std/json (Json)
 import std/option (Option)
+import pkg/sunholo/permissions/allowed (Offer)
+import ohmyailang/picking (Pick)
 
 -- What the screen can show, whoever draws it: plain.ail for any terminal, tern.ail for Tern.
 
@@ -23,10 +25,8 @@ export type Piece =
 -- What an opening screen says.
 export type Facts = { model: string, place: string, version: string }
 
--- "Always" being picked: the ways to say it, the one that is chosen, and how long it is to last (0 session, 1 project, 2 everywhere).
-export type Picking = { offers: [{ shown: string, note: string }], at: int, span: int }
-
-export pure func spans() -> [string] = ["in this session", "in this project", "everywhere"]
+-- What the open question offers to allow for longer, and what is chosen of it.
+export type Picking = { offers: [Offer], pick: Pick }
 
 -- The part below the conversation.
 export type Bottom = { text: string, at: int, model: string, tokens: int, limit: int, spent: string, place: string, began: int, word: string, helpers: [string], waiting: [string], picking: Option[Picking] }

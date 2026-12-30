@@ -362,17 +362,17 @@ With `--ask`, `oma` works freely where it can be held to limits, and asks you ab
 | Your extensions, and tools it makes with `--own-tools`: AILANG code with effects you agreed to | Tools of MCP servers |
 | | Changing `.git`, `.mcp.json`, `.claude`, `.codex` or a loaded extension, which decide what runs later |
 
-Answer `y` for yes, `a` for always, or `n`. Anything else is a no that the model hears: `use make instead`.
+Answer `y` for this once, or `n`. Anything else is a no that the model hears: `use make instead`.
 
-**Always** first shows exactly what you would allow. `←` makes it a word less exact and `→` puts the word back, Tab changes how long it lasts,
-Enter allows what is on the screen, and Esc goes back:
+**To allow it for longer**, use the choices under the question. `←` makes it a word less exact and `→` puts the word back, Tab changes how long it lasts,
+Enter then allows what is marked, and Esc goes back:
 
 ```
-Always allow:
-  git push …
-   in this session  [in this project]  everywhere
+  exactly this   git push origin …  [git push …]   git …
+  in this session  [in this project]  everywhere
 ```
 
+- In a chain such as `git log | head -3`, each program has its own row, and `↑` and `↓` go from one to the next. You can allow all of `git` and still be asked about `head`.
 - `git push …` is every command that begins with those words. In `git push && rm x`, `rm x` still needs your word.
 - What hides another command, or writes to a file, can only be allowed exactly: `$(…)`, `> file`, loops and the like.
 - `/permissions` lists what you allowed. `/permissions less 2` makes the second one less exact, and `/permissions drop 2` takes it back. What lasts
@@ -386,7 +386,7 @@ makes asking the start of every new session, scripts too; `--no-ask` then turns 
 What a project's own `.claude` files allow counts only if you told Claude Code that you trust the project, and never with `--own-tools`; its `.codex/rules` can only forbid.
 Rules about files and the web are not used; `/permissions` says so if you have any that forbid something.
 
-In Tern the question and the choice have buttons. Helpers ask through you as well. Where nobody can answer, as in a script or a helper in the background, the answer is no.
+In Tern you can click the choices. The button then says what it allows: "Always allow git …, in this project". Helpers ask through you as well. Where nobody can answer, as in a script or a helper in the background, the answer is no.
 
 This is a question and not a wall. A command you allow can do whatever you can, and a program in the project that `oma` changed freely runs as changed. A tool it made with
 `--own-tools` may touch the whole project folder, so it can change `.git` in there without a question.

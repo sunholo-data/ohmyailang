@@ -58,10 +58,10 @@ export func returned(json: bool, id: string, content: string) -> () ! {IO} = if 
 export func asked(json: bool, text: string) -> () ! {IO} = if json then event(jo([kv("asked", js(text))])) else ()
 
 -- A question that the run waits for. Whoever reads the events answers it, with sunholo/permissions/relay.
-export func permission(json: bool, id: string, what: string, offers: [Offer]) -> () ! {IO} = if json then event(jo([kv("permission", js(id)), kv("what", js(what)), kv("offers", ja(map(\o. jo([kv("shown", js(o.shown)), kv("note", js(o.note))]), offers)))])) else ()
+export func permission(json: bool, id: string, what: string, offers: [Offer]) -> () ! {IO} = if json then event(jo([kv("permission", js(id)), kv("what", js(what)), kv("offers", ja(map(\o. jo([kv("group", js(o.group)), kv("shown", js(o.shown)), kv("note", js(o.note))]), offers)))])) else ()
 
 -- The ways to say "always", as `permission` told them. What they allow stays with the run.
-export pure func offersOf(j: Json) -> [Offer] = map(\o. { shown: getOrElse(getString(o, "shown"), ""), note: getOrElse(getString(o, "note"), ""), patterns: [] }, getOrElse(getArray(j, "offers"), []))
+export pure func offersOf(j: Json) -> [Offer] = map(\o. { group: getOrElse(getString(o, "group"), ""), shown: getOrElse(getString(o, "shown"), ""), note: getOrElse(getString(o, "note"), ""), patterns: [] }, getOrElse(getArray(j, "offers"), []))
 
 -- What a helper is doing, and what it has used.
 export func helperDid(json: bool, name: string, what: string) -> () ! {IO} = if json then event(jo([kv("helper", js(name)), kv("doing", js(clip(what, 200)))])) else eprintln("  ${printable(name)} > ${printable(what)}")

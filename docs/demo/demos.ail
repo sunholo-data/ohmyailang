@@ -304,7 +304,7 @@ pure func questions(p: Place) -> Demo = small(p, ask("Keep the carts when the sh
 -- Allows all of git for this project, a word less at a time. The chain after it still needs a word, because of what else is in it.
 pure func permissions(p: Place) -> Demo {
   let less = [Key("\u{1B}[D"), Rest(900)]
-  let d = small(p, typed("Fix the total and commit it.") ++ [Until("Allow?"), Rest(1200)] ++ typed("a") ++ [Until("Always allow"), Rest(1200)] ++ less ++ less ++ less ++ [Key("\t"), Rest(1500), Enter]
+  let d = small(p, typed("Fix the total and commit it.") ++ [Until("Allow?"), Rest(2200)] ++ less ++ less ++ less ++ [Key("\t"), Rest(1500), Enter]
     ++ [Until("rm -rf"), Rest(2000)] ++ typed("leave old alone") ++ [Until("is committed"), Rest(1200)] ++ line("/permissions", 4000), [
     use([fixIt()]), use([bash("git diff --stat")]), use([bash("git commit -qam 'Count every item'")]), use([bash("git push && rm -rf old")]), say("The fix is committed. I left `old` alone, and **nothing is pushed** yet.\n")
   ])

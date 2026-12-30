@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.10.0",
-  "generated_at": "2026-12-30T09:39:05.037025Z",
+  "generated_at": "2026-12-30T10:09:42.887142Z",
   "generator": "ailang lock v1.10.0",
   "packages": [
     {
@@ -536,7 +536,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:a00c609f9760d86e0a60e5e04f8e8b851e7dcdc1434e6f7644098241220233fb",
+      "content_hash": "sha256:9a83afbb1acac855846ab173e435c1c0c7a47dd44203d65f1d26837d54c8f923",
       "effects": [
         "Clock",
         "FS",
@@ -556,7 +556,7 @@
       "interface_hash": "sha256:74cf17d6e75578f88aae9188e54f65a55f58c89d41e8d94cd5106c3588c34d4c",
       "name": "sunholo/permissions",
       "source": "registry",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     {
       "ailang": ">=1.3.0",

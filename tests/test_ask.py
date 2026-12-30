@@ -6,7 +6,7 @@ import re
 
 from test_acp import client, stop  # noqa: F401
 from test_helpers import split, tasks
-from test_mcp import config, node
+from test_mcp import config
 from test_oma import oma  # noqa: F401
 from test_own_tools import READS, session, writes
 from test_screen import Screen, kinds, screen, tern  # noqa: F401
@@ -53,8 +53,8 @@ def test_the_screen_asks(oma, screen):
     s.type("y").enter().wait("touch two")
     s.wait(lambda: "Allow?" in s.now().split("Allowed.")[-1])
     assert (oma.dir / "one").exists() and not (oma.dir / "two").exists()
-    s.type("a").enter().wait("Always allow (exactly this)").rest()
-    assert "touch two" in s.now().split("Always allow")[-1] and "[in this session]" in s.now() and not (oma.dir / "two").exists()
+    s.type("a").enter().wait("Enter: always allow it").rest()
+    assert "[exactly this]" in s.now() and "[in this session]" in s.now() and not (oma.dir / "two").exists()
     s.enter().wait("touch three")
     s.wait(lambda: "Allow?" in s.now().split("Allowed in this session: touch two")[-1])
     assert (oma.dir / "two").exists()
@@ -65,7 +65,7 @@ def test_the_screen_asks(oma, screen):
 
 def question(s):
     """The node of the open question in Tern, and its text."""
-    return next(((i, p, [c["text"] for _, c, up in s.tree().values() if up == i]) for i, (k, p, _) in s.tree().items() if k == "tool" and p.get("status") == "ask"), None)
+    return next(((i, p, [c.get("text", "") for _, c, up in s.tree().values() if up == i]) for i, (k, p, _) in s.tree().items() if k == "tool" and p.get("status") == "ask"), None)
 
 
 def test_tern_has_buttons_for_it(oma, tern):
@@ -79,12 +79,7 @@ def test_tern_has_buttons_for_it(oma, tern):
         s.enter().say(ev="action", id=ids[-1], act="toggle").rest()  # neither an empty line nor another click is an answer
         assert not (oma.dir / name).exists() and question(s)[0] == ids[-1]
         s.type("draft").say(ev="action", id=ids[-1], act=act)
-        if act == "always":
-            s.wait(lambda: f"{ids[-1]}p.f0" in s.tree()).rest()
-            assert not (oma.dir / name).exists() and s.tree()[f"{ids[-1]}p.w0"][1]["text"].startswith("touch two")
-            s.say(ev="action", id=f"{ids[-1]}p.f0", act="click")
-        else:
-            s.say(ev="action", id=ids[-1], act="allow")  # a second click is for a question that is gone
+        s.say(ev="action", id=ids[-1], act="allow")  # a second click is for a question that is gone
         s.wait(lambda: s.tree()[ids[-1]][1]["status"] != "ask").rest()
         assert s.tree()["ed"][1]["text"] == "draft"  # what is being typed stays
         s.type("\x7f" * 5).rest()
@@ -128,7 +123,7 @@ def test_a_card_cannot_answer_for_the_person(oma, tern):
     s = tern([call(["mcp__s__order", {}]), call(["bash", {"command": "touch ran"}]), call(["bash", {"command": "touch two"}]), {"say": "all done"}], "--ask")
     asked = lambda words: lambda: question(s) and words in json.dumps(question(s))
     s.type("go").enter().wait(asked("Use the tool")).type("y").enter().wait(asked("touch ran")).rest()
-    s.type("y").say(ev="action", id=node(s, "button"), act="click").wait(lambda: "I pressed" in s.tree()["ed"][1]["text"]).rest()
+    s.type("y").say(ev="action", id=next(i for i, (k, _, _) in s.tree().items() if k == "button" and "p.w" not in i and "p.f" not in i), act="click").wait(lambda: "I pressed" in s.tree()["ed"][1]["text"]).rest()
     assert not (oma.dir / "ran").exists()  # the click sent nothing
     s.enter().wait(asked("touch two")).rest()  # and what it wrote is no yes, even behind one
     assert not (oma.dir / "ran").exists() and results(s.stub)[-1].startswith(NO + ": y\nI pressed")
@@ -223,7 +218,7 @@ def test_a_helper_in_the_background_has_nobody_to_ask(oma, screen):
     assert not (oma.dir / "one").exists() and "nobody is there" in json.dumps(s.stub.seen)
 
 
-LEFT, RIGHT = "\x1b[D", "\x1b[C"
+LEFT, RIGHT, DOWN = "\x1b[D", "\x1b[C", "\x1b[B"
 
 
 def lasting(oma):
@@ -234,19 +229,35 @@ def lasting(oma):
 def test_always_can_be_less_exact_and_last_longer(oma, screen):
     calls = [call(["bash", {"command": c}]) for c in ("echo a b", "echo c d", "echo e; touch no", "echo f > no")]
     s = screen([*calls, {"say": "all done"}], "--ask")
-    s.type("go").enter().wait("Allow?").rest().type("a").enter().wait("Always allow").rest()
-    s.type(LEFT).wait("echo a b …").type(LEFT + LEFT).wait("  echo …").type(LEFT).rest()  # no less than the program
-    assert "  echo …" in s.now()
-    s.type(RIGHT).wait("  echo a …").type(LEFT + "\t").wait("[in this project]").rest()
+    s.type("go").enter().wait("Allow?").rest()
+    assert "[exactly this]" in s.now() and "echo …" in s.now() and "Enter:" not in s.now()  # what there is shows at once
+    s.enter().rest()
+    assert "Waiting for you" in s.now() and lasting(oma) == []
+    s.type(LEFT).wait("[echo a b …]").type(LEFT + LEFT).wait("[echo …]").type(LEFT).rest()  # no less than the program
+    assert "[echo …]" in s.now()
+    s.type(RIGHT).wait("[echo a …]").type(LEFT + "\t").wait("[in this project]").rest()
     assert lasting(oma) == []
     s.enter().wait("Allowed in this project: echo …").wait("touch no").rest()  # "echo c d" was not asked about
     assert "echo c d" not in s.now().split("Run this command?")[-1] and lasting(oma) in [[{"begins": [["echo"]], "in": d}] for d in (str(oma.dir), os.path.realpath(oma.dir))]
-    s.type("n").enter().wait("echo f > no").rest().type("a").enter().wait("Always allow (exactly this)").rest()
-    assert "less exact" not in s.now()
+    s.type("n").enter().wait("echo f > no").rest().type(LEFT).wait("Enter: always allow it").rest()
+    assert "[exactly this]" in s.now() and "echo …" not in s.now().split("Always allow:")[-1]
     s.type("\x1b").rest()  # goes back to the question, and doesn't stop the run
-    assert "Always allow" not in s.now() and "Stopped" not in s.now()
+    assert "Enter: always" not in s.now() and "Stopped" not in s.now()
     s.type("n").enter().wait("all done")
     assert not (oma.dir / "no").exists()
+
+
+def test_one_program_of_a_chain_can_be_allowed(oma, screen):
+    calls = [call(["bash", {"command": c}]) for c in ("echo a b; ls -a | head -3", "echo c", "ls", "head x")]
+    s = screen([*calls, {"say": "all done"}], "--ask")
+    s.type("go").enter().wait("Allow?").rest()
+    assert "› echo:" in s.now() and "  head:" in s.now() and "[exactly this]" in s.now()
+    s.type(LEFT * 3).wait("[echo …]").type(DOWN + LEFT * 9).wait("[ls …]").type(DOWN + LEFT).wait("[head -3]").type(RIGHT).rest()
+    assert "[head -3]" not in s.now()
+    s.enter().wait("Allowed in this session: echo … and ls …").wait("head x").rest()
+    assert "head x" in s.now().split("Run this command?")[-1]
+    s.type("n").enter().wait("all done")
+    assert [r.startswith(NO) for r in results(s.stub)] == [False, False, False, True]
 
 
 def test_what_lasts_counts_in_the_next_session_and_its_own_project(oma):
@@ -303,16 +314,22 @@ def test_permissions_are_listed_and_changed(oma, screen):
 
 
 def test_tern_picks_with_clicks(oma, tern):
-    s = tern([call(["bash", {"command": "echo a b"}]), call(["bash", {"command": "echo c"}]), {"say": "all done"}], "--ask")
+    s = tern([call(["bash", {"command": "echo a b"}]), call(["bash", {"command": "echo c; ls | head -3"}]), call(["bash", {"command": "ls -a"}]), {"say": "all done"}], "--ask")
+    label = lambda: s.tree()[question(s)[0]][1]["ask"]["always"]
+    on = lambda n: s.tree()[f"{question(s)[0]}p.w{n}"][1]["variant"] == "primary"
     s.type("go").enter().wait(lambda: question(s)).rest()
     i = question(s)[0]
-    s.say(ev="action", id=f"{i}p.f2", act="click").rest()  # there is no chooser yet
-    assert question(s)[0] == i and lasting(oma) == []
-    s.say(ev="action", id=i, act="always").wait(lambda: f"{i}p.w3" in s.tree()).rest()
-    s.say(ev="action", id=f"{i}p.w3", act="click").wait(lambda: s.tree()[f"{i}p.w3"][1]["variant"] == "primary").rest()
-    assert s.tree()[f"{i}p.w3"][1]["text"] == "echo …" and s.tree()[f"{i}p.w0"][1]["variant"] == "default" and lasting(oma) == []
-    s.say(ev="action", id=f"{i}p.f2", act="click").wait(lambda: any("all done" in p["text"] for p in kinds(s, "md")))
+    assert label() == "Always allow exactly this, in this session" and s.tree()[i][1]["ask"]["allow"] == "Allow once" and on(0) and not on(3)
+    s.say(ev="action", id=f"{i}p.w3", act="click").wait(lambda: on(3)).say(ev="action", id=f"{i}p.f2", act="click").wait(lambda: label() == "Always allow echo …, everywhere").rest()
+    assert lasting(oma) == [] and question(s)[0] == i  # nothing is allowed until its button is pressed
+    s.say(ev="action", id=i, act="always").wait(lambda: question(s) and question(s)[0] != i).rest()
     assert lasting(oma) == [{"begins": [["echo"]]}] and s.tree()[i][1]["approved"] == "always" and f"{i}p" not in s.tree()
+    k = question(s)[0]
+    assert label() == "Always allow exactly this, in this session" and s.tree()[f"{k}p.w2"][1]["text"] == "ls …"  # each question starts afresh
+    s.say(ev="action", id=f"{k}p.w2", act="click").wait(lambda: on(2) and not on(0)).say(ev="action", id=f"{k}p.w3", act="click").wait(lambda: label() == "Always allow ls … and head -3, in this session")
+    s.say(ev="action", id=f"{k}p.w3", act="click").wait(lambda: not on(3)).say(ev="action", id=k, act="always")
+    s.wait(lambda: any("all done" in p["text"] for p in kinds(s, "md")))
+    assert not any(r.startswith(NO) for r in results(s.stub))
 
 
 def test_a_plain_terminal_can_pick_too(oma):

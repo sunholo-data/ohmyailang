@@ -7,7 +7,7 @@ import std/env (getPid)
 import std/fs (appendFileResult, mkdirAllResult, readFileResult, writeFileResult)
 import std/io (eprint, eprintln, readLineOpt)
 import std/json (decode, getString, has)
-import std/list (foldl, forEachE, mapE, nth, length as count)
+import std/list (any, foldl, forEachE, mapE, nth, length as count)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/string (endsWith, join, startsWith, trim)
@@ -76,7 +76,9 @@ func rulesIn(file: string, root: string, name: string) -> [Rule] ! {FS} = match 
 func known(p: Permits) -> [Rule] ! {FS} = rulesIn(p.allowed, p.root, "this session") ++ rulesIn(lasting(p.home), p.root, "~/.oma/allowed") ++ p.others
 
 -- Nothing is kept if there is no such offer.
-func keep(p: Permits, offers: [Offer], n: int, span: Span) -> () ! {FS} = match nth(offers, n) {
+func keep(p: Permits, offers: [Offer], ns: [int], span: Span) -> () ! {FS} = forEachE(\n. keepOne(p, offers, n, span), ns)
+
+func keepOne(p: Permits, offers: [Offer], n: int, span: Span) -> () ! {FS} = match nth(offers, n) {
   None => (),
   Some(o) => forEachE(\x. {
     let _ = appendFileResult(if span == Session then p.allowed else lasting(p.home), "${written(if span == Project then p.root else "", x)}\n")
@@ -97,8 +99,8 @@ export func refused(p: Permits, json: bool, exts: [Extension], name: string, arg
     Refuse(why) => against(why),
     Put(q) => match ask(p, json, { q | what: withChange(q.what, d, name, arguments) }) {
       Once => "",
-      Always(n, span) => {
-        keep(p, q.offers, n, span)
+      Always(ns, span) => {
+        keep(p, q.offers, ns, span)
         ""
       },
       No(why) => refusal(why)
@@ -126,11 +128,11 @@ export func typed(what: string, offers: [Offer]) -> Answer ! {IO} {
   match readLineOpt() { Some(l) => answer(l), None => No("") }
 }
 
-pure func row(o: Offer, n: int) -> string = "  a${show(n)}  ${o.shown}${if o.note == "" then "" else "   (${o.note})"}"
+pure func row(o: Offer, n: int) -> string = "  a${show(n)}  ${if o.group == "" then "" else "only "}${o.shown}${if o.note == "" then "" else "   (${o.note})"}"
 
 -- For a line at a time, where nothing can be picked with keys.
 pure func choices(offers: [Offer]) -> string {
   let rows = foldl(\acc o. acc ++ [row(o, count(acc) + 1)], [], offers)
-  let always = if rows == [] then "" else " · a1${if count(rows) > 1 then " to a${show(count(rows))}" else ""}: always in this session (a1p: in this project, a1e: everywhere)"
+  let always = if rows == [] then "" else " · a1${if count(rows) > 1 then " to a${show(count(rows))}" else ""}: always in this session (a1p: in this project, a1e: everywhere${if any(\o. o.group != "", offers) then "; a2,4 is both" else ""})"
   join("\n", (if rows == [] then [] else "To allow for longer:" :: rows) ++ ["Allow? y: yes${always} · n: no, or say what to do instead"])
 }

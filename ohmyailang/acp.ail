@@ -115,7 +115,7 @@ func reopen(home: string, dir: string, id: string, w: Wish) -> Result[[Update], 
 pure func asksOf(dir: string, id: string) -> string = "${dir}/${id}.asks"
 
 func chosen(dir: string, id: string, question: string, c: Choice) -> () ! {FS, Clock, Rand} {
-  let _ = Relay.reply(asksOf(dir, id), question, match c { ThisTime => Once, EachTime => Always(0, Session), Refused => No("") })
+  let _ = Relay.reply(asksOf(dir, id), question, match c { ThisTime => Once, EachTime => Always([0], Session), Refused => No("") })
   ()
 }
 

@@ -1,0 +1,80 @@
+module ohmyailang/picking
+
+-- Choosing what "always" allows, whoever draws it. In a chain of commands each program has a row of its own. Pure.
+import std/list (any, filter, foldl, map, nth, range, length as count)
+import std/option (Some, None, getOrElse)
+import std/string (join)
+import pkg/sunholo/permissions/allowed (Offer)
+
+-- `chosen` are numbers of offers, and there is always one. `row` is the one that the arrows change. `span` is 0 for this session, 1 for this
+-- project and 2 for everywhere. Enter counts only when `armed`, which takes a key or a click: it may have been on its way before the question.
+export type Pick = { chosen: [int], row: int, span: int, armed: bool } deriving (Eq)
+
+-- `name` is the program, or "" for the whole command.
+export type Row = { name: string, items: [int] } deriving (Eq)
+
+export pure func spans() -> [string] = ["in this session", "in this project", "everywhere"]
+
+export pure func rowsIn(offers: [Offer]) -> [Row] ! {}
+tests [([{ group: "", shown: "a; b", note: "", patterns: [] }, { group: "a", shown: "a", note: "", patterns: [] }, { group: "a", shown: "a …", note: "", patterns: [] }, { group: "b", shown: "b", note: "", patterns: [] }], [{ name: "", items: [0] }, { name: "a", items: [1, 2] }, { name: "b", items: [3] }]), ([], [])] {
+  foldl(\rows o. {
+    let n = foldl(\k r. k + count(r.items), 0, rows)
+    if any(\r. r.name == o.group, rows) then map(\r. if r.name == o.group then { r | items: r.items ++ [n] } else r, rows) else rows ++ [{ name: o.group, items: [n] }]
+  }, [], offers)
+}
+
+export pure func first(offers: [Offer]) -> Pick = { chosen: [0], row: if count(rowsIn(offers)) > 1 then 1 else 0, span: 0, armed: false }
+
+pure func has(x: int, xs: [int]) -> bool = any(\y. y == x, xs)
+
+pure func place(x: int, xs: [int], at: int) -> int = match xs { y :: rest => if x == y then at else place(x, rest, at + 1), [] => 0 - 1 }
+
+-- The whole command, or else some of its programs.
+pure func having(p: Pick, r: Row, n: int) -> Pick {
+  let others = filter(\x. not has(x, r.items) && x != 0, p.chosen)
+  let now = if r.name == "" then [n] else if n < 0 then others else filter(\x. x < n, others) ++ [n] ++ filter(\x. x > n, others)
+  { p | chosen: if now == [] then [0] else now, armed: true }
+}
+
+-- A program's row starts with not choosing it.
+export pure func turn(offers: [Offer], p: Pick, by: int) -> Pick = match nth(rowsIn(offers), p.row) {
+  None => p,
+  Some(r) => {
+    let at = foldl(\a x. { let k = place(x, r.items, 0); if k >= 0 then k else a }, 0 - 1, p.chosen)
+    let least = if r.name == "" then 0 else 0 - 1
+    let to = if at + by < least then least else if at + by >= count(r.items) then count(r.items) - 1 else at + by
+    having(p, r, if to < 0 then 0 - 1 else getOrElse(nth(r.items, to), 0))
+  }
+}
+
+export pure func down(offers: [Offer], p: Pick, by: int) -> Pick {
+  let n = count(rowsIn(offers))
+  { p | row: if p.row + by < 0 then 0 else if p.row + by >= n then n - 1 else p.row + by, armed: true }
+}
+
+-- A click. A second one on a program takes it out again.
+export pure func choose(offers: [Offer], p: Pick, n: int) -> Pick {
+  let rows = rowsIn(offers)
+  foldl(\q at. match nth(rows, at) {
+    Some(r) if has(n, r.items) => { let next = having(q, r, if has(n, q.chosen) && r.name != "" then 0 - 1 else n); { next | row: at } },
+    _ => q
+  }, p, range(0, count(rows)))
+}
+
+export pure func wordsOf(offers: [Offer], chosen: [int]) -> string = join(" and ", filter(\t. t != "", map(\n. match nth(offers, n) { Some(o) => o.shown, None => "" }, chosen)))
+
+pure func chain() -> [Offer] = map(\x. match x { (g, s) => { group: g, shown: s, note: "", patterns: [] } }, [("", "all"), ("git", "git a"), ("git", "git …"), ("head", "head -3"), ("head", "head …")])
+
+test "arrows go through a program's choices and back to none" {
+  let p = first(chain())
+  let one = turn(chain(), p, 1)
+  let two = turn(chain(), turn(chain(), one, 1), 1)
+  p.row == 1 && not p.armed && p.chosen == [0] && one.chosen == [1] && one.armed && two.chosen == [2] && turn(chain(), turn(chain(), two, 0 - 1), 0 - 1).chosen == [0]
+}
+
+test "programs are chosen one by one, or the whole instead" {
+  let p = choose(chain(), choose(chain(), first(chain()), 4), 2)
+  p.chosen == [2, 4] && p.row == 1 && wordsOf(chain(), p.chosen) == "git … and head …" && choose(chain(), p, 2).chosen == [4] && choose(chain(), p, 0).chosen == [0] && choose(chain(), p, 9).chosen == [2, 4]
+}
+
+test "the rows end" { down(chain(), down(chain(), first(chain()), 5), 0 - 1).row == 1 && down(chain(), first(chain()), 0 - 9).row == 0 }
