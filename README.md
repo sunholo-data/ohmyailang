@@ -137,8 +137,10 @@ runs on. With `--ask` you are asked first.
 
 On a longer job the model keeps a to-do list. The screen shows it while the job runs, and `/todo` shows it at any time.
 
-When a decision is yours, the model can ask. The question ends its turn: type the number of your choice, or answer in your own words. You
-can leave and answer later with `oma --resume`. A command in a script, where nobody could answer, is never asked, and neither are helpers.
+When a decision is yours, the model can ask. The question ends its turn. Type the number of your choice, or answer in your own words.
+In Tern, click a choice to fill the reply box. If the question allows several choices, click each one you want.
+Click again to remove a choice. Press Enter to send. You can leave and answer later with `oma --resume`.
+A command in a script, where nobody could answer, is never asked, and neither are helpers.
 `--no-questions` turns them off.
 
 ## Undo

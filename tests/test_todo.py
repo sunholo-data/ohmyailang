@@ -3,7 +3,7 @@ import json
 
 from test_extensions import tools
 from test_oma import oma  # noqa: F401  (the fixture)
-from test_screen import screen, users  # noqa: F401  (the fixture)
+from test_screen import screen, tern, users  # noqa: F401  (the fixture)
 from stub_model import limit
 
 LIST = {"items": [{"text": "read it", "state": "done"}, {"text": "fix it", "state": "doing"}, {"text": "test it", "state": "open"}]}
@@ -73,3 +73,54 @@ def test_a_question_is_shown_again_when_the_screen_opens(oma, screen):
     s = screen([{"say": "Fine."}], "--resume")
     s.wait("2. Redis").type("1").enter().wait("Fine.").rest()
     assert users(s.stub)[-1] == "SQLite"
+
+
+def option(s, label):
+    return next((i for i, (k, props, _) in s.tree().items() if k == "button" and props.get("text") == label), None)
+
+
+def test_tern_choices_fill_the_reply_and_expire_on_enter(oma, tern):
+    many = {"questions": [{"question": "Which colours?", "options": ["Red", "Green", "Blue"], "several": True}]}
+    s = tern([{"tools": [["ask", STORE]]}, {"tools": [["ask", many]]}, {"say": "Recorded."}])
+    s.type("go").enter().wait(lambda: option(s, "Redis"))
+    old = option(s, "Redis")
+    reply = lambda: s.tree()["ed"][1]["text"]
+    s.say(ev="action", id=option(s, "SQLite"), act="click").wait(lambda: reply() == "1")
+    s.say(ev="action", id=old, act="click").wait(lambda: reply() == "2")
+    assert len(s.stub.seen) == 1
+    s.enter().wait(lambda: option(s, "Blue"))
+    assert users(s.stub)[-1] == "Redis" and old not in s.tree()
+    s.say(ev="action", id=old, act="click")
+    for colour, expected in [("Red", "1"), ("Green", "1 2"), ("Green", "1"), ("Blue", "1 3")]:
+        s.say(ev="action", id=option(s, colour), act="click").wait(lambda: reply() == expected)
+    s.enter().wait("Recorded.")
+    assert users(s.stub)[-1] == "Red\nBlue"
+
+
+def test_tern_resumed_choices_leave_a_typed_answer_alone(oma, tern):
+    chat(oma, [{"tools": [["ask", STORE]]}], "pick one\n")
+    s = tern([{"say": "Agreed."}], "--resume")
+    s.wait(lambda: option(s, "Redis"))
+    s.type("on disk").say(ev="action", id=option(s, "Redis"), act="click").enter().wait("Agreed.")
+    assert users(s.stub)[-1] == "on disk"
+
+
+def test_tern_card_cannot_answer_a_model_question(oma, tern):
+    from test_mcp import config
+
+    config(oma.home / ".oma/mcp.json", s="order")
+    s = tern([{"tools": [["mcp__s__order", {}]]}, {"tools": [["ask", STORE]]}, {"say": "Done."}])
+    s.type("go").enter().wait(lambda: option(s, "Redis"))
+    card = next(i for i, (k, p, _) in s.tree().items() if k == "button" and p["text"] not in STORE["questions"][0]["options"])
+    s.say(ev="action", id=card, act="click").wait(lambda: "I pressed" in s.tree()["ed"][1]["text"])
+    assert len(s.stub.seen) == 2 and option(s, "Redis")
+
+
+def test_tern_keeps_choices_with_their_questions(oma, tern):
+    questions = STORE["questions"] + [{"question": "Which formats?", "options": ["JSON", "CSV"], "several": True}]
+    s = tern([{"tools": [["ask", {"questions": questions}]]}, {"say": "Saved."}])
+    s.type("go").enter().wait(lambda: option(s, "CSV"))
+    for label in ["CSV", "SQLite", "JSON"]:
+        s.say(ev="action", id=option(s, label), act="click")
+    s.enter().wait("Saved.")
+    assert users(s.stub)[-1] == "Answer to Which store? SQLite\nAnswer to Which formats? CSV, JSON"
