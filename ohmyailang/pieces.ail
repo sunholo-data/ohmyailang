@@ -1,5 +1,6 @@
 module ohmyailang/pieces
 
+import pkg/sunholo/questions/ask (Question)
 import std/json (Json)
 import std/option (Option)
 import pkg/sunholo/permissions/allowed (Offer)
@@ -9,6 +10,7 @@ import ohmyailang/picking (Pick)
 
 export type Piece =
     Words(string)                    -- text from the model, as it arrives
+  | Choices([Question])             -- buttons for the model’s questions, empty to withdraw them
   | Said(string)                     -- a message from the person
   | Call(string, string, string)     -- a tool call: what, its effects, what it changes
   | Result(string, int)              -- the start of its result, and how many lines there are in all

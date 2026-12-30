@@ -39,7 +39,7 @@ import ohmyailang/permissions (command as permissionsSay)
 import pkg/sunholo/permissions/relay as Relay (reply)
 import pkg/sunholo/permissions/rule (Always, Answer, Everywhere, No, Once, Project, Session, Span, answer, spanWords)
 import pkg/sunholo/permissions/allowed (Offer)
-import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Choices, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts)
 import ohmyailang/picking (Pick, choose, down, first, rowsIn, spans, turn, wordsOf)
 import ohmyailang/tern (Page, start, bottom, pieces, surface, css, ready, home, did, verdict)
 import pkg/sunholo/tern_surface/events (read, Hello, Attributes)
@@ -58,7 +58,7 @@ type Run = { source: StreamSource, began: int }
 type Open = { source: StreamSource, name: string, server: string, says: string }
 
 -- `pages` if this Tern draws web pages.
-type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, pages: bool, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], asked: [Asked], pick: Option[Pick], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
+type Ui = { launch: Launch, apps: [Open], coming: [{ file: string, name: string, server: string }], jobs: [string], session: string, model: Choice, columns: int, rows: int, above: int, pages: bool, page: Option[Page], input: Input, partial: string, held: Held, after: string, run: Option[Run], helpers: [{ name: string, doing: string }], todo: [Item], waiting: [string], hasQuestions: bool, asked: [Asked], pick: Option[Pick], told: Status, past: [string], back: int, tokensIn: int, tokensOut: int, full: int, quit: bool }
 
 type Step = Again(Ui) | Leave(Ui)
 
@@ -179,6 +179,7 @@ pure func rowsOf(state0: (Ui, [string]), p: Piece) -> (Ui, [string]) {
 
 pure func pieceRows(state: (Ui, [string]), p: Piece, before: string) -> (Ui, [string]) = match state {
   (u, _) => match p {
+    Choices(_) => state,
     Words(t) => addText(state, t),
     Said(m) => also(state, map(\l. paint("1", l), prompt(box({ text: plain(m), at: 0 }, "λ ", edge(u), 40).rows)) ++ [""]),
     Call(what, effects, change) => also(state, called(firstRow(what, 2000), effects, edge(u)) :: changeRows(change, edge(u))),
@@ -219,6 +220,7 @@ func draw(u: Ui, new: [Piece]) -> Ui ! {IO, Clock} = match u.page {
 pure func status(u: Ui, new: [Piece]) -> Status = match (u.asked, u.run, last(new)) {
   (q :: _, _, _) => Waiting(Permission, getOrElse(nth(split(q.what, "\n"), 0), "")),
   (_, Some(_), _) => Busy(""),
+  (_, _, Some(Choices(_))) => Finished(""),
   (_, _, Some(Ended(true, _, _))) => Failed(""),
   (_, _, Some(Ended(_, "", _))) => Resting,
   (_, _, Some(Ended(_, _, _))) => Finished(""),
@@ -236,6 +238,7 @@ pure func asking(q: Asked) -> Piece = Asking(q.what, q.offers != [])
 
 pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = match state {
   (u, out) => match (getString(j, "helper"), getString(j, "doing")) {
+    (None, _) if isSome(u.page) && isSome(getString(j, "asked")) => ({ u | hasQuestions: true }, out),
     (None, _) if isSome(getString(j, "todo")) => (match parse(getOrElse(getString(j, "todo"), "")) { Ok(items) => { u | todo: items }, Err(_) => u }, out),
     (None, _) if isSome(getString(j, "permission")) => {
       let q = { id: getOrElse(getString(j, "permission"), ""), what: getOrElse(getString(j, "what"), ""), offers: offersOf(j) }
@@ -275,10 +278,14 @@ pure func heard(state: (Ui, [Piece]), seconds: int, e: StreamEvent) -> ((Ui, [Pi
   _ => (state, true)
 }
 
-func listen(u: Ui, r: Run) -> (Ui, [Piece]) ! {Stream, Clock} {
+func listen(u: Ui, r: Run) -> (Ui, [Piece]) ! {Stream, Clock, FS} {
   let seconds = (now() - r.began) / 1000
   let (state, _) = selectEventsFold([r.source], { idleTimeoutMs: 30, maxDurationMs: 50 }, (u, []), \so e. heard(so, seconds, e))
-  state
+  -- Only a completed ask can offer buttons. Read the same saved questions as on resume.
+  match state {
+    (v, out) if v.hasQuestions && not isSome(v.run) => ({ v | hasQuestions: false }, out ++ [Choices(unanswered(v.session))]),
+    _ => state
+  }
 }
 
 -- What is typed goes into the message box again, and not into a card's field.
@@ -375,7 +382,7 @@ func ask(u: Ui, message: string) -> Ui ! {IO, Env, Process, Stream, Clock} = say
 
 func say(u: Ui, message: string, shown: [Piece]) -> Ui ! {IO, Env, Process, Stream, Clock} {
   let args = ["--json", "--session", u.session, "-m", u.model.model] ++ (if u.model.effort == "" then [] else ["--effort", u.model.effort]) ++ u.launch.flags ++ (if any(\f. f == "--ask", u.launch.flags) then ["--ask-in", folderOf(u.session)] else []) ++ (if u.launch.background then ["--jobs-of", show(getPid())] else []) ++ ["--apps"] ++ (if u.pages then ["--pages"] else []) ++ asides(u.apps) ++ ["--", message]
-  let u2 = draw(u, shown)
+  let u2 = draw(u, Choices([]) :: shown)
   draw({ u2 | apps: map(\a. { a | says: "" }, u2.apps), run: Some({ source: asyncExecProcessLines(u.launch.oma, args, "run", 1), began: now() }) }, [])
 }
 
@@ -487,13 +494,13 @@ func submit(u: Ui) -> Ui ! {IO, FS, Env, Process, Stream, Clock} {
       let b = rewind(u.session, { dir: "${u.session}.undo", cwd: u.launch.cwd, by: show(getPid()) }, join(" ", rest))
       let said = Hint(map(plain, b.said) ++ [""])
       if b.session == "" then draw(clear, [said]) else {
-        let asked = match unanswered(b.session) { [] => [], qs => [Words("${questionsShown(qs)}\n"), Ended(false, "", 0)] }
+        let asked = match unanswered(b.session) { [] => [Choices([])], qs => [Words("${questionsShown(qs)}\n"), Choices(qs), Ended(false, "", 0)] }
         draw({ clear | jobs: endJobs(u.session), session: b.session, todo: todos(b.session), full: 0, input: { text: b.typed, at: length(b.typed) } }, said :: asked)
       }
     },
     "/new" :: _ => if busy(u) then draw(u, [Hint(["Stop this run first, with Esc."])]) else {
       match another(u) {
-        Ok(path) => draw({ clear | apps: closeAll(u.apps), jobs: endJobs(u.session), session: path, todo: [], tokensIn: 0, tokensOut: 0, full: 0 }, [Hint(["A new session.", ""])]),
+        Ok(path) => draw({ clear | apps: closeAll(u.apps), jobs: endJobs(u.session), session: path, todo: [], tokensIn: 0, tokensOut: 0, full: 0 }, [Choices([]), Hint(["A new session.", ""])]),
         Err(e) => draw(clear, [Hint([plain(e)])])
       }
     },
@@ -509,7 +516,7 @@ func stopRun(u: Ui) -> Ui ! {IO, FS, Process, Stream, Clock} = match u.run {
     let (u2, out) = listen(inBox(u), r)
     let _ = cancelProcessSource(r.source)
     let waiting = join("\n", u.waiting)
-    draw({ u2 | run: None, helpers: [], asked: [], pick: None, waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
+    draw({ u2 | run: None, helpers: [], hasQuestions: false, asked: [], pick: None, waiting: [], input: if waiting == "" then u2.input else { text: waiting, at: length(waiting) } }, out ++ [Note("Stopped."), Ended(false, "", 0)])
   }
 }
 
@@ -669,9 +676,9 @@ func history(path: string) -> [Piece] ! {FS} = match load(path) {
 export func run(launch: Launch) -> int ! {IO, FS, Env, Process, Stream, Clock} {
   let size = match info() { Ok(i) => getOrElse(i.size, { columns: 80, rows: 24 }), Err(_) => { columns: 80, rows: 24 } }
   let _ = clearJobs(jobsOf(launch.session))
-  let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, pages: false, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], asked: [], pick: None, told: Resting, past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
+  let u = { launch: launch, apps: [], coming: [], jobs: [], session: launch.session, model: launch.model, columns: size.columns, rows: size.rows, above: 0, page: None, pages: false, input: { text: "", at: 0 }, partial: "", held: plainStart(theme()), after: "", run: None, helpers: [], todo: todos(launch.session), waiting: [], hasQuestions: false, asked: [], pick: None, told: Resting, past: [], back: 0, tokensIn: 0, tokensOut: 0, full: 0, quit: false }
   let loaded = changes([], reload(launch.host, []))
-  let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session) ++ (match unanswered(launch.session) { [] => [], qs => [Words("${questionsShown(qs)}\n"), Ended(false, "", 0)] })
+  let opening = Welcome :: (if loaded == [] then [] else [Hint(loaded ++ [""])]) ++ history(launch.session) ++ (match unanswered(launch.session) { [] => [], qs => [Words("${questionsShown(qs)}\n"), Choices(qs), Ended(false, "", 0)] })
   let end = sessions(u, opening)
   let _ = closeAll(end.apps)
   let _ = match end.run { Some(r) => cancelProcessSource(r.source), None => Ok(()) }

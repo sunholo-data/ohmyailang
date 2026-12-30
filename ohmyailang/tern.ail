@@ -2,13 +2,14 @@ module ohmyailang/tern
 
 -- Draws the screen as Tern's own components: Markdown, tool cards with diffs, a real input box.
 -- Pure: pieces go in, operations on Tern's document come out. Tern does the layout and the motion.
+import pkg/sunholo/questions/ask (Question)
 import std/json (Json, encode, getString, jo, ja, kv, js, jint, jnum, jb)
 import std/list (any, map, foldl, filter, find, last, nth, length as listLength)
 import std/math (intToFloat)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Ok)
 import std/string (contains, split, join, length, substring, startsWith, endsWith, trim, indexOf, charCode, foldChars, stringToInt, toUpper)
-import ohmyailang/pieces (Answered, Asking, Piece, Words, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts, Bottom, Picking)
+import ohmyailang/pieces (Answered, Asking, Piece, Words, Choices, Said, Call, Result, Shown, Note, Hint, Link, Web, Ended, Welcome, Facts, Bottom, Picking)
 import ohmyailang/picking (rowsIn, spans, wordsOf)
 import pkg/sunholo/a2ui/view (Surface, View, Card, Line, applyAll, tree, answer, pressed)
 import pkg/sunholo/terminal_ui/input_box (Input)
@@ -25,7 +26,7 @@ type Field = { node: string, box: Input }
 
 -- `n` numbers the nodes, `text` and `tool` are the open ones, `dock` what the bottom last said. Frame `sent` is the last one, Tern has
 -- drawn `drawn`, and `held` waits until it has caught up. `ask` is the node of the open question, and `about` what it is about.
-export type Page = { n: int, text: string, tool: string, toolBegan: int, changed: bool, dock: [string], sent: int, drawn: int, held: [Json], cards: [Sent], field: Option[Field], ask: string, about: string, pick: Option[Json] }
+export type Page = { n: int, text: string, tool: string, toolBegan: int, changed: bool, dock: [string], sent: int, drawn: int, held: [Json], cards: [Sent], field: Option[Field], form: string, options: [Options], ask: string, about: string, pick: Option[Json] }
 
 export pure func surface() -> string = "oma"
 
@@ -36,7 +37,7 @@ export pure func logo() -> string = "de5eec3143ccda2653dd7c827fe0ef3f14d457a2e4d
 -- the Enter key, but an empty Enter is no answer here: it could have been on its way before the question came.
 export pure func css() -> string = ".oma-name{background:linear-gradient(90deg,#e73c17,#c08015);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700;font-size:22px;line-height:28px}[data-role='oma.logo']{width:112px;border:none;box-shadow:none;background:none}[data-id='box']{--accent:#dd6b20;--sf-c-accent:#dd6b20}[data-id='ed'].focused{border-color:#dd6b20}[data-role='oma.said']{border-left:3px solid #dd6b20;padding-left:12px;font-weight:600}[data-role='oma.run']{--accent:#dd6b20;width:100%;max-width:714px;margin:0 auto}[data-role='oma.ask'].st-ask{display:flex;flex-direction:column}[data-role='oma.ask'] .sf-tool-ask{order:3}[data-role='oma.ask'] .sf-tool-ask .sf-kbd{display:none}"
 
-export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBegan: 0, changed: false, dock: [], sent: 0, drawn: 0, held: [], cards: [], field: None, ask: "", about: "", pick: None }, [
+export pure func start() -> (Page, [Json]) = ({ n: 0, text: "", tool: "", toolBegan: 0, changed: false, dock: [], sent: 0, drawn: 0, held: [], cards: [], field: None, form: "", options: [], ask: "", about: "", pick: None }, [
   add(surface(), "main", node("main", "col", [], [])),
   add(surface(), "dock", node("dock", "col", [], [
     node("run", "row", [kv("chatPart", js("working")), kv("hidden", jb(true)), kv("gap", js("sm")), kv("role", js("oma.run"))], [
@@ -99,6 +100,57 @@ pure func buttons(ask: string, c: Picking) -> Json {
 
 pure func numbered[a](xs: [a]) -> [(int, a)] = foldl(\acc x. acc ++ [(listLength(acc), x)], [], xs)
 
+-- Each option belongs to one saved question. Only the exact IDs we drew can change the draft.
+type Options = { id: string, question: Question, selected: [int] }
+
+pure func optionId(row: Options, n: int) -> string = "${row.id}.${show(n)}"
+
+pure func optionRow(row: Options, many: bool) -> Json {
+  let q = row.question
+  let label = "${if many then plain(q.text) else ""} ${if q.several then "Choose one or more" else "Choose one"}"
+  node(row.id, "col", [kv("gap", js("xs"))], [
+    node("${row.id}.title", "text", [kv("text", js(label))], []),
+    node("${row.id}.options", "row", [kv("wrap", jb(true)), kv("gap", js("xs"))],
+      map(\pair. match pair { (n, text) => node(optionId(row, n), "button", [kv("text", js(plain(text)))], []) }, numbered(q.options)))
+  ])
+}
+
+pure func choices(p: Page, qs: [Question]) -> (Page, [Json]) {
+  let remove = if p.form == "" then [] else [del(p.form)]
+  let id = "n${show(p.n)}"
+  let rows = map(\pair. match pair { (n, q) => { id: "${id}.q${show(n)}", question: q, selected: [] } }, numbered(qs))
+  let active = filter(\r. listLength(r.question.options) > 0, rows)
+  if listLength(active) == 0 then ({ p | form: "", options: [] }, remove) else {
+    let (next, ops) = block({ p | form: id, options: rows }, "col", [kv("role", js("oma.choices"))],
+      map(\r. optionRow(r, listLength(rows) > 1), active) ++ [node("${id}.hint", "text", [kv("text", js("Click to fill an empty reply, then press Enter to send."))], [])])
+    (next, remove ++ ops)
+  }
+}
+
+pure func selectOption(old: [int], n: int, several: bool) -> [int]
+tests [(([1], 2, false), [2]), (([1], 2, true), [1, 2]), (([1, 2], 1, true), [2])] {
+  if any(\i. i == n, old) then filter(\i. i != n, old) else if several then old ++ [n] else [n]
+}
+
+-- A single question accepts numbers. With several questions, name each answer so even
+-- mixed free-text and multiple-choice prompts can be completed in the editor.
+pure func draft(rows: [Options]) -> string = match rows {
+  r :: [] => join(" ", map(\i. show(i + 1), r.selected)),
+  _ => join("\n", map(\r. "Answer to ${plain(r.question.text)} ${join(", ", map(\i. plain(getOrElse(nth(r.question.options, i), "")), r.selected))}", filter(\r. r.selected != [], rows)))
+}
+
+pure func optionClick(p: Page, box: Input, id: string) -> (Page, Input) {
+  let rows = if box.text == "" then map(\r. { r | selected: [] }, p.options) else p.options
+  let next = map(\r. match find(\pair. match pair { (n, _) => optionId(r, n) == id }, numbered(r.question.options)) {
+    Some((n, _)) => { r | selected: selectOption(r.selected, n, r.question.several) },
+    None => r
+  }, rows)
+  let text = draft(next)
+  if text == box.text || box.text != draft(rows) then (p, box) else {
+    ({ p | options: next, held: p.held ++ [focus("ed")] }, { text: text, at: length(text) })
+  }
+}
+
 pure func chooser(id: string, c: Picking) -> Json {
   let one = \key text on. node("${id}.${key}", "button", [kv("text", js(text)), kv("variant", js(if on then "primary" else "default"))], [])
   let offer = \n. match nth(c.offers, n) { Some(o) => one("w${show(n)}", if o.note == "" then plain(o.shown) else if n == 0 then o.note else plain("${o.shown}  (${o.note})"), any(\k. k == n, c.pick.chosen)), None => one("w${show(n)}", "", false) }
@@ -139,6 +191,7 @@ pure func exitOf(result: string) -> int tests [("a\n[exit 3]", 3), ("[exit x]", 
 }
 
 export pure func piece(p: Page, x: Piece, facts: Facts, now: int) -> (Page, [Json]) = match x {
+  Choices(qs) => choices(p, qs),
   Words(t) => if p.text != "" then (p, [append(p.text, t)]) else if trim(t) == "" then (p, []) else {
     let id = "n${show(p.n)}"
     ({ p | n: p.n + 1, text: "${id}t" }, [add("main", id, node(id, "col", [kv("chatPart", js("reply"))], [node("${id}t", "md", [kv("text", js(t)), kv("stream", jb(true))], [])]))])
@@ -267,6 +320,9 @@ export pure func did(p: Page, now: Input, e: Event) -> (Page, Input) = match e {
   Changed(x) => match cardOf(p, x.id) {
     Some(c) => match changed(c.node, view(c.surface), x.id, x.value) { Some((i, v)) => (answered(p, c, answer(c.surface, i, v)), now), None => (p, now) },
     None => (p, now)
+  },
+  Pressed(x) if x.act == "click" && p.form != "" && startsWith(x.id, "${p.form}.") => match home(p, now) {
+    (q, box) => optionClick(q, box, x.id)
   },
   Pressed(x) => match home(p, now) {
     (q, box) => match cardOf(q, x.id) {
