@@ -18,10 +18,14 @@ env:
   AILANG_VERSION: v1.10.0
 
 jobs:
-  check:
-    name: Check, test & verify
+  part:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [static, tests 1/6, tests 2/6, tests 3/6, tests 4/6, tests 5/6, tests 6/6]
     steps:
       - uses: actions/checkout@v4
 
@@ -46,5 +50,18 @@ jobs:
           git config --global user.email "ci@sunholo.com"
           git config --global init.defaultBranch main
 
-      - name: Run check.sh (check, inline tests, Z3 verify, e2e tests)
-        run: ./check.sh
+      - name: Run this part of check.sh
+        env:
+          OMA_JOBS: 4
+          OMA_TEST_SECONDS: 180
+        run: ./check.sh ${{ matrix.part }}
+
+  # The one check that main requires: every part has passed.
+  check:
+    name: Check, test & verify
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.part.result }}" = success
