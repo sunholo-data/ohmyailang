@@ -1,12 +1,12 @@
 module look
 
 import std/bytes (toString)
-import std/json (decode, encode, getArray, getString)
-import std/list (flatMap, filterMap, map)
+import std/json (asString, getInt, decode, encode, getArray, getString)
+import std/list (any, flatMap, filterMap, map)
 import std/option (Some, None, getOrElse)
 import std/process (exec)
 import std/result (Ok, Err)
-import std/string (join)
+import std/string (contains, endsWith, join)
 
 pure func lines(report: string) -> string = match decode(report) {
   Err(e) => "error: ${e}",
@@ -16,5 +16,42 @@ pure func lines(report: string) -> string = match decode(report) {
 -- List the functions of an AILANG file or folder with their types and effects, without the code. Cheaper than reading the file.
 export func look(a: { path: string }) -> string ! {Process} = match exec("ailang", ["inspect", a.path, "--json"]) {
   Ok(o) => if o.exitCode == 0 then lines(toString(o.stdout)) else "error: ${toString(o.stdout)}${toString(o.stderr)}",
+  Err(e) => "error: ${show(e)}"
+}
+
+-- Local calls are bare names. Imported calls include the module path.
+pure func callsTarget(calls: [string], target: string) -> bool
+  tests [
+    ((["foo", "std/list.map"], "foo"), true),
+    ((["std/list.map"], "map"), true),
+    ((["std/list.map"], "other.map"), false),
+    ((["flatMap"], "Map"), false),
+    (([], "foo"), false)
+  ]
+{
+  any(\name. name == target || (contains(target, ".") == false && endsWith(name, ".${target}")), calls)
+}
+
+pure func callersReport(report: string, target: string) -> string
+  tests [
+    (("{\"files\":[{\"file\":\"a.ail\",\"symbols\":[{\"name\":\"f\",\"line\":4,\"calls\":[\"g\"]},{\"name\":\"g\"}]}]}", "g"), "a.ail:4 f"),
+    (("{\"files\":[]}", "g"), "No direct callers found.")
+  ]
+{
+  match decode(report) {
+    Err(e) => "error: ${e}",
+    Ok(j) => {
+      let hits = flatMap(\f. filterMap(\s.
+        if callsTarget(map(\c. getOrElse(asString(c), ""), getOrElse(getArray(s, "calls"), [])), target)
+        then Some("${getOrElse(getString(f, "file"), "")}:${getOrElse(getInt(s, "line"), 0)} ${getOrElse(getString(s, "name"), "")}")
+        else None, getOrElse(getArray(f, "symbols"), [])), getOrElse(getArray(j, "files"), []));
+      if hits == [] then "No direct callers found." else join("\n", hits)
+    }
+  }
+}
+
+-- Find direct callers in an AILANG file or folder. Give a bare function name across modules or an exact imported name like std/list.map. Lines locate caller declarations.
+export func callers(a: { path: string, name: string }) -> string ! {Process} = match exec("ailang", ["inspect", a.path, "--json"]) {
+  Ok(o) => if o.exitCode == 0 then callersReport(toString(o.stdout), a.name) else "error: ${toString(o.stdout)}${toString(o.stderr)}",
   Err(e) => "error: ${show(e)}"
 }
