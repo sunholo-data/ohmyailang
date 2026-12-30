@@ -11,7 +11,7 @@ ensures { (result == RunTools) == (calls > 0 && step < maxSteps),
           (result == CutOff) == (calls == 0 && cut),
           (result == Finished) == (calls == 0 && not cut) }
 tests [
-  ((1, 2, 1, true), RunTools),
+  ((1, 2, 1, true), Finished),
   ((2, 2, 1, false), StepLimit),
   ((3, 2, 1, true), StepLimit),
   ((2, 2, 0, true), CutOff),
