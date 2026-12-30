@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.10.0",
-  "generated_at": "2026-12-30T09:28:41.782329Z",
+  "generated_at": "2026-12-30T09:39:05.037025Z",
   "generator": "ailang lock v1.10.0",
   "packages": [
     {
@@ -555,8 +555,7 @@
       ],
       "interface_hash": "sha256:74cf17d6e75578f88aae9188e54f65a55f58c89d41e8d94cd5106c3588c34d4c",
       "name": "sunholo/permissions",
-      "path": "../permit/packages/permissions",
-      "source": "path",
+      "source": "registry",
       "version": "0.2.0"
     },
     {
