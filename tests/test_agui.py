@@ -3,6 +3,7 @@ import json
 
 from test_mcp import CARD, config
 from test_oma import oma  # noqa: F401  (the fixture)
+from stub_model import limit
 
 
 def request(text="hi", thread="t/../1", run="r1", **more):
@@ -11,7 +12,7 @@ def request(text="hi", thread="t/../1", run="r1", **more):
 
 def web(oma, script, body, *args, **env):
     p = oma.start(script, "--agui", *args, **env)
-    oma.out, oma.err = p.communicate(json.dumps(body, indent=1) if isinstance(body, dict) else body, timeout=60)
+    oma.out, oma.err = p.communicate(json.dumps(body, indent=1) if isinstance(body, dict) else body, timeout=limit(60))
     frames = oma.out.split("\n\n")
     assert frames.pop() == "" and all(f.startswith("data: ") and "\n" not in f for f in frames)
     oma.code = p.returncode

@@ -56,8 +56,11 @@ case " $* " in *" --acp "*) ;; *) exec "$OMA_AILANG" "$@" ;; esac
 # also when it is cut off.
 OMA_ACP=$(mktemp -d "$HOME/.oma/acp-XXXXXXXX") || exit 1
 export OMA_ACP
-"$OMA_AILANG" "$@" <&0 &
+# Some shells, such as Linux's dash, give a program in the background no input unless it comes from another number.
+exec 3<&0
+"$OMA_AILANG" "$@" <&3 3<&- &
 child=$!
+exec 3<&-
 trap 'kill "$child" 2>/dev/null' HUP INT TERM
 wait "$child"
 code=$?

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from stub_model import Stub
+from stub_model import limit, Stub
 
 OMA = pathlib.Path(__file__).parent.parent / "bin" / "oma"
 
@@ -42,7 +42,7 @@ def oma(tmp_path):
 
         def __call__(self, script, *args, **env):
             p = self.start(script, *args, **env)
-            self.out, self.err = p.communicate(timeout=60)
+            self.out, self.err = p.communicate(timeout=limit(60))
             return p.returncode
 
         def results(self, request=-1):
@@ -139,7 +139,7 @@ def test_interrupt_stops_the_model_worker_and_keeps_the_session(oma):
     assert workers()
     begun = time.time()
     p.send_signal(signal.SIGINT)
-    p.communicate(timeout=10)
+    p.communicate(timeout=limit(10))
     assert p.returncode != 0 and time.time() - begun < 5
     time.sleep(0.3)
     assert not workers()

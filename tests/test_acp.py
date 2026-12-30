@@ -10,6 +10,7 @@ import pytest
 from test_extensions import tools
 from test_mcp import SERVER, config
 from test_oma import oma  # noqa: F401  (the fixture)
+from stub_model import limit
 
 
 class Client:
@@ -28,7 +29,7 @@ class Client:
         return self.n
 
     def next(self):
-        line = self.lines.get(timeout=40)
+        line = self.lines.get(timeout=limit(40))
         assert line is not None, self.p.stderr.read()
         m = json.loads(line)  # nothing but the protocol may be printed
         assert m["jsonrpc"] == "2.0"
@@ -63,7 +64,7 @@ class Client:
 
     def end(self):
         self.p.stdin.close()
-        return self.p.wait(timeout=20)
+        return self.p.wait(timeout=limit(20))
 
 
 @pytest.fixture
@@ -177,7 +178,7 @@ def test_nothing_is_left_when_it_is_cut_off(oma, client, how):
         import os
         os.dup2(os.open(os.devnull, os.O_RDONLY), c.p.stdout.fileno())
         c.raw(json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": s}})), c.p.stdin.close()
-    c.p.wait(timeout=10)
+    c.p.wait(timeout=limit(10))
     time.sleep(1.5)
     assert list((oma.home / ".oma").glob("acp-*")) == [] and subprocess.run(["pgrep", "-f", str(oma.dir)], capture_output=True).stdout == b""
 

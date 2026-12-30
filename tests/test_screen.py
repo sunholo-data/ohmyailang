@@ -10,6 +10,7 @@ import select
 import signal
 import struct
 import subprocess
+import sys
 import termios
 import time
 
@@ -18,7 +19,7 @@ import pytest
 
 from test_extensions import COUNT, folder
 from test_oma import OMA, oma  # noqa: F401  (the fixture)
-from stub_model import Stub
+from stub_model import limit, Stub
 
 ESC, CTRL_C, CTRL_D, UP = "\x1b", "\x03", "\x04", "\x1b[A"
 
@@ -32,11 +33,12 @@ class Screen:
         env = {"PATH": os.environ["PATH"], "AILANG_MCP_URL": "http://127.0.0.1:9/", "HOME": str(oma.dir.parent / "home"), "TERM": "xterm-256color", "OMA_MODEL": "ollama:stub",
                "OLLAMA_HOST": self.stub.url, "AILANG_OLLAMA_ENDPOINT": self.stub.url, "OMA_OPENAI_URL": self.stub.url + "/v1",
                "OMA_CLAUDE_URL": self.stub.url + "/v1", "OMA_GEMINI_URL": self.stub.url + "/v1beta", **env}
-        self.pid, self.fd = pty.fork()
-        if self.pid == 0:
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
-            os.chdir(oma.dir)
-            os.execve(OMA, [str(OMA), *args], env)
+        # Not pty.fork: the scripted model runs in a thread, and a forked copy of a program with threads can lock up.
+        self.fd, end = pty.openpty()
+        fcntl.ioctl(end, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+        self.p = subprocess.Popen([sys.executable, "-c", "import os, sys; os.login_tty(0); os.execv(sys.argv[1], sys.argv[1:])", str(OMA), *args], cwd=oma.dir, env=env, stdin=end)
+        os.close(end)
+        self.pid = self.p.pid
         self.code = None
         self.wait(ready)
 
@@ -63,7 +65,7 @@ class Screen:
 
     def wait(self, what, seconds=15):
         done = what if callable(what) else lambda: what in self.now()
-        end = time.time() + seconds
+        end = time.time() + limit(seconds)
         while time.time() < end:
             if done():
                 return self
@@ -103,9 +105,8 @@ class Screen:
         os.close(self.fd)  # first: on macOS a process can't finish exiting with unread output
         self.fd = None
         for i in range(100):
-            pid, status = os.waitpid(self.pid, os.WNOHANG)
-            if pid:
-                self.code = os.waitstatus_to_exitcode(status)
+            self.code = self.p.poll()
+            if self.code is not None:
                 return self.code
             if i == 20:
                 os.kill(self.pid, signal.SIGKILL)
@@ -314,7 +315,7 @@ def test_flags_reach_each_run(oma, screen):
 
 def test_no_terminal_or_plain_stays_line_by_line(oma):
     p = oma.start([{"say": "hi"}], TERM="xterm")
-    out, err = p.communicate("one\n", timeout=60)
+    out, err = p.communicate("one\n", timeout=limit(60))
     assert out == "hi\n" and "\x1b" not in out + err
 
 

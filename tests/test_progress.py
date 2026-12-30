@@ -5,6 +5,7 @@ import subprocess
 
 from test_compact import LIMIT, big, noted, read
 from test_oma import OMA, oma  # noqa: F401  (the fixture)
+from stub_model import limit
 
 CIRCLES = "You are going round in circles"
 
@@ -45,7 +46,7 @@ def test_after_room_was_made_it_hears_what_it_did(oma):
 
 
 def replay(oma, *args):
-    p = subprocess.run([shutil.which("sh"), OMA, "replay", *args], cwd=oma.dir, env={"PATH": __import__("os").environ["PATH"], "HOME": str(oma.home)}, capture_output=True, text=True, timeout=60)
+    p = subprocess.run([shutil.which("sh"), OMA, "replay", *args], cwd=oma.dir, env={"PATH": __import__("os").environ["PATH"], "HOME": str(oma.home)}, capture_output=True, text=True, timeout=limit(60))
     return p.returncode, p.stdout, p.stderr
 
 

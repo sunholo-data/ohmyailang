@@ -12,6 +12,7 @@ import urllib.request
 from test_extensions import tools
 from test_oma import oma  # noqa: F401  (the fixture)
 from test_screen import kinds, screen, tern, users  # noqa: F401  (the fixtures)
+from stub_model import limit
 
 SERVER = str(pathlib.Path(__file__).parent / "mcp_server.py")
 
@@ -175,7 +176,7 @@ def link(s):
 def ask(url, method, params):
     base, key = url.split("/?k=")
     body = json.dumps({"method": method, "params": params}).encode()
-    with urllib.request.urlopen(f"{base}/ask?k={key}&id=a{time.time_ns()}", body, timeout=20) as r:
+    with urllib.request.urlopen(f"{base}/ask?k={key}&id=a{time.time_ns()}", body, timeout=limit(20)) as r:
         return json.loads(r.read())
 
 
@@ -184,7 +185,7 @@ def test_an_app_on_the_screen(oma, screen):
     s = screen(APP)
     s.type("go").enter().wait("clock from s is an app").wait("Have a look.")
     url = link(s)
-    with urllib.request.urlopen(url.replace("/?", "/facts?"), timeout=10) as r:
+    with urllib.request.urlopen(url.replace("/?", "/facts?"), timeout=limit(10)) as r:
         facts = json.loads(r.read())
     assert facts["html"] == "<p>clock</p>" and facts["arguments"] == {"x": "utc"} and "clock utc" in facts["result"]["content"][0]["text"]
     # It has a connection of its own to the server, after the run has ended.

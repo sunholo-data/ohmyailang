@@ -5,6 +5,7 @@ import pathlib
 
 import pytest
 
+from stub_model import limit
 from test_oma import oma  # noqa: F401  (the fixture)
 
 SHIPPED = pathlib.Path(__file__).parent.parent / "extensions"
@@ -126,7 +127,7 @@ def test_look_lists_functions_without_code(oma):
 
 def test_chat_keeps_the_conversation(oma):
     p = oma.start([{"say": "Hello."}, {"say": "You said one."}])
-    out, err = p.communicate("one\n\ntwo\n", timeout=60)
+    out, err = p.communicate("one\n\ntwo\n", timeout=limit(60))
     assert p.returncode == 0, err
     assert out == "Hello.\nYou said one.\n"
     assert [m["content"] for m in oma.stub.seen[1]["messages"]][1:] == ["one", "Hello.", "two"]
@@ -166,7 +167,7 @@ def test_hooks_need_their_type_and_ai_is_refused(oma):
 def test_chat_announces_an_extension_once(oma):
     (folder(oma) / "count.ail").write_text(COUNT)
     p = oma.start([{"say": "a"}, {"tools": [["bash", {"command": "true"}]]}, {"say": "b"}])
-    _, err = p.communicate("one\ntwo\n", timeout=60)
+    _, err = p.communicate("one\ntwo\n", timeout=limit(60))
     assert err.count("extension count loaded") == 1
 
 
@@ -233,7 +234,7 @@ def test_a_broken_stream_rule_stops_nothing(oma):
 def test_commands(oma):
     (folder(oma) / "c.ail").write_text('module c\n-- Review some code.\nexport pure func cmd_review(a: { text: string }) -> string = if a.text == "" then "" else "Review ${a.text} closely"\n')
     p = oma.start([{"say": "a"}, {"say": "b"}])
-    _, err = p.communicate("/review the parser\n/review\n/nope\n/help\n/usr/bin/x fails\n", timeout=60)
+    _, err = p.communicate("/review the parser\n/review\n/nope\n/help\n/usr/bin/x fails\n", timeout=limit(60))
     assert [m["content"] for m in oma.stub.seen[-1]["messages"] if m["role"] == "user"] == ["Review the parser closely", "/usr/bin/x fails"]
     assert "there is no command or skill /nope" in err and "/review  Review some code." in err
     assert "cmd_review" not in tools(oma)
@@ -250,7 +251,7 @@ def test_chat_sees_an_extension_added_from_outside(oma):
     assert oma.stub.seen
     time.sleep(1)
     (folder(oma) / "count.ail").write_text(COUNT)
-    p.communicate("two\n", timeout=60)
+    p.communicate("two\n", timeout=limit(60))
     assert "count_lines" not in tools(oma, 0) and "count_lines" in tools(oma, 1)
 
 

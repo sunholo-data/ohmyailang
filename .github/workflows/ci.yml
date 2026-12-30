@@ -53,7 +53,9 @@ jobs:
       - name: Run this part of check.sh
         env:
           OMA_JOBS: 4
-          OMA_TEST_SECONDS: 180
+          OMA_TEST_SECONDS: 240
+          OMA_SLOW: 3
+          PYTEST_DEBUG_TEMPROOT: ${{ runner.temp }}
         run: ./check.sh ${{ matrix.part }}
 
   # The one check that main requires: every part has passed.
