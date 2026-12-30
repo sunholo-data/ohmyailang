@@ -4,13 +4,13 @@ module ohmyailang/permit
 -- to ask about; this says what each of oma's tools does, and carries the question to whoever can answer.
 import std/clock (now)
 import std/env (getPid)
-import std/fs (appendFileResult, mkdirAllResult, readFileResult)
+import std/fs (appendFileResult, mkdirAllResult, readFileResult, writeFileResult)
 import std/io (eprint, eprintln, readLineOpt)
 import std/json (decode, getString, has)
 import std/list (foldl, forEachE, mapE, nth, length as count)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
-import std/string (endsWith, join, startsWith)
+import std/string (endsWith, join, startsWith, trim)
 import pkg/sunholo/background_jobs/job as Background (Command)
 import pkg/sunholo/coding_tools/calls (Bash, change, decodeAction)
 import pkg/sunholo/extensions/file (Extension, findTool)
@@ -27,10 +27,18 @@ export type Who = Terminal | Through(string) | Nobody
 
 -- `allowed` is the file with what was allowed for the whole session. `guard` are files that are asked about in the project too. `root` is
 -- the top of the project, and `others` are the person's rules for Claude Code and Codex, as they were when the run began.
-export type Permits = { who: Who, cwd: string, root: string, home: string, allowed: string, guard: [string], others: [Rule] }
+-- Unless `asking`, only what a rule forbids is stopped.
+export type Permits = { asking: bool, who: Who, cwd: string, root: string, home: string, allowed: string, guard: [string], others: [Rule] }
 
 -- What is allowed for longer than a session. The projects' are in here too, so that a project can't bring its own.
 export pure func lasting(home: string) -> string = "${home}/.oma/allowed"
+
+-- Whether to ask when neither --ask nor --no-ask says. The person sets it with /permissions on always.
+pure func setting(home: string) -> string = "${home}/.oma/ask"
+
+export func asksFirst(home: string) -> bool ! {FS} = match readFileResult(setting(home)) { Ok(t) => trim(t) == "on", Err(_) => false }
+
+export func askFromNowOn(home: string, on: bool) -> Result[(), string] ! {FS} = match mkdirAllResult("${home}/.oma") { Ok(_) => writeFileResult(setting(home), if on then "on\n" else "off\n"), Err(e) => Err(e) }
 
 -- The files that say what is allowed, and the other agents' folders, are asked about wherever they are.
 pure func guarded(home: string) -> [string] = ["${home}/.oma", "${home}/.claude", "${home}/.claude.json", "${home}/.codex", ".git", ".mcp.json", ".claude", ".codex"]
@@ -51,7 +59,7 @@ func deed(p: Permits, exts: [Extension], name: string, arguments: string) -> Dee
   None => if startsWith(name, "mcp__") then outsider(name, arguments) else if name == "show" then Uses(name, arguments) else if name == "background" then match Background.parse(arguments, true) { Ok(Command(_, c)) => Runs(c), _ => Free }
     else {
       let action = decodeAction(name, arguments)
-      match action { Bash(c, _) => Runs(c), _ => match fileOf(action) { "" => Free, f => Changes(real(p.cwd, f)) } }
+      match action { Bash(c, _) => Runs(c), _ => match fileOf(action) { "" => Free, f => if p.asking then Changes(real(p.cwd, f)) else Free } }
     }
 }
 
@@ -76,22 +84,24 @@ func keep(p: Permits, offers: [Offer], n: int, span: Span) -> () ! {FS} = match 
   }, o.patterns)
 }
 
+pure func against(why: string) -> string = "error: not allowed, because ${why}. Don't try the same another way; do without it, or say what is needed."
+
+-- Without questions, a rule that says to ask has nothing to say either.
+pure func forbidden(p: Permits, d: Deed) -> string = match question({ inside: "", guarded: [], known: p.others }, d) { Refuse(why) => against(why), _ => "" }
+
 -- The error for the model, or "" if the call may go on.
-export func refused(permits: Option[Permits], json: bool, exts: [Extension], name: string, arguments: string) -> string ! {IO, FS, Env, Process, Clock} = match permits {
-  None => "",
-  Some(p) => match deed(p, exts, name, arguments) {
-    Free => "",
-    d => match question({ inside: real("/", p.cwd), guarded: mapE(\f. real(p.cwd, f), guarded(p.home) ++ p.guard), known: known(p) }, d) {
-      Go => "",
-      Refuse(why) => "error: not allowed, because ${why}. Don't try the same another way; do without it, or say what is needed.",
-      Put(q) => match ask(p, json, { q | what: withChange(q.what, d, name, arguments) }) {
-        Once => "",
-        Always(n, span) => {
-          keep(p, q.offers, n, span)
-          ""
-        },
-        No(why) => refusal(why)
-      }
+export func refused(p: Permits, json: bool, exts: [Extension], name: string, arguments: string) -> string ! {IO, FS, Env, Process, Clock} = match deed(p, exts, name, arguments) {
+  Free => "",
+  d => if not p.asking then forbidden(p, d) else match question({ inside: real("/", p.cwd), guarded: mapE(\f. real(p.cwd, f), guarded(p.home) ++ p.guard), known: known(p) }, d) {
+    Go => "",
+    Refuse(why) => against(why),
+    Put(q) => match ask(p, json, { q | what: withChange(q.what, d, name, arguments) }) {
+      Once => "",
+      Always(n, span) => {
+        keep(p, q.offers, n, span)
+        ""
+      },
+      No(why) => refusal(why)
     }
   }
 }

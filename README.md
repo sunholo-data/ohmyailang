@@ -378,8 +378,11 @@ Always allow:
 - `/permissions` lists what you allowed. `/permissions less 2` makes the second one less exact, and `/permissions drop 2` takes it back. What lasts
   longer than a session is in `~/.oma/allowed`, also what is for one project, so that a project can't bring its own.
 
+**On and off.** Without `--ask`, `oma` asks about nothing. `/permissions on` and `/permissions off` change that from your next message on, and `/permissions on always`
+makes asking the start of every new session, scripts too; `--no-ask` then turns it off for one.
+
 **Your rules for Claude Code and Codex count too**, and `oma` never changes their files: those about commands and MCP tools in `~/.claude/settings.json`,
-`.claude/settings.json`, `.claude/settings.local.json`, `~/.codex/rules` and `.codex/rules`. What any of them forbids is refused, whatever else allows it.
+`.claude/settings.json`, `.claude/settings.local.json`, `~/.codex/rules` and `.codex/rules`. What any of them forbids is refused, whatever else allows it, also when `oma` doesn't ask.
 What a project's own `.claude` files allow counts only if you told Claude Code that you trust the project, and never with `--own-tools`; its `.codex/rules` can only forbid.
 Rules about files and the web are not used; `/permissions` says so if you have any that forbid something.
 

@@ -41,9 +41,9 @@ pure func modelFor(s: Setup, t: Task, list: [Listed]) -> Choice {
 pure func job(s: Setup, t: Task, session: string, c: Choice) -> Job = { name: t.name, command: "${s.home}/bin/oma", arguments: "--json" :: asksOf(s) ++ flags(s, t, session, c), env: InheritAll }
 
 -- A helper's questions go the same way as this run's.
-pure func answers(s: Setup) -> string = match s.permits { Some(p) => match p.who { Through(dir) => dir, _ => folderOf(s.session) }, None => "" }
+pure func answers(s: Setup) -> string = match s.permits.who { Through(dir) => dir, _ => folderOf(s.session) }
 
-pure func asksOf(s: Setup) -> [string] = if isSome(s.permits) then ["--ask-in", answers(s)] else []
+pure func asksOf(s: Setup) -> [string] = if s.permits.asking then ["--ask-in", answers(s)] else []
 
 -- The command for a helper in the background, which has nobody to ask. It prints only the helper's answer, or the end of what went wrong.
 export func inBackground(s: Setup) -> ((string, string) -> [string]) ! {FS, Clock} {
@@ -61,7 +61,7 @@ export func inBackground(s: Setup) -> ((string, string) -> [string]) ! {FS, Cloc
 
 pure func flags(s: Setup, t: Task, session: string, c: Choice) -> [string] =
   ["--helper", "--no-helpers", "--session", session, "--undo", s.undo.dir, "-m", c.model] ++ (if c.effort == "" then [] else ["--effort", c.effort])
-    ++ ["--edit", s.edit, "--max-steps", show(steps(s.maxSteps))] ++ s.contextFlags ++ (if s.extDir == "" then ["--no-extensions"] else []) ++ (if isSome(s.own) then ["--own-tools"] else []) ++ (if isSome(s.permits) then ["--ask"] else []) ++ (if listLength(s.skills) == 0 then ["--no-skills"] else []) ++ s.mcpFlags ++ s.web.flags ++ extensionFlags(s.extFiles) ++ ["--", brief(t)]
+    ++ ["--edit", s.edit, "--max-steps", show(steps(s.maxSteps))] ++ s.contextFlags ++ (if s.extDir == "" then ["--no-extensions"] else []) ++ (if isSome(s.own) then ["--own-tools"] else []) ++ [if s.permits.asking then "--ask" else "--no-ask"] ++ (if listLength(s.skills) == 0 then ["--no-skills"] else []) ++ s.mcpFlags ++ s.web.flags ++ extensionFlags(s.extFiles) ++ ["--", brief(t)]
 
 pure func extensionFlags(files: [string]) -> [string] = match files { [] => [], f :: rest => "-e" :: f :: extensionFlags(rest) }
 

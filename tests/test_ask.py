@@ -323,3 +323,40 @@ def test_a_plain_terminal_can_pick_too(oma):
         assert lasting(oma) == [{"begins": [["echo"]]}] and s.now().count("Allow?") == 1
     finally:
         s.kill()
+
+
+def test_what_is_forbidden_is_refused_without_asking_too(oma):
+    rules(oma.home, deny=["Bash(touch bad*)"], ask=["Bash(touch maybe)"])
+    commands = ["touch one", "true && touch bad", "touch maybe"]
+    assert oma([call(*[["bash", {"command": c}] for c in commands], ["write", {"path": "../out", "content": "x"}]), {"say": "ok"}], "go") == 0, oma.err
+    got = results(oma.stub)
+    assert (oma.dir / "one").exists() and (oma.dir / "maybe").exists() and (oma.dir.parent / "out").exists() and not (oma.dir / "bad").exists() and "~/.claude/settings.json" in got[1]
+
+
+def test_helpers_keep_to_what_is_forbidden(oma):
+    rules(oma.home, deny=["Bash(touch bad)"])
+    def helper(task, body):
+        return {"say": "did it"} if body["messages"][-1]["role"] == "tool" else call(["bash", {"command": f"touch {task[3:]}"}])
+    assert oma(split(tasks("bad", "good"), helper), "go") == 0, oma.err
+    assert (oma.dir / "good").exists() and not (oma.dir / "bad").exists()
+
+
+def test_asking_can_be_the_default(oma):
+    (oma.home / ".oma").mkdir(exist_ok=True)
+    (oma.home / ".oma/ask").write_text("on\n")
+    turns = [call(["bash", {"command": "touch one"}]), {"say": "ok"}]
+    assert oma(turns, "go") == 0 and not (oma.dir / "one").exists()
+    assert oma(turns, "--no-ask", "go") == 0 and (oma.dir / "one").exists()
+
+
+def test_asking_is_switched_on_and_off(oma, screen):
+    s = screen([call(["bash", {"command": "touch one"}]), {"say": "first done"}, call(["bash", {"command": "touch two"}]), {"say": "second done"}, call(["bash", {"command": "touch three"}]), {"say": "third done"}])
+    s.type("go").enter().wait("first done").rest()
+    assert (oma.dir / "one").exists() and "Allow?" not in s.now()
+    s.type("/permissions on").enter().wait("oma asks first").rest()
+    assert not (oma.home / ".oma/ask").exists()
+    s.type("go").enter().wait("Allow?").rest()
+    assert not (oma.dir / "two").exists()
+    s.type("y").enter().wait("second done").rest().type("/permissions off always").enter().wait("New sessions start that way").rest()
+    s.type("go").enter().wait("third done")
+    assert (oma.dir / "three").exists() and (oma.home / ".oma/ask").read_text() == "off\n"

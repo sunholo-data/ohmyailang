@@ -76,10 +76,10 @@ export func command(home: string, cwd: string, session: string, asking: bool, wo
       }
     },
     ["all"] => if found.rules == [] then ["Claude Code and Codex have no rules here that oma uses."] else map(\r. "${r.from} ${says(r)}", found.rules),
-    [] => (if asking then [] else ["oma was started without --ask, so it asks about nothing. These count with --ask:"])
+    [] => (if asking then [] else ["oma asks about nothing now. /permissions on changes that, and then these count:"])
       ++ (if count(all) == 0 then ["You have allowed nothing for longer yet. Answer a question with \"a\" to do that."] else numbered(map(\m. "${shown(m.rule.pattern)}   (${m.where})", all)))
       ++ (if count(found.rules) == 0 then [] else ["Also used, and never changed:"] ++ map(\l. "   ${l}", perFile(found.rules))) ++ map(\l. "   ${l}", found.unread ++ found.unused)
-      ++ ["/permissions less N makes one less exact, drop N takes it back, all lists the others' rules."],
-    _ => ["/permissions, /permissions less N, /permissions drop N or /permissions all."]
+      ++ ["/permissions less N makes one less exact, drop N takes it back, all lists the others' rules, on or off says whether oma asks."],
+    _ => ["/permissions, /permissions on or off, /permissions less N, /permissions drop N or /permissions all."]
   }
 }
