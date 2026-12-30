@@ -416,8 +416,10 @@ start and drive `oma` this way; a whole World session has not been tried yet.
 The model can `read`, `write`, `edit`, `bash`, `grep` and `glob`. After it changes an `.ail` file, the
 result includes what `ailang check` says, and `ailang verify` if the file has contracts.
 
-`AGENTS.md`, or else `CLAUDE.md`, is read from the current folder up to the repository root. Sessions are
-saved in `~/.oma/sessions`.
+For each new session, `oma` and its helpers read the first file they can open from `~/.oma/AGENTS.md`,
+`~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`. Set `OMA_PERSONAL_INSTRUCTIONS=off` to skip this step.
+Project instructions follow, from the repository root down to the current folder, using `AGENTS.md` or else
+`CLAUDE.md` in each folder. Resuming a session keeps the instructions saved in `~/.oma/sessions`.
 
 Commands, extensions and MCP servers get `PATH`, `HOME` and what compilers need of your environment, and nothing else, so none of your keys.
 To give them more, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. This is no sandbox: they can still read your files.

@@ -119,12 +119,27 @@ pure func parent(dir: string) -> string tests [("/a/b", "/a"), ("/a", ""), ("", 
   join("/", reverse(drop(1, reverse(split(dir, "/")))))
 }
 
+func firstInstructions(paths: [string]) -> string ! {FS} = match paths {
+  [] => "",
+  path :: rest => match readFileResult(path) {
+    Ok(t) => "\n\n# Instructions from ${path}\n${t}",
+    Err(_) => firstInstructions(rest)
+  }
+}
+
+pure func personalPaths(home: string, setting: string) -> [string]
+  tests [
+    (("", ""), []),
+    (("/me", "off"), []),
+    (("/me", ""), ["/me/.oma/AGENTS.md", "/me/.codex/AGENTS.md", "/me/.claude/CLAUDE.md"])
+  ]
+{
+  if home == "" || setting == "off" then [] else ["${home}/.oma/AGENTS.md", "${home}/.codex/AGENTS.md", "${home}/.claude/CLAUDE.md"]
+}
+
 -- AGENTS.md, or else CLAUDE.md, from the working folder up to the repository root.
 func instructions(dir: string) -> string ! {FS} {
-  let here = match readFileResult("${dir}/AGENTS.md") {
-    Ok(t) => "\n\n# Instructions from ${dir}/AGENTS.md\n${t}",
-    Err(_) => match readFileResult("${dir}/CLAUDE.md") { Ok(t) => "\n\n# Instructions from ${dir}/CLAUDE.md\n${t}", Err(_) => "" }
-  }
+  let here = firstInstructions(["${dir}/AGENTS.md", "${dir}/CLAUDE.md"])
   if dir == "" || fileExists("${dir}/.git") then here else "${instructions(parent(dir))}${here}"
 }
 
@@ -136,7 +151,7 @@ func projectSkills(dir: string) -> [string] ! {FS} =
 func skillsFor(o: Options, home: string, cwd: string) -> [Skill] ! {FS} =
   if o.skills then SkillFolder.find(["${home}/.oma/skills", "${home}/.agents/skills", "${home}/.claude/skills"] ++ projectSkills(cwd)) else []
 
-func system(cwd: string, extDir: string, skills: [Skill]) -> string ! {FS} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${if extDir == "" then "" else guide(extDir, allHooks())}${catalog(skills, 600)}${instructions(cwd)}"
+func system(home: string, cwd: string, extDir: string, skills: [Skill]) -> string ! {FS, Env} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${if extDir == "" then "" else guide(extDir, allHooks())}${catalog(skills, 600)}${firstInstructions(personalPaths(home, getEnvOr("OMA_PERSONAL_INSTRUCTIONS", "")))}${instructions(cwd)}"
 
 pure func extensionDir(o: Options, home: string) -> string = if o.extensions then "${home}/.oma/extensions" else ""
 
@@ -175,7 +190,7 @@ func begin(o: Options, home: string, cwd: string, c: Choice, skills: [Skill]) ->
     }
   } else match if o.session != "" then createAt(o.session, c.model, c.effort, edit, cwd) else create(dir, now(), getPid(), c.model, c.effort, edit, cwd) {
     Err(e) => Err(e),
-    Ok(path) => match append(path, message("system", system(cwd, extensionDir(o, home), skills))) {
+    Ok(path) => match append(path, message("system", system(home, cwd, extensionDir(o, home), skills))) {
       Err(e) => Err(e),
       Ok(_) => Ok((path, edit))
     }

@@ -45,6 +45,28 @@ def helpers(oma):
     return [b for b in oma.stub.seen if said(b).startswith("You are a helper")]
 
 
+@pytest.mark.parametrize("first", [".oma/AGENTS.md", ".codex/AGENTS.md", ".claude/CLAUDE.md", None])
+def test_personal_instructions_before_project_for_main_and_helper(oma, first):
+    files = [".oma/AGENTS.md", ".codex/AGENTS.md", ".claude/CLAUDE.md"]
+    for name in files[files.index(first) if first else 0:]:
+        path = oma.home / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"Personal rule in {name}")
+    project = oma.dir / "CLAUDE.md"
+    project.write_text("Project rule")
+    env = {} if first else {"OMA_PERSONAL_INSTRUCTIONS": "off"}
+    assert oma(split(tasks("a"), lambda t, b: {"say": "done"}), "go", **env) == 0, oma.err
+    helper, = helpers(oma)
+    for request in [oma.stub.seen[0], helper]:
+        prompt = request["messages"][0]["content"]
+        project_rule = f"# Instructions from {project}\nProject rule"
+        assert project_rule in prompt
+        assert prompt.count("Personal rule") == int(first is not None)
+        if first:
+            personal = f"# Instructions from {oma.home / first}\nPersonal rule in {first}"
+            assert prompt.index(personal) < prompt.index(project_rule)
+
+
 def test_answers_come_back_in_order(oma):
     def helper(task, body):
         time.sleep(0.5 if task == "do a" else 0)
