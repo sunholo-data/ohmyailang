@@ -141,10 +141,10 @@ def test_a_turn_can_be_stopped(oma, client):
 def test_two_sessions_at_once(oma, client):
     other = oma.dir.parent / "other"
     other.mkdir()
-    c = client([{"tools": [["bash", {"command": "sleep 3; pwd"}]]}, {"say": "quick"}, {"say": "slow"}])
+    c = client([{"tools": [["bash", {"command": f"sleep {limit(3)}; pwd"}]]}, {"say": "quick"}, {"say": "slow"}])
     a, b = c.new(), c.new(cwd=other)
     slow = c.ask(a, "slow one")
-    c.until("sleep 3")
+    c.until("; pwd")
     quick = c.ask(b, "quick one")
     assert stop(c.answer(quick)) == "end_turn" and c.said(b) == "quick" and not c.said(a)
     assert stop(c.answer(slow)) == "end_turn" and c.said(a) == "slow" and str(oma.dir) in json.dumps(c.ups("tool_call_update", a))

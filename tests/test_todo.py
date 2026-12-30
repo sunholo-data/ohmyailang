@@ -60,7 +60,7 @@ def test_nobody_is_asked_where_nobody_can_answer(oma):
 
 
 def test_the_list_and_a_question_on_the_screen(oma, screen):
-    s = screen([{"tools": [["todo", LIST], ["bash", {"command": "sleep 2"}]]}, {"tools": [["ask", STORE]]}, {"say": "Good choice."}])
+    s = screen([{"tools": [["todo", LIST], ["bash", {"command": f"sleep {limit(2)}"}]]}, {"tools": [["ask", STORE]]}, {"say": "Good choice."}])
     s.type("go").enter().wait("○ test it")
     s.wait("2. Redis").wait("Type a number").rest()
     assert "○ test it" not in s.now()

@@ -2,7 +2,7 @@
 import json
 import time
 
-from stub_model import SLOW, limit
+from stub_model import limit
 from test_extensions import tools
 from test_oma import oma  # noqa: F401  (a fixture)
 from test_screen import screen, tern  # noqa: F401  (fixtures)
@@ -22,7 +22,7 @@ BEAT = "while true; do echo x >> beat; sleep 0.1; done"
 
 
 def test_a_job_that_ends_gives_the_model_a_turn(screen):
-    s = screen([job("start", name="tests", command="sleep 2; echo 3 failed; exit 1"), {"say": "They are running."}, {"say": "Three tests failed."}])
+    s = screen([job("start", name="tests", command=f"sleep {limit(2)}; echo 3 failed; exit 1"), {"say": "They are running."}, {"say": "Three tests failed."}])
     s.type("run the tests").enter().wait("They are running.").wait("tests: running for")
     s.type("half a thou")
     s.wait("Three tests failed.")
@@ -36,7 +36,7 @@ def test_a_job_that_ends_gives_the_model_a_turn(screen):
 
 
 def test_news_comes_between_steps_too(screen):
-    s = screen([job("start", name="quick", command="echo hi"), {"tools": [["bash", {"command": "sleep 1"}]]}, {"say": "ok"}])
+    s = screen([job("start", name="quick", command="echo hi"), {"tools": [["bash", {"command": f"sleep {limit(1)}"}]]}, {"say": "ok"}])
     s.type("go").enter().wait("ok")
     told = [m["role"] for m in s.stub.seen[2]["messages"] if "Background job quick: done" in str(m["content"])]
     assert told == ["user"]
@@ -79,7 +79,7 @@ def test_a_helper_in_the_background(screen):
 
 
 def test_in_tern(tern):
-    s = tern([job("start", name="tests", command=f"sleep {2 * SLOW}; echo fine"), {"say": "started"}, {"say": "All is well."}])
+    s = tern([job("start", name="tests", command=f"sleep {limit(2)}; echo fine"), {"say": "started"}, {"say": "All is well."}])
     s.type("go").enter().wait("tests: running for").wait("All is well.")
 
 
