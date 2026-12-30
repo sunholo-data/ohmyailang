@@ -22,6 +22,15 @@ if [ "$1" = replay ]; then
   shift
   exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env --no-print --entry main "$OMA_HOME/ohmyailang/replay.ail" -- "$@"
 fi
+if [ "$1" = usage ]; then
+  shift
+  # The time zone's name, so that a day starts at your midnight.
+  OMA_ZONE=${TZ#:}
+  [ -n "$OMA_ZONE" ] || OMA_ZONE=$(readlink /etc/localtime 2>/dev/null)
+  OMA_ZONE=${OMA_ZONE##*zoneinfo/}
+  export OMA_ZONE
+  exec "$OMA_AILANG" run --package-dir "$OMA_HOME" --caps IO,FS,Env --no-print --entry main "$OMA_HOME/ohmyailang/usage.ail" -- "$@"
+fi
 OMA_AILANG_VERSION=$("$OMA_AILANG" --version 2>/dev/null | head -1)
 OMA_AILANG_VERSION=${OMA_AILANG_VERSION%%-*} OMA_TERN=
 export OMA_AILANG_VERSION OMA_TERN

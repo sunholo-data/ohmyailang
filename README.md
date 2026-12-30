@@ -320,6 +320,18 @@ oma replay SESSION.jsonl --events               # what happened at which step
 It shows how many tokens each limit would have sent, and how much the model read again because it had been left out. No model is asked, so it
 costs nothing, and it only reads. The model's replies stay as they were: it can't show what the model would have done instead.
 
+**See what you used:**
+
+```sh
+oma usage                          # by day
+oma usage --by model --here        # by model, in this folder only
+oma usage --by month --from 2026-12-01
+```
+
+It adds up the tokens of every saved conversation, helpers included, and says about what they cost at list prices. A model whose price it doesn't
+know gets a `?`. Put prices of your own in `~/.oma/prices`, one model on a line: `my-model 0.30 0.03 2.50` is dollars for a million tokens of input, cached
+input and output. This comes from the [`usage`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/usage) package.
+
 Conversations are in `~/.oma/sessions`, one file each, with one JSON line for each thing that happened and when.
 
 ## In a web app

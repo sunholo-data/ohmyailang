@@ -1,0 +1,75 @@
+module ohmyailang/usage
+
+-- `oma usage`: the tokens of every saved conversation, and about what they cost. It only reads.
+import std/env (getArgs, getEnvOr)
+import std/fs (fileExists, readFileResult)
+import std/io (println, eprintln, exit)
+import std/list (all as every, enumerate, filter, forEachE, length as listLength)
+import std/option (Option, Some, None)
+import std/result (Result, Ok, Err)
+import std/string (chars, contains, length)
+import pkg/sunholo/usage/folder (read)
+import pkg/sunholo/usage/prices (known, parse)
+import pkg/sunholo/usage/report (By, Day, Month, Session, Model, Folder, between, table, total, totals)
+import ohmyailang/text (printable)
+
+type Wish = { by: By, from: string, to: string, here: bool }
+
+pure func help() -> string = "usage: oma usage [--by day|month|model|session|folder] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--here]\n--here counts only this folder. Prices of your own go in ~/.oma/prices, one model on a line: NAME INPUT CACHED OUTPUT, in dollars for a million tokens."
+
+pure func grouping(s: string) -> Option[By] = match s {
+  "day" => Some(Day), "month" => Some(Month), "model" => Some(Model), "session" => Some(Session), "folder" => Some(Folder), _ => None
+}
+
+pure func isDay(s: string) -> bool tests [("2026-12-30", true), ("2026-12-3", false), ("30-12-2026", false), ("2026/12/30", false), ("", false)] {
+  length(s) == 10 && every(\p. match p { (i, c) => if i == 4 || i == 7 then c == "-" else contains("0123456789", c) }, enumerate(chars(s)))
+}
+
+pure func wish(args: [string], w: Wish) -> Result[Wish, string]
+tests [
+  ((["--by", "model", "--from", "2026-12-01", "--here"], { by: Day, from: "", to: "", here: false }), Ok({ by: Model, from: "2026-12-01", to: "", here: true })),
+  ((["--to", "monday"], { by: Day, from: "", to: "", here: false }), Err("--to needs a day, such as 2026-12-30"))
+] {
+  match args {
+    [] => Ok(w),
+    "--by" :: s :: rest => match grouping(s) { Some(b) => wish(rest, { w | by: b }), None => Err("--by needs day, month, model, session or folder") },
+    "--from" :: d :: rest => if isDay(d) then wish(rest, { w | from: d }) else Err("--from needs a day, such as 2026-12-30"),
+    "--to" :: d :: rest => if isDay(d) then wish(rest, { w | to: d }) else Err("--to needs a day, such as 2026-12-30"),
+    "--here" :: rest => wish(rest, { w | here: true }),
+    _ => Err(help())
+  }
+}
+
+func own(path: string) -> string ! {FS, IO} = if not fileExists(path) then "" else match readFileResult(path) {
+  Ok(text) => text,
+  Err(e) => {
+    eprintln("oma: ${printable(e)}")
+    ""
+  }
+}
+
+func show1(w: Wish, home: string) -> int ! {IO, FS, Env} {
+  let mine = parse(own("${home}/.oma/prices"))
+  forEachE(\l. eprintln("oma: not a price in ~/.oma/prices: ${printable(l)}"), mine.wrong)
+  let prices = mine.prices ++ parse(known()).prices
+  let zone = getEnvOr("OMA_ZONE", "UTC")
+  let found = read("${home}/.oma/sessions", "")
+  forEachE(\f. eprintln("oma: could not read ${printable(f)}"), found.unread)
+  let cwd = getEnvOr("OMA_CWD", "")
+  let uses = between(w.from, w.to, zone, if w.here then filter(\u. u.folder == cwd, found.uses) else found.uses)
+  if listLength(uses) == 0 then println("Nothing was used${if w.here || w.from != "" || w.to != "" then " there and then" else " yet"}.") else {
+    let sum = total("All", prices, uses)
+    forEachE(\l. println(printable(l)), table(w.by, totals(w.by, zone, prices, uses), sum))
+    println("\nAn estimate from list prices, without plans, discounts and free tiers.\nReplies that were stopped are not counted.")
+    if sum.unpriced > 0 then println("? and + mean that a model's price isn't known. Add it to ~/.oma/prices:\nNAME INPUT CACHED OUTPUT, in dollars for a million tokens.") else ()
+  }
+  0
+}
+
+export func main() -> () ! {IO, FS, Env} = match wish(getArgs(), { by: Day, from: "", to: "", here: false }) {
+  Err(e) => {
+    eprintln(if e == help() then e else "oma: ${e}")
+    exit(1)
+  },
+  Ok(w) => exit(show1(w, getEnvOr("HOME", "")))
+}

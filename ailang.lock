@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.10.0",
-  "generated_at": "2026-12-30T10:09:42.887142Z",
+  "generated_at": "2026-12-30T14:48:08.15326Z",
   "generator": "ailang lock v1.10.0",
   "packages": [
     {
@@ -723,6 +723,24 @@
       "name": "sunholo/undo",
       "source": "registry",
       "version": "0.2.0"
+    },
+    {
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:cf918f4c6fb372e879dfc839e2f50c66093c1a23ca6a586fa6c5832a1e85e31e",
+      "effects": [
+        "FS",
+        "IO"
+      ],
+      "exports": [
+        "sunholo/usage/count",
+        "sunholo/usage/folder",
+        "sunholo/usage/prices",
+        "sunholo/usage/report"
+      ],
+      "interface_hash": "sha256:46fd25afc75c79c35f0cdafa9260501cc29ab5c16949a32088c3b0386a076b6d",
+      "name": "sunholo/usage",
+      "source": "registry",
+      "version": "0.1.0"
     },
     {
       "ailang": ">=1.7.0",
