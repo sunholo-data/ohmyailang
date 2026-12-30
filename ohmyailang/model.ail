@@ -10,7 +10,7 @@ import std/list (filter, forEachE, map)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
 import std/stream (asyncExecProcessLines, cancelProcessSource, selectEventsFold, StreamEvent, SourceText, ProcessExited)
-import std/string (startsWith, contains, split, join)
+import std/string (startsWith, contains, split, join, foldChars)
 import pkg/sunholo/undo/store (Place)
 import pkg/sunholo/skills/file (Skill)
 import pkg/sunholo/mcp_servers/config (Server)
@@ -56,16 +56,34 @@ func objection(h: Host, exts: [Extension], tool: string, text: string) -> string
 type Watch = { host: Host, exts: [Extension], on: bool, json: bool }
 
 -- The reply so far, for the rules: the text, and each tool call with its name. `stop` is why a rule stopped it.
-type Part = { at: int, tool: string, text: string }
+type Part = { at: int, tool: string, text: string, escaped: bool }
 type Live = { parts: [Part], stop: string }
 
 pure func quiet() -> Live = { parts: [], stop: "" }
 
+-- A JSON escape can straddle two chunks. Keep its state per call so a literal
+-- backslash followed by n does not trigger a rule. Return (pending escape, saw newline).
+pure func argumentLines(escaped: bool, piece: string) -> (bool, bool) tests [
+  ((false, "line\\"), (true, false)),
+  ((true, "nmore"), (false, true)),
+  ((false, "line\\nmore\\"), (true, true)),
+  ((false, "\\\\n"), (false, false)),
+  ((true, "\\n"), (false, false)),
+  ((true, ""), (true, false)),
+  ((false, "\\\"name\\\""), (false, false))
+] {
+  if not escaped && not contains(piece, "\\") then (false, false)
+  else foldChars(\state c. match state {
+    (pending, found) => (not pending && c == "\\", found || (pending && c == "n"))
+  }, (escaped, false), piece)
+}
+
 -- The text of the reply is part -1. Rules run when a line is complete.
-func seen(w: Watch, l: Live, at: int, piece: string, lineEnd: string) -> (Live, bool) ! {IO, FS, Process} {
-  let old = match filter(\p. p.at == at, l.parts) { p :: _ => p, [] => { at: at, tool: "", text: "" } }
-  let new = { old | text: "${old.text}${piece}" }
-  let why = if not contains(piece, lineEnd) then "" else objection(w.host, w.exts, new.tool, if at < 0 then new.text else unescaped(new.text))
+func seen(w: Watch, l: Live, at: int, piece: string) -> (Live, bool) ! {IO, FS, Process} {
+  let old = match filter(\p. p.at == at, l.parts) { p :: _ => p, [] => { at: at, tool: "", text: "", escaped: false } }
+  let (escaped, ended) = if at < 0 then (false, contains(piece, "\n")) else argumentLines(old.escaped, piece)
+  let new = { old | escaped: escaped, text: "${old.text}${piece}" }
+  let why = if not ended then "" else objection(w.host, w.exts, new.tool, if at < 0 then new.text else unescaped(new.text))
   ({ parts: new :: filter(\p. p.at != at, l.parts), stop: why }, why == "")
 }
 
@@ -75,10 +93,10 @@ func show1(w: Watch, l: Live, e: StreamEvent) -> (Live, bool) ! {IO, FS, Process
     Ok(j) => match (getString(j, "text"), getString(j, "tool"), getString(j, "arguments")) {
       (Some(t), _, _) => {
         piece(w.json, t)
-        if w.on then seen(w, l, 0 - 1, t, "\n") else (l, true)
+        if w.on then seen(w, l, 0 - 1, t) else (l, true)
       },
-      (_, Some(name), _) => ({ l | parts: { at: getOrElse(getInt(j, "at"), 0), tool: name, text: "" } :: l.parts }, true),
-      (_, _, Some(a)) => if w.on then seen(w, l, getOrElse(getInt(j, "at"), 0), a, "\\n") else (l, true),
+      (_, Some(name), _) => ({ l | parts: { at: getOrElse(getInt(j, "at"), 0), tool: name, text: "", escaped: false } :: l.parts }, true),
+      (_, _, Some(a)) => if w.on then seen(w, l, getOrElse(getInt(j, "at"), 0), a) else (l, true),
       _ => (l, true)
     }
   },
