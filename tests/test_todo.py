@@ -4,6 +4,7 @@ import json
 from test_extensions import tools
 from test_oma import oma  # noqa: F401  (the fixture)
 from test_screen import screen, users  # noqa: F401  (the fixture)
+from stub_model import limit
 
 LIST = {"items": [{"text": "read it", "state": "done"}, {"text": "fix it", "state": "doing"}, {"text": "test it", "state": "open"}]}
 STORE = {"questions": [{"question": "Which store?", "options": ["SQLite", "Redis"]}]}
@@ -11,7 +12,7 @@ STORE = {"questions": [{"question": "Which store?", "options": ["SQLite", "Redis
 
 def chat(oma, script, typed, *args):
     p = oma.start(script, *args)
-    out, err = p.communicate(typed, timeout=60)
+    out, err = p.communicate(typed, timeout=limit(60))
     assert p.returncode == 0, err
     return out, err
 

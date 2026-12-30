@@ -9,7 +9,8 @@ import pytest
 
 from test_extensions import tools
 from test_mcp import SERVER, config
-from test_oma import oma  # noqa: F401  (the fixture)
+from test_oma import group, oma  # noqa: F401  (the fixture)
+from stub_model import limit
 
 
 class Client:
@@ -28,7 +29,7 @@ class Client:
         return self.n
 
     def next(self):
-        line = self.lines.get(timeout=40)
+        line = self.lines.get(timeout=limit(40))
         assert line is not None, self.p.stderr.read()
         m = json.loads(line)  # nothing but the protocol may be printed
         assert m["jsonrpc"] == "2.0"
@@ -63,7 +64,7 @@ class Client:
 
     def end(self):
         self.p.stdin.close()
-        return self.p.wait(timeout=20)
+        return self.p.wait(timeout=limit(20))
 
 
 @pytest.fixture
@@ -123,7 +124,7 @@ def test_a_session_goes_on_and_can_be_opened_again(oma, client):
 
 
 def test_a_turn_can_be_stopped(oma, client):
-    c = client([{"tools": [["bash", {"command": f"sleep 41 # {oma.dir}"}]]}, {"say": "again"}])
+    c = client([{"tools": [["bash", {"command": "echo $$ > pid; sleep 41; true"}]]}, {"say": "again"}])
     s = c.new()
     n = c.ask(s, "wait")
     c.until("sleep 41")
@@ -131,9 +132,9 @@ def test_a_turn_can_be_stopped(oma, client):
     assert c.answer(c.ask(s, "more"))["error"]["code"] == -32600  # one turn at a time
     began = time.time()
     c.raw(json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": s}}))
-    assert stop(c.answer(n)) == "cancelled" and time.time() - began < 5
+    assert stop(c.answer(n)) == "cancelled" and time.time() - began < limit(5)
     time.sleep(1)
-    assert subprocess.run(["pgrep", "-f", f"sleep 41 # {oma.dir}"], capture_output=True).stdout == b""
+    assert not group(oma)
     assert stop(c.answer(c.ask(s, "go on"))) == "end_turn" and c.said() == "again"
 
 
@@ -166,7 +167,7 @@ def test_the_clients_servers_and_their_secrets(oma, client):
 
 @pytest.mark.parametrize("how", ["it is told to stop", "nobody reads it"])
 def test_nothing_is_left_when_it_is_cut_off(oma, client, how):
-    c = client([{"tools": [["bash", {"command": f"sleep 42 # {oma.dir}"}]]}])
+    c = client([{"tools": [["bash", {"command": f"echo $$ > pid; sleep 42; true # {oma.dir}"}]]}])
     s = c.new(server("s", "look", TOKEN="secret"))
     c.ask(s, "wait")
     c.until("sleep 42")
@@ -177,9 +178,9 @@ def test_nothing_is_left_when_it_is_cut_off(oma, client, how):
         import os
         os.dup2(os.open(os.devnull, os.O_RDONLY), c.p.stdout.fileno())
         c.raw(json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": s}})), c.p.stdin.close()
-    c.p.wait(timeout=10)
+    c.p.wait(timeout=limit(10))
     time.sleep(1.5)
-    assert list((oma.home / ".oma").glob("acp-*")) == [] and subprocess.run(["pgrep", "-f", str(oma.dir)], capture_output=True).stdout == b""
+    assert list((oma.home / ".oma").glob("acp-*")) == [] and subprocess.run(["pgrep", "-f", str(oma.dir)], capture_output=True).stdout == b"" and not group(oma)
 
 
 def test_only_the_clients_tools(oma, client):

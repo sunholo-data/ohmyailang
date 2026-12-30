@@ -10,13 +10,19 @@ import time
 
 import pytest
 
-from stub_model import Stub
+from stub_model import limit, Stub
 
 OMA = pathlib.Path(__file__).parent.parent / "bin" / "oma"
 
 
 def stub_env(stub):
     return {"OLLAMA_HOST": stub.url, "AILANG_OLLAMA_ENDPOINT": stub.url, "OMA_OPENAI_URL": stub.url + "/v1", "OMA_CLAUDE_URL": stub.url + "/v1", "OMA_GEMINI_URL": stub.url + "/v1beta", "OMA_VERTEX_URL": stub.url}
+
+
+def group(oma):
+    """What still runs of a command that wrote its number to the file `pid`. A search by its text can miss it: some shells turn into their last program."""
+    n = (oma.dir / "pid").read_text().strip()
+    return [l for l in subprocess.run(["ps", "-axo", "pgid=,command="], capture_output=True, text=True).stdout.splitlines() if l.split()[0] == n]
 
 
 @pytest.fixture
@@ -42,7 +48,7 @@ def oma(tmp_path):
 
         def __call__(self, script, *args, **env):
             p = self.start(script, *args, **env)
-            self.out, self.err = p.communicate(timeout=60)
+            self.out, self.err = p.communicate(timeout=limit(60))
             return p.returncode
 
         def results(self, request=-1):
@@ -131,7 +137,7 @@ def test_stops_at_the_step_limit_and_resumes(oma):
 
 def test_interrupt_stops_the_model_worker_and_keeps_the_session(oma):
     p = oma.start([{"delay": 20}], "go")
-    deadline = time.time() + 15
+    deadline = time.time() + limit(15)
     while not oma.stub.seen and time.time() < deadline:
         time.sleep(0.02)
     session = str(oma.sessions()[0])
@@ -139,7 +145,7 @@ def test_interrupt_stops_the_model_worker_and_keeps_the_session(oma):
     assert workers()
     begun = time.time()
     p.send_signal(signal.SIGINT)
-    p.communicate(timeout=10)
+    p.communicate(timeout=limit(10))
     assert p.returncode != 0 and time.time() - begun < 5
     time.sleep(0.3)
     assert not workers()

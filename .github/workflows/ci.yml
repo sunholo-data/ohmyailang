@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  AILANG_VERSION: v1.10.0
+
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [static, tests 1/6, tests 2/6, tests 3/6, tests 4/6, tests 5/6, tests 6/6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install AILANG and Z3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -q z3
+          mkdir -p "$RUNNER_TEMP/ailang"
+          gh release download "$AILANG_VERSION" --repo sunholo-data/ailang \
+            -p linux.x64.ailang.tar.gz -p SHA256SUMS -D "$RUNNER_TEMP/ailang"
+          (cd "$RUNNER_TEMP/ailang" && sha256sum --ignore-missing -c SHA256SUMS && tar xzf linux.x64.ailang.tar.gz)
+          echo "$RUNNER_TEMP/ailang" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ailang/ailang" --version
+
+      - name: Configure git identity for test repos
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@sunholo.com"
+          git config --global init.defaultBranch main
+
+      - name: Run this part of check.sh
+        env:
+          OMA_JOBS: 4
+          OMA_TEST_SECONDS: 240
+          OMA_SLOW: 3
+          PYTEST_DEBUG_TEMPROOT: ${{ runner.temp }}
+        run: ./check.sh ${{ matrix.part }}
+
+  # The one check that main requires: every part has passed.
+  check:
+    name: Check, test & verify
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.part.result }}" = success

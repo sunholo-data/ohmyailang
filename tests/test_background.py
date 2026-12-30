@@ -2,6 +2,7 @@
 import json
 import time
 
+from stub_model import SLOW, limit
 from test_extensions import tools
 from test_oma import oma  # noqa: F401  (a fixture)
 from test_screen import screen, tern  # noqa: F401  (fixtures)
@@ -56,7 +57,7 @@ def test_jobs_stop_when_oma_is_killed(screen, oma):
     s = screen([job("start", name="beat", command=BEAT), {"say": "started"}])
     s.type("go").enter().wait("started")
     s.kill()
-    end = time.time() + 6
+    end = time.time() + limit(6)
     while beats(oma.dir / "beat"):
         assert time.time() < end
 
@@ -78,7 +79,7 @@ def test_a_helper_in_the_background(screen):
 
 
 def test_in_tern(tern):
-    s = tern([job("start", name="tests", command="sleep 2; echo fine"), {"say": "started"}, {"say": "All is well."}])
+    s = tern([job("start", name="tests", command=f"sleep {2 * SLOW}; echo fine"), {"say": "started"}, {"say": "All is well."}])
     s.type("go").enter().wait("tests: running for").wait("All is well.")
 
 

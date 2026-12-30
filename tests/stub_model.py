@@ -8,9 +8,18 @@ The script is a list with one entry per model turn:
   "status": 503 fails that request, and "why" is the message; "delay": 5 waits first; "finish": "length" cuts the reply off
 """
 import json
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+SLOW = float(os.environ.get("OMA_SLOW", "1"))
+
+
+def limit(seconds):
+    """How long to wait for something before giving up. OMA_SLOW=3 is for a machine that takes three times as long."""
+    return seconds * SLOW
 
 
 def responses(turn, i):

@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from stub_model import limit
 from test_models import mine
 from test_oma import CLAUDE, GEMINI, GPT, oma  # noqa: F401  (the fixture)
 from test_screen import ESC, screen, tern  # noqa: F401  (the fixtures)
@@ -69,7 +70,7 @@ def test_helpers_work_at_once_but_only_four(oma):
     def helper(task, body):
         now[0] += 1
         most[0] = max(most[0], now[0])
-        end = time.time() + 10
+        end = time.time() + limit(10)
         while most[0] < 4 and time.time() < end:  # until four are here, however slowly they start
             time.sleep(0.05)
         time.sleep(0.5)  # and long enough for a fifth to show itself
