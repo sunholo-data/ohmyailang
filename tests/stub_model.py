@@ -18,7 +18,7 @@ SLOW = float(os.environ.get("OMA_SLOW", "1"))
 
 
 def limit(seconds):
-    """How long to wait for something before giving up. OMA_SLOW=3 is for a machine that takes three times as long."""
+    """How long to wait before giving up, or how long something lasts that must be seen going on. OMA_SLOW=3 is for a machine that takes three times as long."""
     return seconds * SLOW
 
 
@@ -100,7 +100,7 @@ class Stub:
                     stub.seen.append(body)
                     stub.keys.append(self.headers["x-api-key"])
                 turn = stub.script(body) if callable(stub.script) else stub.script[i] if i < len(stub.script) else {"say": "(script over)"}
-                time.sleep(turn.get("delay", 0))
+                time.sleep(limit(turn.get("delay", 0)))
                 status = turn.get("status", 200)
                 if status != 200:
                     return self.answer(status, "application/json", json.dumps({"error": {"message": turn.get("why", "synthetic outage")}}).encode())
