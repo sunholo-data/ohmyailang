@@ -1,6 +1,7 @@
 """/rewind: back to before a message, in a new session, with the files."""
 import json
 
+from stub_model import limit
 from test_oma import oma  # noqa: F401  (a fixture)
 from test_screen import screen, tern  # noqa: F401  (fixtures)
 from test_undo import writes
@@ -11,9 +12,16 @@ def asked(oma, request=-1):
 
 
 def three(oma):
-    assert oma([writes(("f", "1")), {"say": "did one"}], "one") == 0, oma.err
-    assert oma([writes(("f", "2"), ("g", "x")), {"tools": [["bash", {"command": "echo x > h"}]]}, {"say": "did two"}], "--resume", "two") == 0
-    assert oma([writes(("f", "3")), {"say": "did three"}], "--resume", "three") == 0
+    # Set up all three messages in one chat. The tests resume it in a fresh process.
+    p = oma.start([
+        writes(("f", "1")), {"say": "did one"},
+        writes(("f", "2"), ("g", "x")), {"tools": [["bash", {"command": "echo x > h"}]]}, {"say": "did two"},
+        writes(("f", "3")), {"say": "did three"},
+    ])
+    out, err = p.communicate("one\ntwo\nthree\n", timeout=limit(60))
+    assert p.returncode == 0, err
+    assert out.splitlines() == ["did one", "did two", "did three"]
+    assert asked(oma) == ["one", "two", "three"]
 
 
 def test_back_with_the_files_and_the_old_session_stays(oma):
