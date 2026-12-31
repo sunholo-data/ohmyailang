@@ -1,0 +1,156 @@
+module tests/readme_packages
+
+-- Checks that the package list in README.md matches the [dependencies] section of ailang.toml.
+import std/fs (readFileResult)
+import std/io (eprintln, exit)
+import std/list (any, dedup, filter, foldl, length as count, reverse)
+import std/option (Some, None)
+import std/result (Result, Ok, Err)
+import std/string (endsWith, indexOf, join, length, split, startsWith, substring, trim)
+
+pure func unquote(s: string) -> string {
+  let n = length(s)
+  if n >= 2 && ((startsWith(s, "\"") && endsWith(s, "\"")) || (startsWith(s, "'") && endsWith(s, "'"))) then substring(s, 1, n - 1)
+  else s
+}
+
+pure func shortName(dep: string) -> string {
+  let parts = split(dep, "/")
+  match reverse(parts) { last :: _ => trim(last), [] => "" }
+}
+
+pure func depName(line: string) -> string = match indexOf(line, "=") {
+  None => "",
+  Some(eq) => if eq <= 0 then "" else shortName(unquote(trim(substring(line, 0, eq))))
+}
+
+pure func isDepsHeader(line: string) -> bool =
+  line == "[dependencies]" || startsWith(line, "[dependencies] ") || startsWith(line, "[dependencies]\t") || startsWith(line, "[dependencies]#")
+
+-- Dependency names from [dependencies] in ailang.toml, without the owner prefix.
+export pure func tomlPackages(toml: string) -> [string]
+tests [
+  ("[package]\nname = \"a/b\"\n\n[dependencies]\n\"sunholo/acp\" = \"0.2.0\"\n# note\n\"sunholo/undo\" = \"0.2.0\"\n\n[effects]\nmax = [\"IO\"]\n", ["acp", "undo"]),
+  ("[package]\nname = \"a/b\"\n", [])
+] {
+  let step = \acc raw. {
+    let line = trim(raw)
+    if line == "" || startsWith(line, "#") then acc
+    else if startsWith(line, "[") then { inDeps: isDepsHeader(line), items: acc.items }
+    else if not acc.inDeps then acc
+    else {
+      let name = depName(line)
+      if name == "" then acc else { acc | items: acc.items ++ [name] }
+    }
+  }
+  foldl(step, { inDeps: false, items: [] }, split(toml, "\n")).items
+}
+
+pure func oddParts(parts: [string], idx: int, acc: [string]) -> [string] = match parts {
+  [] => acc,
+  p :: rest => oddParts(rest, idx + 1, if idx % 2 == 1 then acc ++ [trim(p)] else acc)
+}
+
+pure func has(x: string, xs: [string]) -> bool = any(\y. y == x, xs)
+
+pure func duplicates(xs: [string]) -> [string] {
+  let step = \acc x.
+    if has(x, acc.seen) then { acc | dups: if has(x, acc.dups) then acc.dups else acc.dups ++ [x] }
+    else { acc | seen: acc.seen ++ [x] }
+  foldl(step, { seen: [], dups: [] }, xs).dups
+}
+
+-- Backtick-quoted package names in README.md's "The first start downloads..." link.
+export pure func readmePackages(readme: string) -> Result[[string], string] {
+  let marker = "The first start downloads the AILANG packages `oma` is built on:"
+  match indexOf(readme, marker) {
+    None => Err("README.md is missing the package list sentence"),
+    Some(at) => {
+      let afterMarker = substring(readme, at + length(marker), length(readme))
+      match indexOf(afterMarker, "[") {
+        None => Err("README.md package list is missing '['"),
+        Some(open) => {
+          let afterOpen = substring(afterMarker, open + 1, length(afterMarker))
+          match indexOf(afterOpen, "](") {
+            None => Err("README.md package list is missing ']('"),
+            Some(close) => {
+              let inside = substring(afterOpen, 0, close)
+              let parts = split(inside, "`")
+              if count(parts) % 2 == 0 then Err("README.md package list has an unclosed backtick")
+              else {
+                let names = oddParts(parts, 0, [])
+                if count(names) == 0 || any(\s. s == "", names) then Err("README.md package list is empty or has a blank entry")
+                else Ok(names)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+-- Returns "" when the two lists match, or describes every difference.
+export pure func diffLists(toml: string, readme: string) -> string {
+  let want = dedup(tomlPackages(toml))
+  if count(want) == 0 then "ailang.toml has no [dependencies]"
+  else match readmePackages(readme) {
+    Err(e) => e,
+    Ok(got) => {
+      let missing = filter(\p. not has(p, got), want)
+      let extra = filter(\p. not has(p, want), dedup(got))
+      let dups = duplicates(got)
+      let notes = filter(\s. s != "", [
+        if count(missing) == 0 then "" else "missing from README.md: ${join(", ", missing)}",
+        if count(extra) == 0 then "" else "not in ailang.toml: ${join(", ", extra)}",
+        if count(dups) == 0 then "" else "duplicate in README.md: ${join(", ", dups)}"
+      ])
+      join("; ", notes)
+    }
+  }
+}
+
+pure func sampleToml() -> string = "[dependencies]\n\"sunholo/acp\" = \"0.2.0\"\n\"sunholo/undo\" = \"0.2.0\"\n"
+
+pure func sampleReadme(list: string) -> string = "Intro.\n\nThe first start downloads the AILANG packages `oma` is built on: [${list}](https://example.com).\n"
+
+test "matching lists pass regardless of order or line breaks" {
+  diffLists(sampleToml(), sampleReadme("`undo` and\n`acp`")) == ""
+}
+
+test "missing package in README fails" {
+  diffLists(sampleToml(), sampleReadme("`acp`")) == "missing from README.md: undo"
+}
+
+test "extra package in README fails" {
+  diffLists(sampleToml(), sampleReadme("`acp`, `undo` and `mcp_login`")) == "not in ailang.toml: mcp_login"
+}
+
+test "duplicate package in README fails" {
+  diffLists(sampleToml(), sampleReadme("`acp`, `acp` and `undo`")) == "duplicate in README.md: acp"
+}
+
+test "missing sentence in README fails" {
+  diffLists(sampleToml(), "No package list here.") == "README.md is missing the package list sentence"
+}
+
+test "unclosed backtick in README fails" {
+  diffLists(sampleToml(), sampleReadme("`acp`, `undo")) == "README.md package list has an unclosed backtick"
+}
+
+test "missing dependencies in ailang.toml fails" {
+  diffLists("[package]\nname = \"x\"\n", sampleReadme("`acp`")) == "ailang.toml has no [dependencies]"
+}
+
+export func main() -> () ! {FS, IO} {
+  match readFileResult("ailang.toml") {
+    Err(e) => { eprintln("readme_packages: could not read ailang.toml: ${e}"); exit(1) },
+    Ok(toml) => match readFileResult("README.md") {
+      Err(e) => { eprintln("readme_packages: could not read README.md: ${e}"); exit(1) },
+      Ok(readme) => {
+        let problem = diffLists(toml, readme)
+        if problem == "" then () else { eprintln("readme_packages: ${problem}"); exit(1) }
+      }
+    }
+  }
+}

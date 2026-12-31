@@ -439,8 +439,11 @@ Project instructions follow, from the repository root down to the current folder
 Commands, extensions and MCP servers get `PATH`, `HOME` and what compilers need of your environment, and nothing else, so none of your keys.
 To give them more, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. This is no sandbox: they can still read your files.
 
-The first start downloads the AILANG packages `oma` is built on: [`terminal_ui`, `openai_responses`,
-`anthropic_messages`, `coding_tools`, `compaction`, `extensions`, `gemini_messages`, `model_choice`, `new_harness`, `permissions`, `sessions`, `skills`, `background_jobs`, `mcp_apps`, `mcp_servers`, `mcp_login`, `questions`, `todo`, `subagents`, `tern_surface`, `undo` and `web_pages`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
+The first start downloads the AILANG packages `oma` is built on: [`a2ui`, `acp`, `agui`, `anthropic_messages`,
+`background_jobs`, `coding_tools`, `compaction`, `documents`, `extensions`, `gemini_messages`, `mcp_apps`,
+`mcp_servers`, `model_choice`, `new_harness`, `openai_responses`, `permissions`, `progress`, `questions`, `replay`,
+`sessions`, `skills`, `subagents`, `terminal_ui`, `tern_surface`, `todo`, `undo`, `usage`, `web_pages` and
+`worker_rpc`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
 
 Needs AILANG 1.10 or newer, `git`-style Unix tools (`sh`, `grep`, `find`), and Z3 for proofs.
 
