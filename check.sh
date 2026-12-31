@@ -12,7 +12,7 @@ case $what in all | static | tests) ;; *) echo "usage: ./check.sh [static | test
 # Interleave checks and inline tests in one queue so OMA_JOBS caps their combined load.
 static_jobs() {
   printf 'check %s\n' ohmyailang/*.ail docs/demo/*.ail tests/*.ail extensions/*.ail
-  for m in text policy session tools worker model loop main helpers compact rewind view ui brand tern agui acp own pages permit picking replay usage; do
+  for m in text policy session tools worker model loop main helpers compact rewind view ui brand tern agui acp own pages permit picking replay usage context; do
     echo "test ohmyailang/$m.ail"
   done
   for m in screen model take record; do echo "test docs/demo/$m.ail"; done

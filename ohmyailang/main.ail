@@ -26,7 +26,8 @@ import pkg/sunholo/extensions/hook (all as allHooks)
 import pkg/sunholo/extensions/run (call)
 import pkg/sunholo/compaction/room (Wanted)
 import ohmyailang/own as Own (agreed, keep, place, untold)
-import ohmyailang/loop (load as loadExtensions, turns, host, room)
+import ohmyailang/context as Context (shown)
+import ohmyailang/loop (load as loadExtensions, turns, host, room, toolsNow)
 import ohmyailang/model (Setup)
 import ohmyailang/permissions (rootOf)
 import pkg/sunholo/permissions/others (others)
@@ -230,7 +231,7 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
       (0, exts)
     },
     Some(("help", _)) => {
-      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/mcp  List the MCP servers, asking each what it offers. /login NAME signs in to one, /logout NAME forgets it." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/rewind  List your messages; /rewind N goes back to before one, with the files." :: "/compact  Leave old tool results out of what the model is sent." :: (if isSome(s.own) then ["/keep NAME  Keep a tool the model made, for every session."] else []) ++ commandList(exts))
+      notes(s.json, "/help  List the commands." :: "/skills  List the skills; /NAME and what to do uses one." :: "/todo  Show the model's to-do list." :: "/mcp  List the MCP servers, asking each what it offers. /login NAME signs in to one, /logout NAME forgets it." :: "/undo  Put back the files changed for your last message; /redo brings the changes back." :: "/rewind  List your messages; /rewind N goes back to before one, with the files." :: "/context  Show what the model is sent, by part, and how large each is; /context skills lists the skills one by one." :: "/compact  Leave old tool results out of what the model is sent." :: (if isSome(s.own) then ["/keep NAME  Keep a tool the model made, for every session."] else []) ++ commandList(exts))
       (0, exts)
     },
     Some(("keep", name)) => match s.own {
@@ -255,6 +256,10 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
     Some(("rewind", text)) => {
       let b = goBack(s, text)
       (if b.session == "" && trim(text) != "" then 1 else 0, exts)
+    },
+    Some(("context", word)) => {
+      notes(s.json, Context.shown(s.session, s.context, s.user, s.skills, toolsNow(s, exts), exts, word))
+      (0, exts)
     },
     Some(("compact", _)) => {
       let (_, saved) = room(s, exts, Wanted)
