@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import select
 
 import pytest
 
@@ -263,15 +264,11 @@ def test_commands(oma):
 
 
 def test_chat_sees_an_extension_added_from_outside(oma):
-    import time
     p = oma.start([{"say": "a"}, {"say": "b"}])
     p.stdin.write("one\n"), p.stdin.flush()
-    for _ in range(1000):
-        if oma.stub.seen:
-            break
-        time.sleep(0.05)
-    assert oma.stub.seen
-    time.sleep(1)
+    # Wait for the first reply before changing the extensions for the next turn.
+    assert select.select([p.stdout], [], [], limit(60))[0]
+    assert p.stdout.readline() == "a\n"
     (folder(oma) / "count.ail").write_text(COUNT)
     p.communicate("two\n", timeout=limit(60))
     assert "count_lines" not in tools(oma, 0) and "count_lines" in tools(oma, 1)
