@@ -16,14 +16,16 @@ each() {
 
 if [ "$what" != tests ]; then
   fail=0
-  ls ohmyailang/*.ail docs/demo/*.ail | each 'ailang check "{}"' || fail=1
+  ls ohmyailang/*.ail docs/demo/*.ail tests/*.ail | each 'ailang check "{}"' || fail=1
   ls extensions/*.ail | each 'AILANG_RELAX_MODULES=1 ailang check "{}"' || fail=1
   [ $fail = 0 ] || exit 1
   {
     for m in text policy session tools worker model loop main helpers compact rewind view ui brand tern agui acp own pages permit picking replay usage; do echo "ohmyailang/$m.ail"; done
     for m in screen model take record; do echo "docs/demo/$m.ail"; done
+    echo "tests/readme_packages.ail"
   } | each 'ailang test "{}"' || fail=1
   for m in policy; do echo "ohmyailang/$m.ail"; done | each 'ailang verify --strict "{}"' || fail=1
+  echo "tests/readme_packages.ail" | each 'ailang run --caps FS,IO --no-print --entry main "{}"' || fail=1
   [ $fail = 0 ] || exit 1
   [ "$what" = all ] || exit 0
 fi
