@@ -66,7 +66,7 @@ a job matches. `/skills` lists them, and `/name what to do` uses one directly. T
 
 `oma` reads `~/.oma/skills`, `~/.agents/skills` and `~/.claude/skills`, then `.agents/skills` and `.claude/skills` in the project. Yours come
 first, so a project can't replace one of them. The descriptions go to the model's provider with every message; many skills add
-some thousands of tokens. `--no-skills` leaves them out.
+some thousands of tokens. `/context skills` shows how many each one adds and which folder it is from, and `--no-skills` leaves them out.
 
 ## MCP servers
 
@@ -194,7 +194,7 @@ Set `NO_COLOR=1` for no colours, or `COLORTERM=truecolor` if your terminal has e
 | Up, Down | Earlier messages |
 | Ctrl-D | Leaves; `oma --resume` goes on later |
 
-Commands: `/help`, `/model`, `/effort`, `/new`, `/undo`, `/redo`, `/rewind`, `/compact`, `/quit`, and any from extensions.
+Commands: `/help`, `/model`, `/effort`, `/new`, `/undo`, `/redo`, `/rewind`, `/context`, `/compact`, `/quit`, and any from extensions.
 
 `--plain` chats line by line instead, as does a pipe. `--json` prints one JSON event per line, which is what the
 screen itself reads, so another program can show a run its own way.
@@ -303,6 +303,7 @@ Your messages and results the model hasn't seen yet always stay, whichever exten
 keeps everything, and the model can `recall` an old result. If the provider says a conversation is too long, `oma` makes
 room and tries again; if there is no room left to ask for a summary, it goes on without a new one and says so.
 
+`/context` shows what the model is sent: the conversation, skills, tools, instructions and `oma`'s own words, and about how many tokens each is.
 `/compact` leaves old results out now. For a local Ollama model without a `num_ctx` of its own, set `--context` below the size your server gives it.
 
 Your own messages are never shortened, so a conversation made mostly of those can still run out of room.
@@ -440,7 +441,7 @@ Commands, extensions and MCP servers get `PATH`, `HOME` and what compilers need 
 To give them more, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. This is no sandbox: they can still read your files.
 
 The first start downloads the AILANG packages `oma` is built on: [`a2ui`, `acp`, `agui`, `anthropic_messages`,
-`background_jobs`, `coding_tools`, `compaction`, `documents`, `extensions`, `gemini_messages`, `mcp_apps`,
+`background_jobs`, `coding_tools`, `compaction`, `context`, `documents`, `extensions`, `gemini_messages`, `mcp_apps`,
 `mcp_servers`, `model_choice`, `new_harness`, `openai_responses`, `permissions`, `progress`, `questions`, `replay`,
 `sessions`, `skills`, `subagents`, `terminal_ui`, `tern_surface`, `todo`, `undo`, `usage`, `web_pages` and
 `worker_rpc`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
@@ -458,7 +459,7 @@ oma new-harness tidy --about "You tidy folders." --without web,mcp
 ./tidy/tidy                      # start it
 ```
 
-You get a folder with one AILANG file of 260 to 440 lines that is yours to change, and only the packages you chose. It is a
+You get a folder with one AILANG file of 260 to 460 lines that is yours to change, and only the packages you chose. It is a
 smaller agent than `oma`, made from [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter),
 without the full screen. The command is a package too:
 [`new_harness`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/new-harness).

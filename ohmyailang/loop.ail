@@ -70,6 +70,9 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
   }
 }
 
+-- What the model is offered now, but for `recall`.
+export func toolsNow(s: Setup, exts: [Extension]) -> [ToolSchema] ! {FS} = withBuiltIns(builtIns(s), exts)
+
 func builtIns(s: Setup) -> [ToolSchema] ! {FS} = if s.mcpOnly then Offer.schemas(s.mcp.found, mostTools()) else Documents.offered(schemas(s.edit)) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.helper then [] else [Pages.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools())
 
 -- The extensions, and after them the tools the model made for itself. Only files that changed are read again.

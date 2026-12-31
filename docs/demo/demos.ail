@@ -300,6 +300,10 @@ pure func skills(p: Place) -> Demo = withFiles(small(p, line("/skills", 2500) ++
   use([words("skill", [("name", "release-notes")])]), say("**Fixed**\n\n- Three of an item now cost three times as much.\n")
 ]), [skill("release-notes", "Write release notes", "Group the changes under Added and Fixed.\nOne line each. Say what a user notices."), skill("review", "Review a change", "Look for bugs first.")])
 
+pure func context(p: Place) -> Demo = withFiles({ small(p, ask("What does cart.py do?") ++ line("/context", 5000) ++ line("/context skills", 3500), [
+  { use([words("read", [("path", "cart.py")])]) | tokensIn: 3900 }, { say("It adds up the prices in a cart.\n") | tokensIn: 4150 }
+]) | rows: 27 }, [skill("release-notes", "Write release notes. Use when a version is about to go out, or when someone asks what changed since the last one.", "Group the changes."), skill("review", "Review a change", "Look for bugs first."), ("AGENTS.md", "Keep functions short. Run python3 cart.py after a change.\n")])
+
 pure func todo(p: Place) -> Demo {
   let state = \n i. if i < n then "done" else if i == n then "doing" else "open"
   let plan = \n. use([list([("Find where the total is made", state(n, 0)), ("Multiply by the count", state(n, 1)), ("Run the check", state(n, 2))])])
@@ -344,12 +348,12 @@ assert total([]) == 0
 ")]))
 
 pure func newHarness(p: Place) -> Demo = shell(p, 22,
-  typed("oma new-harness") ++ [Until("What is it called?"), Rest(1000)] ++ flatMap(\a. line(a, 500), ["tidy", "You tidy folders.", "y", "n", "n", "y", "y", "y", "y", "y"])
+  typed("oma new-harness") ++ [Until("What is it called?"), Rest(1000)] ++ flatMap(\a. line(a, 500), ["tidy", "You tidy folders.", "y", "y", "n", "n", "y", "y", "y", "y", "y"])
   ++ [Until("./tidy/tidy"), Rest(1000)] ++ line("wc -l tidy/*.ail", 1000), [])
 
 export pure func parts() -> [(string, Place -> Demo)] = [
   ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("usage", usage), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
-  ("web_pages", webPages), ("documents", documents), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("todo", todo), ("questions", questions), ("permissions", permissions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
+  ("web_pages", webPages), ("documents", documents), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("context", context), ("todo", todo), ("questions", questions), ("permissions", permissions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
 ]
 
 -- ---- Compaction: not a recording, but how much of the conversation went to the model in each request ----

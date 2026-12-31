@@ -1,0 +1,43 @@
+module ohmyailang/context
+
+-- `/context`: what the model is sent, by part. sunholo/context works it out; this says where oma's skills and tools come from.
+import std/ai (ToolSchema)
+import std/fs (readFileResult)
+import std/list (find, flatMap, map)
+import std/option (Some, None)
+import std/result (Ok, Err)
+import std/string (join, startsWith, length, split, substring, trim)
+import pkg/sunholo/compaction/log (messages)
+import pkg/sunholo/context/parts (Instructions, counted, ofLog, ofPrompt, ofTools)
+import pkg/sunholo/context/table (detail, overview, words)
+import pkg/sunholo/extensions/file (Extension, findTool)
+import pkg/sunholo/skills/file (Skill)
+import ohmyailang/session (entries)
+
+pure func folderOf(dir: string) -> string tests [("/me/.claude/skills/a", "/me/.claude/skills"), ("", "")] { join("/", front(split(dir, "/"))) }
+
+pure func front(xs: [string]) -> [string] = match xs { [] => [], [_] => [], x :: rest => x :: front(rest) }
+
+pure func short(home: string, path: string) -> string tests [(("/me", "/me/a"), "~/a"), (("/me", "/mean/a"), "/mean/a")] { if startsWith(path, "${home}/") then "~${substring(path, length(home), length(path))}" else path }
+
+-- Where a skill comes from: global ones are there in every project.
+pure func origin(home: string, dir: string) -> string
+tests [(("/me", "/me/.claude/skills/a"), "global, from ~/.claude/skills"), (("/me", "/me/dev/x/.agents/skills/b"), "project, from ~/dev/x/.agents/skills"), (("/me", "/w/.agents/skills/b"), "project, from /w/.agents/skills")] {
+  let from = short(home, folderOf(dir))
+  if from == "~/.oma/skills" || from == "~/.agents/skills" || from == "~/.claude/skills" then "global, from ${from}" else "project, from ${from}"
+}
+
+-- `limit` is where oma starts to make room, and `word` is what follows /context.
+export func shown(session: string, limit: int, home: string, skills: [Skill], tools: [ToolSchema], exts: [Extension], word: string) -> [string] ! {FS} = match readFileResult(session) {
+  Err(e) => ["The session could not be read: ${e}"],
+  Ok(text) => {
+    let log = entries(text)
+    let prompt = join("", flatMap(\m. if m.role == "system" then [m.content] else [], messages(log)))
+    let whose = \n. match find(\s. s.name == n, skills) { Some(s) => origin(home, s.dir), None => "no longer there" }
+    let c = counted(ofLog(log) ++ map(\p. if p.group == Instructions then { p | name: short(home, p.name) } else p, ofPrompt(prompt, whose)) ++ ofTools(tools, \n. match findTool(exts, n) { Some(_) => "from extensions", None => "" }), log)
+    if trim(word) == "" then overview(c, limit) ++ ["The sizes of the parts are estimates. /context skills lists that part item by item; so do ${words()}."] else match detail(c, limit, trim(word)) {
+      [] => ["/context, or /context with one of: ${words()}."],
+      rows => rows
+    }
+  }
+}

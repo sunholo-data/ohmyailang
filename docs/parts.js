@@ -2,7 +2,7 @@
 // Each: name, a line for the map, what it does, what it may touch (from the types of what it exports), what the picture shows.
 window.GROUPS = [
   { id: 'start', title: 'Put one together', parts: [
-    ['new_harness', 'Makes a harness of your own from these', "Asks what you want in your harness and writes it: one AILANG file, yours to change. What you leave out is not in the code. It checks that the result compiles before it hands it over.", 'Env, FS, IO, Process', 'Eight questions, and a working harness of 404 lines.'],
+    ['new_harness', 'Makes a harness of your own from these', "Asks what you want in your harness and writes it: one AILANG file, yours to change. What you leave out is not in the code. It checks that the result compiles before it hands it over.", 'Env, FS, IO, Process', 'Nine questions, and a working harness of 425 lines.'],
   ] },
   { id: 'see', title: 'What you see', parts: [
     ['terminal_ui', 'Layout, Markdown and input boxes', 'Draws the screen: headings, lists, tables and code while the reply is still being written, with an input box below. What is finished goes into your terminal\'s own history.', 'IO', 'A reply in Markdown, drawn as it arrives.'],
@@ -27,6 +27,7 @@ window.GROUPS = [
     ['mcp_servers', 'MCP servers, local and remote', 'Gives the model the tools of MCP servers, from the same <code>mcp.json</code> other agents use. A server gets none of your keys unless you name them, and can answer with a card.', 'Clock, Env, FS, IO, Net, Process, Rand, SharedMem, Stream', 'A small weather server, and the card it sends.'],
     ['mcp_apps', 'Pages that MCP tools answer with', "Some tools answer with a small web page, such as sliders for a budget. It opens in your browser, shut off from everything but its own server. What it wants to say waits until you agree.", 'Clock, Env, FS, IO, Net, Process, Rand, Stream', 'A budget planner, one of the example apps of the MCP project, opened from <code>oma</code>.'],
     ['mcp_login', 'Signing in to MCP servers through the browser', 'Signs in to a remote MCP server through your browser and keeps the login fresh. It also works over <code>ssh</code>: paste the address your browser ended on.', 'Clock, Env, FS, IO, Net, Process, Rand', 'Signing in to a test service on this machine.'],
+    ['context', 'What the model is sent, by part', 'Shows what fills the context: the conversation, each skill, each tool, each instructions file and the harness\'s own words. The total is what the model\'s provider counted; the parts are estimates.', '', 'After one question, by part and then skill by skill.'],
     ['skills', 'Instructions opened only when needed', 'A skill is a folder with instructions for one kind of job. The model sees only names and descriptions, and opens one when a job matches. The files are the same as Claude Code\'s.', 'FS', 'Two skills, and the model opens the one that fits.'],
   ] },
   { id: 'together', title: 'Several things at once', parts: [

@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.10.0",
-  "generated_at": "2026-12-30T14:48:08.15326Z",
+  "generated_at": "2026-12-31T07:04:03.646697Z",
   "generator": "ailang lock v1.10.0",
   "packages": [
     {
@@ -264,6 +264,21 @@
     },
     {
       "ailang": ">=1.7.0",
+      "content_hash": "sha256:8920f927aae8a3d8ea9dee492892924e3ce34a2295829533681de5ed4703df49",
+      "effects": [
+        "IO"
+      ],
+      "exports": [
+        "sunholo/context/parts",
+        "sunholo/context/table"
+      ],
+      "interface_hash": "sha256:24fbd9ca1dedaee89bfca69da6d7176c295d5d4e7e62f839885ae08bb5de4ca9",
+      "name": "sunholo/context",
+      "source": "registry",
+      "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.7.0",
       "content_hash": "sha256:bd05f112e23c5449e4a48a3f4a3f0bbe933b3b9a582ece1b51d30c3833c53eee",
       "effects": [
         "FS",
@@ -498,7 +513,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:11ad93e6fa5d151b6d258ead9ea6932049655a1f8eba3c84d868900b827b2acd",
+      "content_hash": "sha256:c7e160540d3f9f806b3dcf86d53815e0f46575d16e4d94389bb13ebc55b86935",
       "effects": [
         "Env",
         "FS",
@@ -513,7 +528,7 @@
       "interface_hash": "sha256:e4532124e29de65f204a8cf3f5443aa3c455fb6d1feac8c12b7932eeb1ebea84",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.8.2"
+      "version": "0.9.0"
     },
     {
       "ailang": ">=1.7.0",
