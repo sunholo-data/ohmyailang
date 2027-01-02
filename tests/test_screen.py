@@ -312,6 +312,19 @@ def test_model_text_cannot_draw(oma, screen):
     assert "λ go" in s.now() and s.term.title == ""
 
 
+def test_direction_marks_are_visible_for_approval_and_filtered_from_output(oma, screen):
+    output = "left\x0e\x85\u2066right"
+    (oma.dir / "bad.txt").write_text(output + "\n")
+    command = "cat bad.txt # x\u202ey\u2069"
+    s = screen([{"tools": [["bash", {"command": command}]]}, {"say": "all done"}], "--ask")
+    s.type("go").enter().wait("Allow?")
+    assert "x[U+202E]y[U+2069]" in s.now()
+    s.type("y").enter().wait("all done")
+    assert "leftright" in s.all()
+    assert all(c.encode() not in s.raw for c in "\x0e\x85\u2066\u202e\u2069")
+    assert output in oma.results()[0]  # Only the display changes.
+
+
 def test_the_context_limit_reaches_each_run(oma, screen):
     (oma.dir / "a").write_text("line\n" * 2000)
     s = screen([{"tools": [["read", {"path": "a"}]]}, {"tools": [["bash", {"command": "true"}]], "in": 500}, {"tools": [["bash", {"command": "true"}]], "in": 7000}, {"say": "noted", "in": 7000}, {"say": "fine now"}], "--context", "6000")

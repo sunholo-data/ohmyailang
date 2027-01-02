@@ -35,6 +35,7 @@ import pkg/sunholo/terminal_ui/input_box (Input, insert, erase, delete, move, bo
 import pkg/sunholo/terminal_ui/status as Status (Busy, Failed, Finished, Gone, Permission, Resting, Status, Waiting, report)
 import ohmyailang/permit (askFromNowOn, folderOf)
 import ohmyailang/report (offersOf)
+import ohmyailang/text (permissionText, printable)
 import ohmyailang/permissions (command as permissionsSay)
 import pkg/sunholo/permissions/relay as Relay (reply)
 import pkg/sunholo/permissions/rule (Always, Answer, Everywhere, No, Once, Project, Session, Span, answer, spanWords)
@@ -113,7 +114,7 @@ pure func pickRows(u: Ui) -> [string] = match (u.pick, u.asked) {
     let row = \at. match nth(rows, at) {
       None => [],
       Some(r) => {
-        let line = "${if many then (if at == k.row then "› " else "  ") else "  "}${if r.name == "" then "" else "${plain(r.name)}:  "}${join("  ", map(mark, r.items))}"
+        let line = "${if many then (if at == k.row then "› " else "  ") else "  "}${if r.name == "" then "" else "${plain(permissionText(r.name))}:  "}${join("  ", map(mark, r.items))}"
         map(\l. if at == k.row then gold(l) else dim(l), wrap(line, edge(u)))
       }
     }
@@ -241,7 +242,8 @@ pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = m
     (None, _) if isSome(u.page) && isSome(getString(j, "asked")) => ({ u | hasQuestions: true }, out),
     (None, _) if isSome(getString(j, "todo")) => (match parse(getOrElse(getString(j, "todo"), "")) { Ok(items) => { u | todo: items }, Err(_) => u }, out),
     (None, _) if isSome(getString(j, "permission")) => {
-      let q = { id: getOrElse(getString(j, "permission"), ""), what: getOrElse(getString(j, "what"), ""), offers: offersOf(j) }
+      let offers = map(\o. { o | shown: permissionText(o.shown), note: permissionText(o.note) }, offersOf(j))
+      let q = { id: getOrElse(getString(j, "permission"), ""), what: permissionText(getOrElse(getString(j, "what"), "")), offers: offers }
       ({ u | asked: u.asked ++ [q], pick: if listLength(u.asked) == 0 then picksFor([q]) else u.pick }, if listLength(u.asked) == 0 then out ++ [asking(q)] else out)
     },
     (None, _) if isSome(getString(j, "card")) => (u, out ++ [Shown(getOrElse(getString(j, "card"), ""), getOrElse(getArray(j, "messages"), []))]),
@@ -251,10 +253,10 @@ pure func hear(state: (Ui, [Piece]), seconds: int, j: Json) -> (Ui, [Piece]) = m
     (Some(name), Some(doing)) => (helping(u, name, doing), out),
     (Some(_), None) => ({ u | tokensIn: u.tokensIn + getOrElse(getInt(j, "in"), 0), tokensOut: u.tokensOut + getOrElse(getInt(j, "out"), 0) }, out),
     _ => match (getString(j, "text"), getString(j, "tool"), getString(j, "result"), getString(j, "note")) {
-    (Some(t), _, _, _) => (u, out ++ [Words(t)]),
-    (_, Some(what), _, _) => (u, out ++ [Call(what, getOrElse(getString(j, "effects"), ""), getOrElse(getString(j, "change"), ""))]),
-    (_, _, Some(r), _) => ({ u | helpers: [] }, out ++ [Result(r, getOrElse(getInt(j, "lines"), 0))]),
-    (_, _, _, Some(n)) => (u, out ++ [Note(n)]),
+    (Some(t), _, _, _) => (u, out ++ [Words(printable(t))]),
+    (_, Some(what), _, _) => (u, out ++ [Call(printable(what), printable(getOrElse(getString(j, "effects"), "")), printable(getOrElse(getString(j, "change"), "")))]),
+    (_, _, Some(r), _) => ({ u | helpers: [] }, out ++ [Result(printable(r), getOrElse(getInt(j, "lines"), 0))]),
+    (_, _, _, Some(n)) => (u, out ++ [Note(printable(n))]),
     _ => match (getInt(j, "in"), getInt(j, "exit")) {
       (Some(n), _) => {
         let wrote = getOrElse(getInt(j, "out"), 0)
@@ -669,7 +671,7 @@ func history(path: string) -> [Piece] ! {FS} = match load(path) {
   Err(_) => [],
   Ok(s) => {
     let spoken = filter(\m. m.content != "" && not startsWith(m.content, "<harness>") && (m.role == "user" || m.role == "assistant"), s.messages)
-    flatMap(\m. if m.role == "user" then [Said(m.content)] else [Words(m.content), Ended(false, "", 0)], if listLength(spoken) > 10 then drop(listLength(spoken) - 10, spoken) else spoken)
+    flatMap(\m. if m.role == "user" then [Said(m.content)] else [Words(printable(m.content)), Ended(false, "", 0)], if listLength(spoken) > 10 then drop(listLength(spoken) - 10, spoken) else spoken)
   }
 }
 
