@@ -482,11 +482,12 @@ oma new-harness --from fair-recipe --again    # after a change to the recipe
   fitting the code to the old ones doesn't help. `NAME/EXAMINED.md` has what was tried. It costs about a cent with a small model. If an example gets you wrong, say so, and it writes others.
   Tools that run programs or use the network can't be examined yet, and are listed as such. The command below asks no model, so it examines nothing.
 - **`can` is what it is able to do** with built-in tools: `read`, `write`, `run`. What you leave out isn't there, whatever its model is told. Its own tools may touch what their types say.
-- **`parts`** are the questions `oma new-harness` asks. `model` is the one to start with.
+- **`parts`** are the questions `oma new-harness` asks: `permissions`, `documents`, `web`, `mcp`, `helpers`, `skills`, `todo`, `questions`, `undo`, `jobs` (commands in the background),
+  `circles` (it is told when it goes in circles), `context` and `usage` (the commands `/context` and `/usage`). Background jobs are commands, so they need `run` in `can`. `model` is the one to start with.
 
 Every harness has its `harness.json`, so you can share it, or start the next one from it. Read a recipe from somebody else before you build it: it is a program.
 
-You get a folder with one AILANG file of 260 to 460 lines that is yours to change, and only the packages you chose. It is a
+You get a folder with one AILANG file of 260 to 570 lines that is yours to change, and only the packages you chose. It is a
 smaller agent than `oma`, made from [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter),
 without the full screen. The command is a package too:
 [`new_harness`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/new-harness).

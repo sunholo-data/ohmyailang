@@ -29,6 +29,10 @@ What the person asked for: $ARGUMENTS
    | `todo` | a to-do list it keeps |
    | `questions` | asks the person to choose |
    | `undo` | `/undo`, `/redo` and `/rewind` |
+   | `jobs` | long commands run in the background while it chats; needs `run` in `can` |
+   | `circles` | it is told when it keeps reading the same things and changes nothing: for long work |
+   | `context` | `/context`, for the person: what fills the conversation |
+   | `usage` | `/usage`, for the person: the tokens used and about what they cost |
 
    It always has a chat and saved conversations.
 3. **Write down what it promises, before any code,** in `NAME-recipe/promises.json`. Take each promise from the person's own words, and say what holds it:
