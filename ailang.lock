@@ -1,6 +1,6 @@
 {
   "ailang_version": "v1.10.0",
-  "generated_at": "2027-01-02T12:51:51.891789Z",
+  "generated_at": "2027-01-02T14:58:08.263572Z",
   "generator": "ailang lock v1.10.0",
   "packages": [
     {
@@ -514,7 +514,7 @@
     },
     {
       "ailang": ">=1.7.0",
-      "content_hash": "sha256:c735beeca1f5db0050d55b9f1228fe6562e471b376516a7bce6fc187cda8a775",
+      "content_hash": "sha256:8bee264ef07baad4f1549c2c511136645c92e993e4ff473610830f28733447dd",
       "effects": [
         "Env",
         "FS",
@@ -530,7 +530,7 @@
       "interface_hash": "sha256:572df3cff5a39b83a7eb1aba4f7f3d545f1216c9c672274b4aba6ca1d826f7fb",
       "name": "sunholo/new_harness",
       "source": "registry",
-      "version": "0.10.0"
+      "version": "0.12.0"
     },
     {
       "ailang": ">=1.7.0",
@@ -588,6 +588,24 @@
       "name": "sunholo/progress",
       "source": "registry",
       "version": "0.1.0"
+    },
+    {
+      "ailang": ">=1.7.0",
+      "content_hash": "sha256:952a9dd79309ad17b7b38fd21d407a88285bb0fa496fd691a5b0d8062edafc60",
+      "effects": [
+        "FS",
+        "IO",
+        "Process"
+      ],
+      "exports": [
+        "sunholo/promises/check",
+        "sunholo/promises/examiner",
+        "sunholo/promises/promise"
+      ],
+      "interface_hash": "sha256:3d64b20ed8c4c26f2fd2c87776a1d75a9257518d2821785c089a322f87e917cb",
+      "name": "sunholo/promises",
+      "source": "registry",
+      "version": "0.2.0"
     },
     {
       "ailang": ">=1.3.0",

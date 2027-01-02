@@ -115,6 +115,9 @@ class Stub:
                 if self.path == "/v1/projects/p/locations/global/interactions":
                     assert self.headers["Authorization"] == "Bearer sk-test" and not self.headers["x-goog-api-key"] and body["store"] is False and body["model"].startswith("gemini-")
                     return self.answer(200, "text/event-stream", gemini(turn, i), turn.get("pace", 0))
+                if self.path == "/api/chat":  # Ollama's own way, which AILANG uses when there are no tools
+                    last = {"model": "stub", "message": {"role": "assistant", "content": turn.get("say", "")}, "done": True, "done_reason": "stop", "prompt_eval_count": turn.get("in", 100), "eval_count": 10}
+                    return self.answer(200, "application/x-ndjson", json.dumps(last).encode() + b"\n")
                 calls = [{"index": k, "id": f"call_{i}_{k}", "type": "function",
                           "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a)}}
                          for k, (n, a) in enumerate(turn.get("tools", []))]

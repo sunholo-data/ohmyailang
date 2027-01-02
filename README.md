@@ -443,7 +443,7 @@ To give them more, name it: `OMA_KEEP="GH_TOKEN SSH_AUTH_SOCK"`. This is no sand
 
 The first start downloads the AILANG packages `oma` is built on: [`a2ui`, `acp`, `agui`, `anthropic_messages`,
 `background_jobs`, `coding_tools`, `compaction`, `context`, `documents`, `extensions`, `gemini_messages`, `mcp_apps`,
-`mcp_servers`, `model_choice`, `new_harness`, `openai_responses`, `permissions`, `progress`, `questions`, `replay`,
+`mcp_servers`, `model_choice`, `new_harness`, `openai_responses`, `permissions`, `progress`, `promises`, `questions`, `replay`,
 `sessions`, `skills`, `subagents`, `terminal_ui`, `tern_surface`, `todo`, `undo`, `usage`, `web_pages` and
 `worker_rpc`](https://github.com/sunholo-data/ailang-packages#harness-packages). To build your own agent from them, see [below](#build-your-own-harness).
 
@@ -466,15 +466,21 @@ the harness is, and builds it:
 ```
 fair-recipe/harness.json      { "name": "fair", "about": "You split bills. ...", "can": [], "parts": [] }
 fair-recipe/tools/split.ail   its tools, in AILANG
+fair-recipe/promises.json     what it promises, and what holds each promise, if you like
 ```
+
+You can build a recipe yourself too:
 
 ```sh
 oma new-harness --from fair-recipe            # makes fair/, which runs without oma
 oma new-harness --from fair-recipe --again    # after a change to the recipe
 ```
 
-- **Its tools are tried first.** Each must pass its own tests, and Z3 looks for an input that breaks its contracts. If one fails, nothing is made, and the model is told which input did it. Tests are only as good as
-  what they ask, so read them: a model can write tests that say little.
+- **Its tools are tried first.** Each must pass its own tests, and Z3 looks for an input that breaks its contracts. If one fails, nothing is made, and the model is told which input did it.
+- **Then someone else examines them.** A model can write tests that say little, so `oma` asks a fresh one that sees your words and the tools' names and arguments, but not the code. It makes up
+  examples, they are run for real in a folder the tools can't leave, and the answers are marked as right, an honest refusal or wrong. If one is wrong, nothing is made. After a change there are new examples, so
+  fitting the code to the old ones doesn't help. `NAME/EXAMINED.md` has what was tried. It costs about a cent with a small model. If an example gets you wrong, say so, and it writes others.
+  Tools that run programs or use the network can't be examined yet, and are listed as such. The command below asks no model, so it examines nothing.
 - **`can` is what it is able to do** with built-in tools: `read`, `write`, `run`. What you leave out isn't there, whatever its model is told. Its own tools may touch what their types say.
 - **`parts`** are the questions `oma new-harness` asks. `model` is the one to start with.
 

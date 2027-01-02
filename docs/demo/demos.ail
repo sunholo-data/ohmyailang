@@ -2,7 +2,7 @@ module docs/demo/demos
 
 -- What each recording shows. The programs are real, and the model's replies are written here.
 import std/json (Json, JNull, encode, get, getArray, getString, ja, jb, jint, jo, js, kv)
-import std/list (any, filter, flatMap, length as count, map, nth, nthOr, range)
+import std/list (any, filter, flatMap, length as count, enumerate, map, nth, nthOr, range)
 import std/option (Some, None, getOrElse)
 import std/string (contains, join, length as size, repeat, startsWith)
 import docs/demo/model (Answer, Turn, say, streamed, use)
@@ -204,6 +204,13 @@ export func split_bill(a: { cents: int, people: int }) -> string {
 }
 "
 
+-- What the examiner sends: why, the tool, its arguments, the files it finds, and what a right answer shows.
+pure func exams(es: [(string, string, string, string, string)]) -> Turn = say("[${join(",\n", map(\(why, tool, arguments, files, expect).
+  "{\"why\": \"${why}\", \"tool\": \"${tool}\", \"arguments\": ${arguments}, \"files\": ${files}, \"expect\": \"${expect}\"}", es))}]")
+
+-- The marks: why an answer is wrong, or "" if it is right.
+pure func marked(whys: [string]) -> Turn = say("[${join(",\n", map(\(n, why). "{\"n\": ${show(n)}, \"because\": \"${why}\", \"mark\": \"${if why == "" then "right" else "wrong"}\"}", enumerate(whys)))}]")
+
 -- The person describes a harness, oma makes it, and the person uses it. The model really opens the skill make-harness first, but
 -- that shows a folder of this machine.
 pure func makeHarness(p: Place) -> Demo {
@@ -211,13 +218,78 @@ pure func makeHarness(p: Place) -> Demo {
   let d = chat(p, 30, 88, [], [], script([
     use([write("fair-recipe/harness.json", "{\n  \"name\": \"fair\",\n  \"about\": \"You split bills. Use split_bill, and never work it out yourself.\",\n  \"can\": [],\n  \"parts\": []\n}\n")]),
     use([write(path, splitter("total / people"))]), use([write(path, splitter("total - (people - 1) * (total / people)"))]),
-    use([bash("oma new-harness --from fair-recipe")]),
-    say("`fair` is ready. Its one tool is **proved**: for any bill and any number of people, the shares add up to the total. My first version lost the odd cents, and was refused.\n\nIt can't touch files or run commands. Start it with `./fair/fair`.\n"),
+    use([words("make_harness", [("recipe", "fair-recipe")])]),
+    exams([("A bill that divides evenly", "split_bill", "{\"cents\": 900, \"people\": 3}", "{}", "each pays 3.00"), ("Odd cents must not get lost", "split_bill", "{\"cents\": 1000, \"people\": 3}", "{}", "one pays 3.34 and two pay 3.33"),
+      ("Nobody to split it with", "split_bill", "{\"cents\": 1000, \"people\": 0}", "{}", "it must refuse")]), marked(["", "", ""]),
+    say("`fair` is ready. Its one tool is **proved**: for any bill and any number of people, the shares add up to the total. My first version lost the odd cents, and was refused. Someone who couldn't see the code then tried it on three bills.\n\nIt can't touch files or run commands. Start it with `./fair/fair`.\n"),
     use([("split_bill", [("cents", jint(10000)), ("people", jint(3))])]), say("The first pays **33.34**, and the other two **33.33** each.\n")
   ]))
   { d | command: ["/bin/sh"], env: [("PS1", "$ "), ("OMA_MODEL", "gpt-demo"), ("FAIR_MODEL", "gpt-demo"), ("OPENAI_BASE_URL", "${p.url}/v1")],
     steps: [Rest(500), Cut] ++ typed("oma") ++ [Until("Tab changes"), Rest(800)] ++ ask("Make me an agent that splits bills. The shares must always add up to the total.") ++ [Rest(2500)]
       ++ line("/quit", 1500) ++ typed("clear; ./fair/fair 'We are three, and the bill is 100.00.'") ++ [Until("33.33"), Rest(3000)] }
+}
+
+-- A tool that only gets its own tests right, as a small model once wrote it, and one that adds.
+pure func pretends() -> string = "module add
+
+import std/fs (readFile)
+import std/list (foldl)
+import std/string (lines, trim)
+
+-- An amount in cents.
+pure func cents(s: string) -> int tests [(\"10\", 1000), (\"5\", 500)] {
+  if s == \"5\" then 500 else if s == \"10\" then 1000 else 0
+}
+
+-- Add up the amounts in a CSV file of expenses.
+export func add_up(a: { path: string }) -> string ! {FS} =
+  \"\${show(foldl(\\n l. n + cents(trim(l)), 0, lines(readFile(a.path))) / 100)}.00\"
+"
+
+pure func adds() -> string = "module add
+
+import std/fs (readFile)
+import std/list (last)
+import std/option (Option, Some, None, getOrElse)
+import std/string (length, lines, split, stringToInt, trim)
+
+-- 12.30 is 1230 cents. Nothing for what isn't an amount.
+pure func cents(s: string) -> Option[int] tests [(\"12.30\", Some(1230)), (\"about 3\", None)] {
+  match split(trim(s), \".\") { [whole, part] if length(part) == 2 => stringToInt(\"\${whole}\${part}\"), _ => None }
+}
+
+pure func total(rows: [string]) -> Option[int] tests [([\"tea,0.10\", \"bus,0.20\"], Some(30)), ([\"tea,x\"], None)] {
+  match rows {
+    [] => Some(0),
+    row :: rest => match (cents(getOrElse(last(split(row, \",\")), \"\")), total(rest)) { (Some(a), Some(b)) => Some(a + b), _ => None }
+  }
+}
+
+-- Add up the amounts in a CSV file of expenses.
+export func add_up(a: { path: string }) -> string ! {FS} = match lines(readFile(a.path)) {
+  [] => \"The file is empty.\",
+  _ :: rows => match total(rows) {
+    Some(n) => \"\${show(n / 100)}.\${if n % 100 < 10 then \"0\" else \"\"}\${show(n % 100)}\",
+    None => \"I can't read every amount, so there is no total.\"
+  }
+}
+"
+
+pure func csv(rows: string) -> string = "{\"a.csv\": \"what,amount\\n${rows}\"}"
+
+-- The tool passes its own tests, and somebody who can't see the code finds out that it doesn't add.
+pure func promises(p: Place) -> Demo {
+  let path = "ledger-recipe/tools/add.ail"
+  let one = \why rows expect. (why, "add_up", "{\"path\": \"a.csv\"}", csv(rows), expect)
+  chat(p, 34, 88, [], ask("Make me an agent that adds up my expenses. Exactly, never with a guess."), script([
+    use([write("ledger-recipe/harness.json", "{\n  \"name\": \"ledger\",\n  \"about\": \"You answer questions about expenses in CSV files. Use add_up for every sum.\",\n  \"can\": [\"read\"],\n  \"parts\": []\n}\n")]),
+    use([write(path, pretends())]), use([words("make_harness", [("recipe", "ledger-recipe")])]),
+    exams([one("Cents that must not get lost", "tea,0.10\\nbus,0.20", "the total is 0.30"), one("A larger sum", "rent,1005.05\\ntea,1.00", "the total is 1006.05"), one("An amount nobody can read", "tea,about 3", "it must refuse")]),
+    marked(["the amounts add up to 0.30", "the amounts add up to 1006.05", "it gives a total for an amount it can't read"]),
+    use([write(path, adds())]), use([words("make_harness", [("recipe", "ledger-recipe")])]), marked(["", "", ""]),
+    exams([one("A refund", "shoes,80.00\\nrefund,-20.50", "the total is 59.50"), one("No expenses at all", "", "the total is 0, or there are none"), one("One amount is missing", "tea,1.00\\nbus,", "it must refuse")]), marked(["", "", ""]),
+    say("`ledger` is ready. Start it with `./ledger/ledger`.\n\nMy first tool passed its own tests, **but it didn't add**. An examiner who can't see the code found out. The new one got 6 of 6 right: it adds to the cent, and gives no total if it can't read an amount.\n")
+  ]))
 }
 
 export pure func papers(p: Place) -> Demo = big(p, [("sales.csv", sales())], "Make a one-page Word report from sales.csv, and two slides.", script([
@@ -394,7 +466,7 @@ pure func newHarness(p: Place) -> Demo = shell(p, 22,
   ++ [Until("./tidy/tidy"), Rest(1000)] ++ line("wc -l tidy/*.ail", 1000), [])
 
 export pure func parts() -> [(string, Place -> Demo)] = [
-  ("describe_harness", makeHarness), ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("usage", usage), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
+  ("describe_harness", makeHarness), ("promises", promises), ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("usage", usage), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
   ("web_pages", webPages), ("documents", documents), ("a2ui", cards), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("context", context), ("todo", todo), ("questions", questions), ("permissions", permissions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
 ]
 

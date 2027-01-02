@@ -4,6 +4,7 @@
 window.GROUPS = [
   { id: 'start', title: 'Put a harness together', parts: [
     ['new_harness', 'Makes a harness of your own from these', "Asks what you want in your harness and writes it: one AILANG file, yours to change. Or it builds one from a recipe, a short <code>harness.json</code> with tools beside it, which you or a model can write. Each tool must pass its tests and keep its contracts first. What you leave out is not in the code.", 'Env, FS, IO, Process', 'Nine questions, and a working harness of 425 lines.', ['describe_harness', 'Described in words. The first tool loses the odd cents, and is refused.']],
+    ['promises', 'Finds out if a tool does what was asked', "A model that writes a tool also writes its tests, and can fool itself. This has the words for an examiner that sees the request and not the code: it makes up examples, they are run for real, and the answers are marked as right, an honest refusal or wrong. What a harness promises can also be written down, with a contract or a limit to hold it.", 'FS, IO, Process', "The first tool passes its own tests, but it doesn't add. The examiner finds out, and the second one gets 6 of 6 right."],
   ] },
   { id: 'see', title: 'What you see', parts: [
     ['terminal_ui', 'Layout, Markdown and input boxes', 'Draws the screen: headings, lists, tables and code while the reply is still being written, with an input box below. What is finished goes into your terminal\'s own history.', 'IO', 'A reply in Markdown, drawn as it arrives.'],

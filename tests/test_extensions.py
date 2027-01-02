@@ -77,7 +77,7 @@ def test_bad_extensions_say_what_is_wrong(oma):
     assert oma([{"say": "ok"}], "hi") == 0
     assert "f needs a comment" in oma.err and "g must take one record" in oma.err
     assert "extension c was not loaded" in oma.err and "it exports no functions" in oma.err
-    assert len(tools(oma)) == 11
+    assert len(tools(oma)) == 12
 
 
 def test_an_extension_can_replace_a_built_in_and_is_removed_with_its_file(oma):
@@ -90,7 +90,7 @@ def test_an_extension_can_replace_a_built_in_and_is_removed_with_its_file(oma):
     mine, rm, builtin = oma.results()
     assert mine == "mine x" and "extension mine was removed" in rm and builtin == "no matches"
     assert tools(oma, 0)["grep"]["description"] == "My search." and tools(oma, 1)["grep"]["description"] != "My search."
-    assert len(oma.stub.seen[0]["tools"]) == 11
+    assert len(oma.stub.seen[0]["tools"]) == 12
 
 
 def test_on_call_can_refuse(oma):

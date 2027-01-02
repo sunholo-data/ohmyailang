@@ -53,7 +53,7 @@ func objection(h: Host, exts: [Extension], tool: string, text: string) -> string
   o.why
 }
 
-type Watch = { host: Host, exts: [Extension], on: bool, json: bool }
+type Watch = { host: Host, exts: [Extension], on: bool, json: bool, quiet: bool }
 
 -- The reply so far, for the rules: the text, and each tool call with its name. `stop` is why a rule stopped it.
 type Part = { at: int, tool: string, text: string, escaped: bool }
@@ -92,7 +92,7 @@ func show1(w: Watch, l: Live, e: StreamEvent) -> (Live, bool) ! {IO, FS, Process
     Err(_) => (l, true),
     Ok(j) => match (getString(j, "text"), getString(j, "tool"), getString(j, "arguments")) {
       (Some(t), _, _) => {
-        piece(w.json, t)
+        if w.quiet then () else piece(w.json, t)
         if w.on then seen(w, l, 0 - 1, t) else (l, true)
       },
       (_, Some(name), _) => ({ l | parts: { at: getOrElse(getInt(j, "at"), 0), tool: name, text: "", escaped: false } :: l.parts }, true),
@@ -140,10 +140,15 @@ else (if provider(s.model) == "vertex" then googleSignIn() else ["--caps", "IO,F
 
 pure func workerFile(s: Setup) -> string = if provider(s.model) == "" then "worker" else "worker_direct"
 
-export func ask(s: Setup, host: Host, exts: [Extension], mayStop: bool, tools: [ToolSchema]) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
+export func ask(s: Setup, host: Host, exts: [Extension], mayStop: bool, tools: [ToolSchema]) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} =
+  replyTo(s, { host: host, exts: exts, on: mayStop && watches(exts), json: s.json, quiet: false }, tools)
+
+-- Asks about the session `s` names, without tools. The person doesn't see the reply arrive.
+export func askQuietly(s: Setup, host: Host) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} = replyTo(s, { host: host, exts: [], on: false, json: s.json, quiet: true }, [])
+
+func replyTo(s: Setup, w: Watch, tools: [ToolSchema]) -> Result[Reply, Failure] ! {IO, FS, Process, Stream} {
   let reply = "${s.session}.reply"
   let _ = removeFileResult(reply)
-  let w = { host: host, exts: exts, on: mayStop && watches(exts), json: s.json }
   let toolFile = "${s.session}.tools"
   let _ = writeFileResult(toolFile, encodeSchemas(tools))
   let args = encode(jo([kv("session", js(s.session)), kv("reply", js(reply)), kv("model", js(s.model)), kv("effort", js(s.effort)), kv("tools", js(toolFile)), kv("url", js(s.url))]))
