@@ -158,8 +158,8 @@ def test_cut_off_reply_is_not_success(oma):
 
 
 def test_model_text_cannot_drive_the_terminal(oma):
-    assert oma([{"say": "a\x1b]0;title\x07b"}], "go") == 0
-    assert "\x1b" not in oma.out and "\x07" not in oma.out
+    assert oma([{"say": "a\x1b]0;title\x07\x0e\x7f\x9f\u202eb مرحبا שלום 日本語 👩‍💻"}], "go") == 0
+    assert oma.out.strip() == "a]0;titleb مرحبا שלום 日本語 👩‍💻"
 
 
 def test_runs_through_a_link(oma, tmp_path):

@@ -1,6 +1,8 @@
 module ohmyailang/text
 
 -- Making text safe to match and to print. Pure.
+import std/regex (compile, replaceAll)
+import std/result (Ok, Err)
 import std/string (replaceMany)
 
 -- Tool arguments as they arrive are unfinished JSON. This is near enough to the real text to match against.
@@ -12,7 +14,26 @@ export pure func unescaped(s: string) -> string tests [
 
 -- Text from models, files and commands must not be able to drive the terminal.
 export pure func printable(s: string) -> string tests [
-  ("a\u{1B}[31mb", "a[31mb"), ("x\ry\u{7}", "xy"), ("tab\tline\n", "tab\tline\n")
+  ("a\u{1B}[31mb", "a[31mb"), ("x\ry\u{7}", "xy"),
+  ("\u{0}\u{8}\t\n\u{B}\u{E}\u{1F} ", "\t\n "),
+  ("~\u{7F}\u{80}\u{9B}\u{9F}\u{A0}", "~\u{A0}"),
+  ("a\u{202A}b\u{202E}c\u{2066}d\u{2069}", "abcd"),
+  ("مرحبا שלום 日本語 👩‍💻", "مرحبا שלום 日本語 👩‍💻")
 ] {
-  replaceMany(s, [("\u{1B}", ""), ("\r", ""), ("\u{7}", ""), ("\u{8}", ""), ("\u{9B}", ""), ("\u{9D}", ""), ("\u{90}", "")])
+  match compile("[\\x00-\\x08\\x0B-\\x1F\\x7F-\\x9F\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]") {
+    Ok(pattern) => replaceAll(pattern, s, ""),
+    Err(_) => ""
+  }
+}
+
+-- Show hidden direction changes before asking someone to approve a command.
+export pure func permissionText(s: string) -> string tests [
+  ("a\u{202E}b\u{E}\u{2069}", "a[U+202E]b[U+2069]")
+] {
+  printable(replaceMany(s, [
+    ("\u{202A}", "[U+202A]"), ("\u{202B}", "[U+202B]"), ("\u{202C}", "[U+202C]"),
+    ("\u{202D}", "[U+202D]"), ("\u{202E}", "[U+202E]"),
+    ("\u{2066}", "[U+2066]"), ("\u{2067}", "[U+2067]"),
+    ("\u{2068}", "[U+2068]"), ("\u{2069}", "[U+2069]")
+  ]))
 }

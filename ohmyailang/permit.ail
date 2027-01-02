@@ -19,7 +19,7 @@ import pkg/sunholo/permissions/relay as Relay (reply, wait)
 import pkg/sunholo/permissions/rule (Always, Answer, Changes, Deed, Free, Go, No, Once, Project, Put, Question, Refuse, Runs, Session, Span, Uses, answer, question, refusal)
 import pkg/sunholo/permissions/allowed (Offer, Rule, read, written)
 import ohmyailang/report (permission)
-import ohmyailang/text (printable)
+import ohmyailang/text (permissionText)
 import ohmyailang/tools (fileOf)
 
 -- Who answers: someone at this terminal, or the program that started this run and named a folder for the answers, or nobody.
@@ -123,8 +123,8 @@ func ask(p: Permits, json: bool, q: Question) -> Answer ! {IO, FS, Env, Clock} =
 
 -- A question in a plain terminal.
 export func typed(what: string, offers: [Offer]) -> Answer ! {IO} {
-  eprintln("\n${printable(what)}")
-  eprint("${printable(choices(offers))} ")
+  eprintln("\n${permissionText(what)}")
+  eprint("${permissionText(choices(offers))} ")
   match readLineOpt() { Some(l) => answer(l), None => No("") }
 }
 
