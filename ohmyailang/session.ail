@@ -3,11 +3,12 @@ module ohmyailang/session
 -- oma's sessions: one file for each conversation, kept by sunholo/sessions. This says what oma puts in it.
 -- The model worker reads the same file, so the conversation has a single copy.
 import std/ai (Message, ToolCall)
-import std/json (Json, getString, jo, kv, js, jint)
-import std/list (map, any, last, filter, filterMap)
+import std/fs (isDir, listDir, readFileResult)
+import std/json (Json, decode, getString, jo, kv, js, jint)
+import std/list (map, any, last, filter, filterMap, maximumString)
 import std/option (Option, Some, None, getOrElse)
 import std/result (Result, Ok, Err)
-import std/string (split, startsWith, contains)
+import std/string (split, startsWith, endsWith, contains)
 import pkg/sunholo/openai_responses/wire (Native)
 import pkg/sunholo/compaction/log (Entry, Said, isPerson, message, toolResult, encode as line, decode as entry)
 import pkg/sunholo/questions/ask (Question, waiting)
@@ -88,4 +89,35 @@ export func createAt(path: string, model: string, effort: string, edit: string, 
 
 export pure func folder(home: string, cwd: string) -> string tests [(("/h", "/a/b"), "/h/.oma/sessions/-a-b")] { folderIn("${home}/.oma/sessions", cwd) }
 
-export func latest(dir: string, cwd: string) -> Option[string] ! {FS} = Store.latest(dir, cwd)
+pure func startedIn(text: string) -> Option[string] = match split(text, "\n") {
+  l :: _ => match decode(l) { Ok(j) => getString(j, "cwd"), Err(_) => None },
+  [] => None
+}
+
+-- True for a session file started in `cwd` that has at least one message from a person.
+export pure func resumable(cwd: string, text: string) -> bool tests [
+  (("/a", ""), false),
+  (("/a", "not json\n{\"role\":\"user\",\"content\":\"hi\"}\n"), false),
+  (("/a", "{\"cwd\":\"/a\"}\n{\"role\":\"system\",\"content\":\"hi\"}\n"), false),
+  (("/a", "{\"cwd\":\"/a\"}\n{\"role\":\"user\",\"content\":\"<harness>note</harness>\"}\n"), false),
+  (("/a", "{\"cwd\":\"/a\"}\n{\"role\":\"user\",\"content\":\"notes\",\"asks\":\"notes\"}\n"), false),
+  (("/a", "{\"cwd\":\"/b\"}\n{\"role\":\"user\",\"content\":\"hi\"}\n"), false),
+  (("/a", "{\"cwd\":\"/a\"}\n{\"role\":\"system\",\"content\":\"sys\"}\n{\"role\":\"user\",\"content\":\"hi\"}\n"), true)
+] {
+  startedIn(text) == Some(cwd) && any(\e. match e { Said(m) => isPerson(m), _ => false }, entries(text))
+}
+
+func newest(dir: string, cwd: string, files: [string]) -> Option[string] ! {FS} = match maximumString(files) {
+  None => None,
+  Some(f) => {
+    let path = "${dir}/${f}"
+    match readFileResult(path) {
+      Ok(text) if resumable(cwd, text) => Some(path),
+      _ => newest(dir, cwd, filter(\g. g != f, files))
+    }
+  }
+}
+
+-- The newest session started in `cwd` that has a message from a person.
+export func latest(dir: string, cwd: string) -> Option[string] ! {FS} =
+  if isDir(dir) then newest(dir, cwd, filter(\f. endsWith(f, ".jsonl"), listDir(dir))) else None

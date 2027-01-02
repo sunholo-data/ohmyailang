@@ -394,3 +394,29 @@ def test_folders_with_names_alike_keep_their_own_sessions(oma, tmp_path):
     stub = Stub([{"say": "ok"}])
     assert subprocess.run([OMA, "--resume", "more"], cwd=one, env={"PATH": os.environ["PATH"], "AILANG_MCP_URL": "http://127.0.0.1:9/", "HOME": str(tmp_path / "home"), **stub_env(stub)}, capture_output=True).returncode == 0
     assert "FROM ONE" in json.dumps(stub.seen) and "FROM TWO" not in json.dumps(stub.seen)
+
+
+def test_resume_skips_empty_sessions(oma):
+    assert oma([{"say": "noted"}], "remember this") == 0, oma.err
+    assert oma([], "/todo") == 0, oma.err
+    assert len(oma.sessions()) == 2
+    assert oma([{"say": "ok"}], "--resume", "again") == 0, oma.err
+    assert [m["content"] for m in oma.stub.seen[0]["messages"] if m["role"] == "user"] == ["remember this", "again"]
+    assert oma([], "/todo") == 0, oma.err
+    p = oma.start([{"say": "fine"}], "--plain", "--resume")
+    out, err = p.communicate("third\n", timeout=limit(60))
+    assert p.returncode == 0 and out.strip() == "fine", err
+    assert [m["content"] for m in oma.stub.seen[0]["messages"] if m["role"] == "user"] == ["remember this", "again", "third"]
+
+
+def test_resume_ignores_sessions_without_a_message(oma):
+    assert oma([], "/todo") == 0, oma.err
+    empty, = oma.sessions()
+    assert oma([], "--resume", "again") == 1 and "no session to resume" in oma.err and not oma.stub.seen
+    p = oma.start([], "--plain", "--resume")
+    _, err = p.communicate("again\n", timeout=limit(60))
+    assert p.returncode == 1 and "no session to resume" in err and not oma.stub.seen
+    assert oma([], "--session", str(empty), "/todo") == 0 and len(oma.sessions()) == 1
+    assert oma([{"say": "ok"}], "--session", str(empty), "first") == 0 and len(oma.sessions()) == 1
+    assert oma([{"say": "ok"}], "--resume", "second") == 0, oma.err
+    assert [m["content"] for m in oma.stub.seen[0]["messages"] if m["role"] == "user"] == ["first", "second"]
