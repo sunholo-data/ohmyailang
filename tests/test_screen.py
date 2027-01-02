@@ -287,6 +287,19 @@ def test_resume_shows_the_conversation(oma, screen):
     assert users(s.stub) == ["old question", "more"]
 
 
+def test_resume_skips_an_empty_screen_session(oma, screen):
+    s = screen([])
+    assert s.type(CTRL_D).close() == 0 and len(oma.sessions()) == 1
+    assert oma([], "--resume", "again") == 1 and "no session to resume" in oma.err
+    assert oma([{"say": "old answer"}], "old question") == 0
+    s = screen([])
+    assert s.type(CTRL_D).close() == 0 and len(oma.sessions()) == 3
+    s = screen([{"say": "fresh reply"}], "--resume").wait("old answer")
+    assert "λ old question" in s.now()
+    s.type("more").enter().wait("fresh reply")
+    assert users(s.stub) == ["old question", "more"]
+
+
 def test_failures_are_shown(oma, screen):
     s = screen([{"status": 401}, {"say": "good"}])
     s.type("go").enter().wait("This run failed.")
