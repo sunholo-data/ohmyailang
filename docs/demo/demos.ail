@@ -461,9 +461,18 @@ assert total([]) == 0
 ```
 ")]))
 
-pure func newHarness(p: Place) -> Demo = shell(p, 22,
-  typed("oma new-harness") ++ [Until("What is it called?"), Rest(1000)] ++ flatMap(\a. line(a, 500), ["tidy", "You tidy folders.", "y", "y", "n", "n", "y", "y", "y", "y", "y"])
-  ++ [Until("./tidy/tidy"), Rest(1000)] ++ line("wc -l tidy/*.ail", 1000), [])
+-- The questions, and then the harness at work: a background job it asks about, what was used, and the news when the job has ended.
+pure func newHarness(p: Place) -> Demo {
+  let d = shell(p, 24,
+  typed("oma new-harness") ++ [Until("What is it called?"), Rest(1000)] ++ flatMap(\a. line(a, 500), ["tidy", "You tidy folders.", "y", "y", "n", "n", "y", "y", "y", "y", "y", "y", "y", "y", "y"])
+  ++ [Until("./tidy/tidy"), Rest(1500)] ++ typed("clear; ./tidy/tidy") ++ [Until("> "), Rest(600)] ++ typed("Pack the old photos.") ++ [Until("Allow?"), Rest(1200)] ++ typed("y")
+  ++ [Until("pack is running"), Rest(1000)] ++ line("/usage model", 5000) ++ line("", 500) ++ [Until("are packed"), Rest(2500)], [
+  { use([words("background", [("do", "start"), ("name", "pack"), ("command", "sleep 5; echo 812 photos packed")])]) | tokensIn: 2900 },
+  { say("Packing them in the background. What else can I do?\n") | tokensIn: 3100 },
+  say("All **812 photos** are packed.\n")
+])
+  { d | env: d.env ++ [("OPENAI_BASE_URL", "${p.url}/v1")] }
+}
 
 export pure func parts() -> [(string, Place -> Demo)] = [
   ("describe_harness", makeHarness), ("promises", promises), ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("usage", usage), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),

@@ -24,6 +24,15 @@ def test_makes_a_harness_that_starts(tmp_path):
     assert again.returncode == 1 and "already there" in again.stdout
 
 
+def test_every_part_together_can_be_fetched_and_compiled(tmp_path):
+    """From the registry, as for anyone: its packages must be published, and agree on the versions of each other."""
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+    made = subprocess.run([str(BIN), "new-harness", "full", "--all"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=limit(100), stdin=subprocess.DEVNULL)
+    assert made.returncode == 0 and "it checks" in made.stdout, made.stdout + made.stderr
+    code = (tmp_path / "full/main.ail").read_text()
+    assert all(f"pkg/sunholo/{p}/" in code for p in ("documents", "web_pages", "mcp_servers", "background_jobs", "progress", "context", "usage"))
+
+
 def example():
     """The tool that the skill shows, as the model would write it."""
     said = (BIN.parent.parent / "skills/make-harness/SKILL.md").read_text()
