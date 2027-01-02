@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width">
 <title>Harness packages at work</title>
 <meta name="claude:search" content="The packages Oh My AILANG is built from, each with a picture of what it does: recordings of a terminal that play as text, a chart of a conversation being shortened, and what three model APIs stream. Dark blue and orange-red.">
-<meta name="description" content="Twenty-seven AILANG packages for building a coding agent, each shown at work: tools, helpers, undo, sessions, documents, MCP, web pages, and three model APIs.">
+<meta name="description" content="AILANG packages for building a coding agent, each shown at work: tools, helpers, undo, sessions, documents, MCP, web pages, and three model APIs.">
 <meta property="og:title" content="Harness packages at work">
-<meta property="og:description" content="Twenty-seven AILANG packages for building a coding agent, each shown at work.">
+<meta property="og:description" content="AILANG packages for building a coding agent, each shown at work.">
 <meta property="og:image" content="https://www.sunholo.com/ohmyailang/demo/card.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.svg">
@@ -54,6 +54,8 @@ article .touch code{color:var(--gold);display:inline-block;max-width:100%}
 article .get{background:#1a2132;border-radius:8px;padding:9px 12px;display:block;margin-bottom:12px;color:var(--ink)}
 article .links{font-size:15px;margin:0}
 figure{margin:0}
+.second{margin-top:24px;scroll-margin-top:8px}
+.also{list-style:none;padding:0;margin:20px auto 0;max-width:1160px}.also li{padding:8px 0;color:var(--soft)}.also a{font:700 15px 'JetBrains Mono',ui-monospace,monospace;color:var(--gold);margin-right:10px}
 .window{background:#151922;color:#d7dae0;border-radius:12px;box-shadow:0 1px 0 #ffffff26 inset,0 14px 40px #00000050;overflow:hidden}
 .view{container-type:inline-size;overflow-x:auto;padding:12px 14px 4px}
 .screen{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:max(8px,min(17px,2.27cqw));line-height:1.3;width:72ch;margin-inline:auto;white-space:pre;font-variant-ligatures:none}
@@ -93,9 +95,9 @@ footer p{max-width:none}
 </head>
 <body>
 <header class="band top">
-  <nav><a href="index.html"><img src="logo.svg" alt="">oma</a><a href="index.html#does">What it does</a><a href="index.html#packages">Build a harness</a><a href="new.html">What's new</a><a href="index.html#install">Install</a><a href="https://github.com/sunholo-data/ailang-packages">GitHub</a></nav>
+  <nav><a href="index.html"><img src="logo.svg" alt="">oma</a><a href="index.html#does">What it does</a><a href="index.html#packages">Build a harness</a><a href="index.html#install">Install</a><a href="https://github.com/sunholo-data/ailang-packages">GitHub</a></nav>
   <div class="intro">
-    <h1>Twenty-seven parts of a harness, at work</h1>
+    <h1><span id="count">The</span> parts of a harness, at work</h1>
     <p>Each is an AILANG package to plug into a harness of your own. The recordings are of the real programs in a real terminal. The model's replies are scripted, and long waits are cut short.</p>
   </div>
   <div class="jump" id="jump"></div>
@@ -113,7 +115,7 @@ footer p{max-width:none}
   const safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt()};`);
   const number = n => n.toLocaleString('en');
 
-  const movie = note => `<div class="window"><div class="view" tabindex="0" aria-label="A recording of the terminal"><div class="screen" role="img" aria-label="${safe(note)}"></div></div>
+  const movie = (name, note) => `<div class="window"><div class="view" tabindex="0" aria-label="A recording of the terminal"><div class="screen" data-clip="${name}" role="img" aria-label="${safe(note)}"></div></div>
     <div class="under"><button>Play</button><input type="range" min="0" max="1" step="0.001" value="0" aria-label="Position in the recording"><span>${note}</span></div></div>`;
 
   // What a service streams, and what the package makes of it.
@@ -139,11 +141,14 @@ footer p{max-width:none}
 
   const picture = (name, note) => name === 'compaction' ? chart(PARTS[name]) : SERVICE[name] ? wire(name, PARTS[name])
     : name === 'tern_surface' ? `<div class="window"><img class="tern" src="demo/tern-rich.png" width="1400" height="1204" loading="lazy" alt="An answer in Tern with a flow chart, a formula, a tip and a table"><p class="note">${note}</p></div>` : name === 'mcp_apps' ? `<div class="window"><img class="tern" src="demo/app.png" width="1400" height="1546" loading="lazy" alt="A page with a slider for each part of a budget, a ring chart of the shares, and a line at the top that names the MCP server it comes from"><p class="note">${note}</p></div>`
-    : movie(note);
+    : movie(name, note);
   const touch = t => t ? `May touch ${new Intl.ListFormat('en').format(t.split(', ').map(e => TOUCH[e]))}: <code>! {${t}}</code>` : 'Touches nothing, only computes: <code>! {}</code>';
-  const part = ([name, , what, may, note]) => `<article id="${name}"><div><h3>${name}</h3><p>${what}</p><p class="touch">${touch(may)}</p><code class="get">ailang install sunholo/${name}</code><p class="links"><a href="${REPO}${name.replace('_', '-')}">Source and interface</a></p></div><figure>${picture(name, note)}</figure></article>`;
+  const part = ([name, , what, may, note, more]) => `<article id="${name}"><div><h3>${name}</h3><p>${what}</p><p class="touch">${touch(may)}</p><code class="get">ailang install sunholo/${name}</code><p class="links"><a href="${REPO}${name.replace('_', '-')}">Source and interface</a></p></div><figure>${picture(name, note)}${more ? `<div class="second" id="${more[0]}">${movie(...more)}</div>` : ''}</figure></article>`;
   document.getElementById('jump').innerHTML = GROUPS.map(g => `<a href="#${g.id}">${g.title}</a>`).join('');
   document.getElementById('main').insertAdjacentHTML('beforeend', GROUPS.map(g => `<section class="band group" id="${g.id}"><h2>${g.title}</h2>${g.parts.map(part).join('')}</section>`).join(''));
+
+  document.getElementById('count').textContent = GROUPS.reduce((n, g) => n + g.parts.length, 0);
+  document.getElementById('main').insertAdjacentHTML('beforeend', `<section class="band group" id="also"><h2>For building and testing</h2><ul class="also">${ALSO.map(([n, t]) => `<li><a href="${REPO}${n.replace('_', '-')}">${n}</a> ${t}</li>`).join('')}</ul></section>`);
 
   const plot = document.querySelector('.plot'), read = document.querySelector('.read'), usual = read.textContent;
   [...plot.querySelectorAll('button')].forEach((b, i) => {
@@ -155,7 +160,7 @@ footer p{max-width:none}
 
   // Each recording shows its end until you come to it. Then it plays once, one recording at a time.
   const films = [...document.querySelectorAll('.screen')].map(screen => {
-    const box = screen.closest('.window'), clip = PARTS[screen.closest('article').id];
+    const box = screen.closest('.window'), clip = PARTS[screen.dataset.clip];
     const it = { box, seen: false };
     it.film = film({ screen, button: box.querySelector('button'), bar: box.querySelector('input') }, clip, () => { it.seen = true; });
     it.film.load(clip.frames);

@@ -33,8 +33,6 @@ def test_a_person_calls_a_skill_by_name(oma):
 
 
 def test_without_skills_nothing_is_said_of_them(oma):
-    assert oma([{"say": "ok"}], "hi") == 0
-    assert "# Skills" not in system(oma) and "skill" not in tools(oma, 0)
     make(oma.home / ".oma/skills", "greet", "x")
     assert oma([{"say": "ok"}], "--no-skills", "hi") == 0
     assert "# Skills" not in system(oma) and "skill" not in tools(oma, 0)
@@ -46,3 +44,12 @@ def test_a_skill_on_the_screen(oma, screen):
     s = screen([{"say": "Hello!"}])
     s.type("/greet everyone").enter().wait("Hello!").rest()
     assert "Say hello to everyone." in users(s.stub)[0]
+
+
+def test_making_a_harness_is_a_skill_that_comes_with_oma(oma):
+    assert oma([{"say": "ok"}], "hi") == 0
+    assert "- make-harness: " in system(oma) and "harness.json" not in system(oma)
+    assert oma([], "--resume", "/context skills") == 0 and "global, comes with oma" in oma.err
+    make(oma.home / ".oma/skills", "make-harness", "My own way")
+    assert oma([{"say": "ok"}], "hi") == 0
+    assert "- make-harness: My own way" in system(oma) and system(oma).count("- make-harness: ") == 1

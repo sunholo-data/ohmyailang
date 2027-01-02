@@ -3,18 +3,19 @@ module ohmyailang/tools
 -- The tools are sunholo/coding_tools. This has what oma adds: the check after saving AILANG code, what a call may touch,
 -- and the file that tells the model worker which tools there are.
 import std/ai (ToolSchema)
-import std/fs (readFileResult)
+import std/fs (fileExists, readFileResult)
 import std/json (Json, decode, encode, getString, getArray, jo, ja, kv, js)
-import std/list (any, filter, filterMap, map)
+import std/list (any, filter, filterMap, map, reverse)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Ok, Err)
-import std/string (endsWith, join, split, startsWith)
+import std/string (endsWith, join, length, split, startsWith, substring)
 import pkg/sunholo/coding_tools/calls (Action, Read, Write, Edit, EditLines, Bash, Bad)
 import pkg/sunholo/coding_tools/check (ailangCheck)
 import pkg/sunholo/coding_tools/run (buildNames, run as runTool)
 import pkg/sunholo/documents/kind (kindOf)
 import pkg/sunholo/documents/read (Reader)
 import pkg/sunholo/documents/tool as Documents (answer)
+import pkg/sunholo/new_harness/make (toolHeld)
 
 -- Files in the folders `ext` are checked by the extension loader, not here. `documents` reads PDFs, Office files and the like.
 export type Place = { ailang: string, edit: string, seen: string, ext: [string], keep: [string], documents: Reader }
@@ -30,7 +31,22 @@ export func run(a: Action, at: Place) -> string ! {FS, Process} {
     Edit(p, old, new) => Documents.edited(p, old, new),
     _ => Documents.refusal(fileOf(a))
   }
-  match document { Some(said) => said, None => runTool(a, { edit: at.edit, seen: at.seen, keep: at.keep }, \path text. if any(\d. d != "" && startsWith(path, "${d}/"), at.ext) then "" else ailangCheck(at.ailang, path, text)) }
+  match document { Some(said) => said, None => runTool(a, { edit: at.edit, seen: at.seen, keep: at.keep }, \path text. if any(\d. d != "" && startsWith(path, "${d}/"), at.ext) then "" else saved(at.ailang, path, text)) }
+}
+
+-- The recipe's folder and the tool's name, for a file such as tidy-recipe/tools/count.ail. The folder is "" for any other file.
+pure func inRecipe(path: string) -> (string, string) tests [("a/b/tools/c.ail", ("a/b", "c")), ("tools/c.ail", (".", "c")), ("/r/tools/c.ail", ("/r", "c")), ("a/c.ail", ("", "")), ("a/tools/c.txt", ("", "")), ("c.ail", ("", ""))] {
+  match reverse(split(path, "/")) {
+    file :: "tools" :: above if endsWith(file, ".ail") => (match join("/", reverse(above)) { "" => ".", dir => dir }, substring(file, 0, length(file) - 4)),
+    _ => ("", "")
+  }
+}
+
+-- What to say about a file that was saved. A tool in the recipe for a harness is held to its tests and contracts, as `oma new-harness` will
+-- do. Its module is called after the file alone, which the usual check takes for a mistake.
+func saved(ailang: string, path: string, text: string) -> string ! {FS, Process} = match inRecipe(path) {
+  (dir, name) if dir != "" && fileExists("${dir}/harness.json") => (match toolHeld(dir, name, ailang) { Ok(shown) => "\n${shown}", Err(why) => "\n${why}" }),
+  _ => ailangCheck(ailang, path, text)
 }
 
 export pure func encodeSchemas(ts: [ToolSchema]) -> string = encode(ja(map(\t. jo([kv("name", js(t.name)), kv("description", js(t.description)), kv("parameters", js(t.parameters))]), ts)))

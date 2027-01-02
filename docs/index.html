@@ -53,6 +53,11 @@ nav img{width:34px;height:30px}
 
 .does{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 44px;margin-top:34px}
 .does p{color:var(--soft);margin:0}
+.does h4{font-size:20px;line-height:1.25;margin:0 0 6px}
+.kind{max-width:1160px;margin:38px auto 0;padding-top:22px;border-top:1px solid #ffffff26;scroll-margin-top:8px}
+.kind>h3{font-size:26px;margin:0}.kind .does{margin-top:22px}
+.does .see{margin-top:8px}.see a{display:inline-block;padding:4px 0;margin-right:18px;color:var(--gold);font-weight:600}
+.two-up{grid-template-columns:repeat(2,minmax(0,1fr))}
 .papers{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:36px;align-items:start}
 .papers img{width:100%;height:auto;border-radius:6px;box-shadow:0 10px 30px #0006;display:block}
 .papers>img{aspect-ratio:1/1.05;object-fit:cover;object-position:top}
@@ -92,10 +97,10 @@ footer p{max-width:none}
 </head>
 <body>
 <header class="band top">
-  <nav><a href="#top"><img src="logo.svg" alt="">oma</a><a href="#does">What it does</a><a href="#packages">Build a harness</a><a href="packages.html">Packages</a><a href="new.html">What's new</a><a href="#install">Install</a><a href="https://github.com/sunholo-data/ohmyailang">GitHub</a></nav>
+  <nav><a href="#top"><img src="logo.svg" alt="">oma</a><a href="#does">What it does</a><a href="#packages">Build a harness</a><a href="packages.html">Packages</a><a href="#install">Install</a><a href="https://github.com/sunholo-data/ohmyailang">GitHub</a></nav>
   <div class="hero" id="top">
-    <h1>A coding agent that writes its own tools</h1>
-    <p>Oh My AILANG runs in your terminal and is written only in <a href="https://ailang.sunholo.com">AILANG</a>. When it needs a tool it doesn't have, it writes one, the compiler checks it, and the next step uses it.</p>
+    <h1>A coding agent that builds other agents</h1>
+    <p>Oh My AILANG runs in your terminal and is written only in <a href="https://ailang.sunholo.com">AILANG</a>. When it needs a tool it doesn't have, it writes one, the compiler checks it, and the next step uses it. Describe an agent you need, and it builds that too.</p>
   </div>
   <div class="window">
     <div id="tabs" role="group" aria-label="Recordings"></div>
@@ -108,23 +113,66 @@ footer p{max-width:none}
 <main>
 <section class="band" id="does">
   <h2>What it does</h2>
-  <div class="does">
-    <div><h3>Writes its own tools</h3><p>An extension is one AILANG file. Its type says what it may touch, and code that touches anything else doesn't compile. With <code>--own-tools</code> it makes them without asking, within limits you set.</p></div>
-    <div><h3>Shares out the work</h3><p>Helpers take parts of a job at the same time, each with a conversation of its own. Helpers and long commands can also run in the background, and report back.</p></div>
-    <div><h3>Reads almost anything</h3><p>Web pages, PDFs, Office files and e-books become Markdown on your own machine, and so do scans and pictures of text. With a key for Ollama, Brave, Exa or Tavily it searches the web too.</p></div>
-    <div><h3>Makes documents</h3><p>Word, PowerPoint, Excel and OpenDocument files, in a look that comes with it or your own. In a Word file you have, it changes the words and leaves the rest as it is.</p></div>
-    <div><h3>Takes changes back</h3><p><code>/undo</code> puts back the files from your last message, the helpers' changes included. <code>/redo</code> brings them again. <code>/rewind</code> goes back to an earlier message, files and all.</p></div>
-    <div><h3>Knows your skills and servers</h3><p>It opens the same <code>SKILL.md</code> folders as Claude Code, and uses MCP servers from the usual <code>mcp.json</code>. <code>/login</code> signs in to remote ones.</p></div>
-    <div><h3>Keeps going</h3><p>Long conversations are cut down to what still matters. Every session is saved, and <code style="white-space:nowrap">--resume</code> goes on with it.</p></div>
-    <div><h3>Asks when it's your call</h3><p>A question ends its turn. Type a number, or answer in your own words, now or tomorrow.</p></div>
-    <div><h3>Asks before it matters</h3><p>With <code>--ask</code> it works freely inside your project, where AILANG can hold it to limits, and asks you before a shell command or a change anywhere else. You choose what “always” means, and your rules for Claude Code and Codex count too.</p></div>
-    <div><h3>Notices going in circles</h3><p>A model can spend an hour rereading the same files. <code>oma</code> counts, tells it so, and asks for a first version. With <code style="white-space:nowrap">oma replay</code> you try other limits on a conversation you already had, for free.</p></div>
-    <div><h3>Shows what it cost</h3><p><code style="white-space:nowrap">oma usage</code> adds up the tokens of all your conversations by day, model or folder, and says about what they cost. If it doesn't know a price, it says so.</p></div>
-    <div><h3>Uses the model you choose</h3><p>OpenAI, Claude, Gemini (also on Google Cloud), OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p></div>
-    <div><h3>Shows more than text</h3><p>Tools on MCP servers can answer with a card or a small app. Tern draws the cards, other terminals show their text, and apps open in your browser.</p></div>
-    <div><h3>Works in other programs</h3><p><code>--json</code> gives a script one event per line. <code style="white-space:nowrap">--agui</code> does a run for a web app that speaks AG-UI. <code style="white-space:nowrap">--acp</code> puts it in an editor that speaks the Agent Client Protocol.</p></div>
-    <div><h3>Free to work, within limits</h3><p>AILANG holds each part to its type: the part that talks to the model can't run commands, and an extension can't touch more than it says. So <code>oma</code> doesn't stop to ask at every step. Its file tools and the shell are the exception: they reach whatever you can, in the current folder or not.</p></div>
-    <div style="grid-column:1/-1"><h3>Strong containment with World</h3><p>For a company, or work that has to be contained, there is <a href="https://github.com/sunholo-data/ailang-world">AILANG World</a>. It gives an agent only the tools you grant, and keeps a record. With <code style="white-space:nowrap">--acp --mcp-only</code>, <code>oma</code> has no tools but those.</p></div>
+  <div class="kind" id="start">
+    <h3>Put a harness together</h3>
+    <div class="does">
+      <div><h4>Builds other agents</h4><p>Say what you need. <code>oma</code> picks the parts, writes the tools that are missing, and builds an agent that runs without it. Or answer a few questions and choose the parts yourself.</p><p class="see"><a href="packages.html#describe_harness">See it built</a><a href="packages.html#new_harness">Choose the parts</a></p></div>
+      <div><h4>Its tools must prove themselves</h4><p>A tool gets in only if it passes its own tests and the solver finds no input that breaks its contracts. Otherwise the model is told which input did it, and mends it.</p><p class="see"><a href="packages.html#describe_harness">See one refused</a></p></div>
+      <div><h4>One short file says what it is</h4><p>Its name, instructions, model and parts, to change, share and build again. With <code>"can": ["read"]</code> it has no built-in tool that writes files or runs commands, whatever its model is told.</p><p class="see"><a href="packages.html#new_harness">How it works</a></p></div>
+    </div>
+  </div>
+  <div class="kind" id="see">
+    <h3>What you see</h3>
+    <div class="does">
+      <div><h4>Draws as it arrives</h4><p>Headings, lists, tables and code take shape while the reply is still being written. What is finished goes into your terminal's own history.</p><p class="see"><a href="packages.html#terminal_ui">See it</a></p></div>
+      <div><h4>Shows more than text</h4><p>Tools on MCP servers can answer with a card or a small app. Tern draws the cards, other terminals show their text, and apps open in your browser.</p><p class="see"><a href="packages.html#a2ui">A card</a><a href="packages.html#mcp_apps">An app</a><a href="packages.html#tern_surface">In Tern</a></p></div>
+      <div><h4>Works in other programs</h4><p><code>--json</code> gives a script one event per line. <code style="white-space:nowrap">--agui</code> does a run for a web app that speaks AG-UI. <code style="white-space:nowrap">--acp</code> puts it in an editor that speaks the Agent Client Protocol.</p><p class="see"><a href="packages.html#acp">In an editor</a><a href="packages.html#agui">In a web app</a></p></div>
+      <div><h4>Keeps a to-do list</h4><p>For a longer job it writes down the steps and ticks them off, so you can see how far it is.</p><p class="see"><a href="packages.html#todo">See it</a></p></div>
+      <div><h4>Asks when it's your call</h4><p>A question ends its turn. Type a number, or answer in your own words, now or tomorrow.</p><p class="see"><a href="packages.html#questions">See it</a></p></div>
+      <div><h4>Asks before it matters</h4><p>With <code>--ask</code> it works freely inside your project, where AILANG can hold it to limits, and asks you before a shell command or a change anywhere else. You choose what “always” means, and your rules for Claude Code and Codex count too.</p><p class="see"><a href="packages.html#permissions">See it</a></p></div>
+    </div>
+  </div>
+  <div class="kind" id="model">
+    <h3>The model</h3>
+    <div class="does">
+      <div><h4>Uses the model you choose</h4><p>OpenAI, Claude, Gemini (also on Google Cloud), OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p><p class="see"><a href="packages.html#model_choice">See it</a></p></div>
+      <div><h4>Talks to each service directly</h4><p>Each service streams in a way of its own. A package for each gives the loop the same reply, so nothing else has to know which model it is.</p><p class="see"><a href="packages.html#openai_responses">OpenAI</a><a href="packages.html#anthropic_messages">Claude</a><a href="packages.html#gemini_messages">Gemini</a></p></div>
+    </div>
+  </div>
+  <div class="kind" id="do">
+    <h3>What it can do</h3>
+    <div class="does">
+      <div><h4>Works on your code</h4><p>It reads, searches, edits and runs commands. An edit that doesn't fit the file as it is now is refused, and AILANG code is checked as soon as it is saved.</p><p class="see"><a href="packages.html#coding_tools">See it</a></p></div>
+      <div><h4>Writes its own tools</h4><p>An extension is one AILANG file. Its type says what it may touch, and code that touches anything else doesn't compile. With <code>--own-tools</code> it makes them without asking, within limits you set.</p><p class="see"><a href="packages.html#extensions">See it</a></p></div>
+      <div><h4>Reads almost anything</h4><p>Web pages, PDFs, Office files and e-books become Markdown on your own machine, and so do scans and pictures of text. With a key for Ollama, Brave, Exa or Tavily it searches the web too.</p><p class="see"><a href="packages.html#web_pages">The web</a><a href="packages.html#documents">Documents</a></p></div>
+      <div><h4>Makes documents</h4><p>Word, PowerPoint, Excel and OpenDocument files, in a look that comes with it or your own. In a Word file you have, it changes the words and leaves the rest as it is.</p><p class="see"><a href="packages.html#documents">See it</a></p></div>
+      <div><h4>Knows your skills</h4><p>It opens the same <code>SKILL.md</code> folders as Claude Code, each only when it is needed.</p><p class="see"><a href="packages.html#skills">See it</a></p></div>
+      <div><h4>Uses MCP servers</h4><p>It reads the usual <code>mcp.json</code>, with servers on your machine or elsewhere. <code>/login</code> signs in to those that want it.</p><p class="see"><a href="packages.html#mcp_servers">See it</a><a href="packages.html#mcp_login">Signing in</a><a href="packages.html#mcp_apps">Apps</a></p></div>
+    </div>
+  </div>
+  <div class="kind" id="together">
+    <h3>Several things at once</h3>
+    <div class="does">
+      <div><h4>Shares out the work</h4><p>Helpers take parts of a job at the same time, each with a conversation of its own.</p><p class="see"><a href="packages.html#subagents">See it</a></p></div>
+      <div><h4>Works in the background</h4><p>Long commands and helpers run on while you talk, and report back.</p><p class="see"><a href="packages.html#background_jobs">See it</a></p></div>
+    </div>
+  </div>
+  <div class="kind" id="remember">
+    <h3>What it remembers</h3>
+    <div class="does">
+      <div><h4>Keeps going</h4><p>Long conversations are cut down to what still matters. Every session is saved, and <code style="white-space:nowrap">--resume</code> goes on with it.</p><p class="see"><a href="packages.html#compaction">Long conversations</a><a href="packages.html#sessions">Sessions</a></p></div>
+      <div><h4>Takes changes back</h4><p><code>/undo</code> puts back the files from your last message, the helpers' changes included. <code>/redo</code> brings them again. <code>/rewind</code> goes back to an earlier message, files and all.</p><p class="see"><a href="packages.html#undo">See it</a></p></div>
+      <div><h4>Shows what fills the context</h4><p><code>/context</code> shows what the model is sent, by part: the conversation, skills, tools and instructions, and about how many tokens each is.</p><p class="see"><a href="packages.html#context">See it</a></p></div>
+      <div><h4>Shows what it cost</h4><p><code style="white-space:nowrap">oma usage</code> adds up the tokens of all your conversations by day, model or folder, and says about what they cost. If it doesn't know a price, it says so.</p><p class="see"><a href="packages.html#usage">See it</a></p></div>
+      <div><h4>Notices going in circles</h4><p>A model can spend an hour rereading the same files. <code>oma</code> counts, tells it so, and asks for a first version. With <code style="white-space:nowrap">oma replay</code> you try other limits on a conversation you already had, for free.</p><p class="see"><a href="packages.html#progress">See it</a><a href="packages.html#replay">Try other limits</a></p></div>
+    </div>
+  </div>
+  <div class="kind" id="limits">
+    <h3>What limits it</h3>
+    <div class="does two-up">
+      <div><h4>Free to work, within limits</h4><p>AILANG holds each part to its type: the part that talks to the model can't run commands, and an extension can't touch more than it says. So <code>oma</code> doesn't stop to ask at every step. Its file tools and the shell are the exception: they reach whatever you can, in the current folder or not.</p></div>
+      <div><h4>Strong containment with World</h4><p>For a company, or work that has to be contained, there is <a href="https://github.com/sunholo-data/ailang-world">AILANG World</a>. It gives an agent only the tools you grant, and keeps a record. With <code style="white-space:nowrap">--acp --mcp-only</code>, <code>oma</code> has no tools but those.</p></div>
+    </div>
   </div>
 </section>
 
@@ -146,7 +194,7 @@ footer p{max-width:none}
 </section>
 
 <section class="band" id="packages">
-  <h2>AILANG is becoming a kit for harnesses</h2>
+  <h2>Build a harness</h2>
   <p class="wide"><span>A harness is everything around the model: the loop, the tools, the memory, the screen. We are turning each part into an AILANG package that plugs in and out. <code>oma</code> is made of them, and none of them knows about <code>oma</code>.</span></p>
   <p class="wide"><span>Each package's types say what it may touch, so you can see what a part could do before you plug it in.</span></p>
   <div class="map" id="map">
@@ -155,7 +203,7 @@ footer p{max-width:none}
   <p class="wide"><a class="more" href="packages.html">See each package at work</a></p>
   <h2 class="next">Three harnesses to look at</h2>
   <div class="does looks">
-    <div><span class="look"><img src="starter.svg" loading="lazy" alt="A hexagon made of six parts, one of them being swapped"></span><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Run <code>oma new-harness</code>, choose the parts you want, and get a coding agent in one file of 260 to 460 lines. Change the prompt, the tools or the screen.</p></div>
+    <div><span class="look"><img src="starter.svg" loading="lazy" alt="A hexagon made of six parts, one of them being swapped"></span><h3><a href="https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter">harness_starter</a></h3><p>The one to make your own. Describe it to <code>oma</code>, or run <code>oma new-harness</code> and choose the parts, and get a coding agent in one file of 260 to 460 lines. Change the prompt, the tools or the screen.</p></div>
     <div><span class="look"><img src="logo.svg" loading="lazy" alt="Oh My AILANG's logo"></span><h3><a href="https://github.com/sunholo-data/ohmyailang">Oh My AILANG</a></h3><p>The one for trying tactics, in the style of oh-my-pi. Most have a switch, so you can measure a job with and without them.</p></div>
     <div><span class="look"><img class="whole" src="motoko.webp" loading="lazy" alt="Motoko's start picture: a masked figure in violet goggles, in pixels"></span><h3><a href="https://github.com/arniwesth/motoko_agent">Motoko</a></h3><p>A separate project, also in AILANG, with its own extensions. Its session driver runs against a simulated world, so failures can be replayed and checked. Its code is written by agents.</p></div>
   </div>
