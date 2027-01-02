@@ -11,12 +11,10 @@ case $what in all | static | tests) ;; *) echo "usage: ./check.sh [static | test
 
 # Interleave checks and inline tests in one queue so OMA_JOBS caps their combined load.
 static_jobs() {
-  printf 'check %s\n' ohmyailang/*.ail docs/demo/*.ail tests/*.ail extensions/*.ail
-  for m in text policy session tools worker model loop main helpers compact rewind view ui brand tern agui acp own pages permit picking replay usage context; do
-    echo "test ohmyailang/$m.ail"
+  for file in ohmyailang/*.ail docs/demo/*.ail tests/*.ail extensions/*.ail; do
+    echo "check $file"
+    echo "test $file"
   done
-  for m in screen model take record; do echo "test docs/demo/$m.ail"; done
-  echo "test tests/readme_packages.ail"
   echo "verify ohmyailang/policy.ail"
   echo "run tests/readme_packages.ail"
 }
@@ -25,6 +23,8 @@ if [ "$what" != tests ]; then
   static_jobs | sort -k2 | xargs -P "$jobs" -n 2 sh -c '
     case "$2" in extensions/*) export AILANG_RELAX_MODULES=1 ;; esac
     case "$1" in
+      # AILANG otherwise fails on modules with no tests.
+      test) set -- test --allow-skips "$2" ;;
       verify) set -- verify --strict "$2" ;;
       run) set -- run --caps FS,IO --no-print --entry main "$2" ;;
     esac
