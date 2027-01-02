@@ -21,19 +21,19 @@ pure func front(xs: [string]) -> [string] = match xs { [] => [], [_] => [], x ::
 pure func short(home: string, path: string) -> string tests [(("/me", "/me/a"), "~/a"), (("/me", "/mean/a"), "/mean/a")] { if startsWith(path, "${home}/") then "~${substring(path, length(home), length(path))}" else path }
 
 -- Where a skill comes from: global ones are there in every project.
-pure func origin(home: string, dir: string) -> string
-tests [(("/me", "/me/.claude/skills/a"), "global, from ~/.claude/skills"), (("/me", "/me/dev/x/.agents/skills/b"), "project, from ~/dev/x/.agents/skills"), (("/me", "/w/.agents/skills/b"), "project, from /w/.agents/skills")] {
+pure func origin(home: string, ours: string, dir: string) -> string
+tests [(("/me", "/oma/skills", "/oma/skills/a"), "global, comes with oma"), (("/me", "", "/me/.claude/skills/a"), "global, from ~/.claude/skills"), (("/me", "", "/me/dev/x/.agents/skills/b"), "project, from ~/dev/x/.agents/skills"), (("/me", "", "/w/.agents/skills/b"), "project, from /w/.agents/skills")] {
   let from = short(home, folderOf(dir))
-  if from == "~/.oma/skills" || from == "~/.agents/skills" || from == "~/.claude/skills" then "global, from ${from}" else "project, from ${from}"
+  if folderOf(dir) == ours then "global, comes with oma" else if from == "~/.oma/skills" || from == "~/.agents/skills" || from == "~/.claude/skills" then "global, from ${from}" else "project, from ${from}"
 }
 
--- `limit` is where oma starts to make room, and `word` is what follows /context.
-export func shown(session: string, limit: int, home: string, skills: [Skill], tools: [ToolSchema], exts: [Extension], word: string) -> [string] ! {FS} = match readFileResult(session) {
+-- `limit` is where oma starts to make room, `ours` the folder of the skills that come with it, and `word` is what follows /context.
+export func shown(session: string, limit: int, home: string, ours: string, skills: [Skill], tools: [ToolSchema], exts: [Extension], word: string) -> [string] ! {FS} = match readFileResult(session) {
   Err(e) => ["The session could not be read: ${e}"],
   Ok(text) => {
     let log = entries(text)
     let prompt = join("", flatMap(\m. if m.role == "system" then [m.content] else [], messages(log)))
-    let whose = \n. match find(\s. s.name == n, skills) { Some(s) => origin(home, s.dir), None => "no longer there" }
+    let whose = \n. match find(\s. s.name == n, skills) { Some(s) => origin(home, ours, s.dir), None => "no longer there" }
     let c = counted(ofLog(log) ++ map(\p. if p.group == Instructions then { p | name: short(home, p.name) } else p, ofPrompt(prompt, whose)) ++ ofTools(tools, \n. match findTool(exts, n) { Some(_) => "from extensions", None => "" }), log)
     if trim(word) == "" then overview(c, limit) ++ ["The sizes of the parts are estimates. /context skills lists that part item by item; so do ${words()}."] else match detail(c, limit, trim(word)) {
       [] => ["/context, or /context with one of: ${words()}."],

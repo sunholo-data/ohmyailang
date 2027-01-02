@@ -11,15 +11,17 @@ PR and skip anything marked `needs:person`, `needs:package` or `needs:ailang`.
 
 ## Every change people can see is on the website
 
-The website's [What's new](https://www.sunholo.com/ohmyailang/new.html) page is where new features are reviewed. A change that people
-can see is not done until, in the same pull request:
+[The website](https://www.sunholo.com/ohmyailang/) is where features are reviewed. A change that people can see is not done until, in the
+same pull request:
 
-1. `docs/news.js` has an entry at the top of `NEWS`: the date, a short title, what it does for the person, and a command to type
-   if there is one. Write for somebody who doesn't know the code. Take it out of `NEXT` if it was there.
-2. The README says how to use it, and `docs/index.html` or `docs/parts.js` is still true.
+1. `docs/index.html` has it under "What it does", in the section where somebody would look for it, with a link to its demo. Change the
+   feature that is there if it grew, and add one only if it is new. Write for somebody who doesn't know the code.
+2. A new package is in `docs/parts.js`, in the section with the same name, and has a demo in `docs/demo/demos.ail`.
+3. The README says how to use it.
 
 `docs/demo/record NAME` makes a recording. It needs macOS for now. If a change needs one and you can't make it, say which in the
-pull request, and leave `demo` out of the entry. Fixes that nobody would notice, and changes to tests, need no entry.
+pull request. `tests/test_website.py` fails if a package isn't listed or has nothing to look at, or if the two pages have
+different sections. Fixes that nobody would notice, and changes to tests, need none of this.
 
 ## How the harness fits together
 

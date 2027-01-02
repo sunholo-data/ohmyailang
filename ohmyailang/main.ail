@@ -148,9 +148,9 @@ func instructions(dir: string) -> string ! {FS} {
 func projectSkills(dir: string) -> [string] ! {FS} =
   "${dir}/.agents/skills" :: "${dir}/.claude/skills" :: (if dir == "" || fileExists("${dir}/.git") then [] else projectSkills(parent(dir)))
 
--- The person's own come first, so a project can't put another in place of one of them.
-func skillsFor(o: Options, home: string, cwd: string) -> [Skill] ! {FS} =
-  if o.skills then SkillFolder.find(["${home}/.oma/skills", "${home}/.agents/skills", "${home}/.claude/skills"] ++ projectSkills(cwd)) else []
+-- The person's own come first, so a project can't put another in place of one of them. Those that come with oma are last.
+func skillsFor(o: Options, home: string, cwd: string) -> [Skill] ! {FS, Env} =
+  if o.skills then SkillFolder.find(["${home}/.oma/skills", "${home}/.agents/skills", "${home}/.claude/skills"] ++ projectSkills(cwd) ++ ["${getEnvOr("OMA_HOME", "")}/skills"]) else []
 
 func system(home: string, cwd: string, extDir: string, skills: [Skill]) -> string ! {FS, Env} = "You are Oh My AILANG, a coding agent working in ${cwd}. You read, change and run code with your tools until the task is done.\n\n- Look before you change: read the code you are about to edit.\n- Make the smallest change that does the job, in the style of the code around it.\n- Run the tests or the program to check your work, and say plainly if something fails.\n- Call several tools at once when they don't depend on each other.\n- Finish with a short answer: what you changed and how you checked it.${if extDir == "" then "" else guide(extDir, allHooks())}${catalog(skills, 600)}${firstInstructions(personalPaths(home, getEnvOr("OMA_PERSONAL_INSTRUCTIONS", "")))}${instructions(cwd)}"
 
@@ -258,7 +258,7 @@ func reply(s: Setup, old: [Extension], line: string) -> (int, [Extension]) ! {IO
       (if b.session == "" && trim(text) != "" then 1 else 0, exts)
     },
     Some(("context", word)) => {
-      notes(s.json, Context.shown(s.session, s.context, s.user, s.skills, toolsNow(s, exts), exts, word))
+      notes(s.json, Context.shown(s.session, s.context, s.user, "${getEnvOr("OMA_HOME", "")}/skills", s.skills, toolsNow(s, exts), exts, word))
       (0, exts)
     },
     Some(("compact", _)) => {

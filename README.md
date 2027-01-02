@@ -459,6 +459,26 @@ oma new-harness tidy --about "You tidy folders." --without web,mcp
 ./tidy/tidy                      # start it
 ```
 
+**Or describe it.** Tell `oma` what you need, such as "Make me an agent that splits bills. The shares must always add up to the total." It writes a recipe, a folder that says what
+the harness is, and builds it:
+
+```
+fair-recipe/harness.json      { "name": "fair", "about": "You split bills. ...", "can": [], "parts": [] }
+fair-recipe/tools/split.ail   its tools, in AILANG
+```
+
+```sh
+oma new-harness --from fair-recipe            # makes fair/, which runs without oma
+oma new-harness --from fair-recipe --again    # after a change to the recipe
+```
+
+- **Its tools are tried first.** Each must pass its own tests, and Z3 looks for an input that breaks its contracts. If one fails, nothing is made, and the model is told which input did it. Tests are only as good as
+  what they ask, so read them: a model can write tests that say little.
+- **`can` is what it is able to do** with built-in tools: `read`, `write`, `run`. What you leave out isn't there, whatever its model is told. Its own tools may touch what their types say.
+- **`parts`** are the questions `oma new-harness` asks. `model` is the one to start with.
+
+Every harness has its `harness.json`, so you can share it, or start the next one from it. Read a recipe from somebody else before you build it: it is a program.
+
 You get a folder with one AILANG file of 260 to 460 lines that is yours to change, and only the packages you chose. It is a
 smaller agent than `oma`, made from [`harness_starter`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/harness-starter),
 without the full screen. The command is a package too:

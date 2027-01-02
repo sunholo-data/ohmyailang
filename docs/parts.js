@@ -1,12 +1,14 @@
 // The harness packages, for the map on index.html and for packages.html.
-// Each: name, a line for the map, what it does, what it may touch (from the types of what it exports), what the picture shows.
+// Each: name, a line for the map, what it does, what it may touch (from the types of what it exports), what the picture shows, and
+// maybe a second recording with a line about it. index.html has the same groups, in the same order. tests/test_website.py checks that.
 window.GROUPS = [
-  { id: 'start', title: 'Put one together', parts: [
-    ['new_harness', 'Makes a harness of your own from these', "Asks what you want in your harness and writes it: one AILANG file, yours to change. What you leave out is not in the code. It checks that the result compiles before it hands it over.", 'Env, FS, IO, Process', 'Nine questions, and a working harness of 425 lines.'],
+  { id: 'start', title: 'Put a harness together', parts: [
+    ['new_harness', 'Makes a harness of your own from these', "Asks what you want in your harness and writes it: one AILANG file, yours to change. Or it builds one from a recipe, a short <code>harness.json</code> with tools beside it, which you or a model can write. Each tool must pass its tests and keep its contracts first. What you leave out is not in the code.", 'Env, FS, IO, Process', 'Nine questions, and a working harness of 425 lines.', ['describe_harness', 'Described in words. The first tool loses the odd cents, and is refused.']],
   ] },
   { id: 'see', title: 'What you see', parts: [
     ['terminal_ui', 'Layout, Markdown and input boxes', 'Draws the screen: headings, lists, tables and code while the reply is still being written, with an input box below. What is finished goes into your terminal\'s own history.', 'IO', 'A reply in Markdown, drawn as it arrives.'],
     ['tern_surface', 'Rich content in the Tern terminal', 'Hands the drawing to the Tern terminal, which has diagrams, formulas, tables and cards of its own. The package only makes the messages, so it touches nothing.', '', 'The same agent in Tern.'],
+    ['a2ui', 'Cards and forms from an agent', 'Writes and reads A2UI, a way for an agent to send a card or a form as data, which each program draws with its own parts. It gives the same card as Markdown for a terminal. The package only makes and reads the messages, so it touches nothing.', '', 'A server answers with a card, and a plain terminal shows its text.'],
     ['acp', 'Puts the agent in an editor', "Speaks the Agent Client Protocol, so an editor or another program can give the agent work, see what it does, and stop it. You say which command does a turn and what its lines mean.", 'IO, Process, Stream', 'A small client: > is what it sends, and < what the agent answers.'],
     ['agui', 'Puts the agent in a web app', "Speaks AG-UI, the protocol web apps use to show an agent at work. It reads the app's request and makes the events: text, tool calls, helpers, questions. The package only makes the messages, so it touches nothing.", '', 'One run for an app: a request goes in, and events come out.'],
     ['todo', 'A to-do list the agent keeps', 'On a long job the model lists the steps and ticks them off, so you see how far it is. The list is part of the conversation, so it comes back when you resume.', '', 'Three steps, ticked off one by one.'],
@@ -27,7 +29,6 @@ window.GROUPS = [
     ['mcp_servers', 'MCP servers, local and remote', 'Gives the model the tools of MCP servers, from the same <code>mcp.json</code> other agents use. A server gets none of your keys unless you name them, and can answer with a card.', 'Clock, Env, FS, IO, Net, Process, Rand, SharedMem, Stream', 'A small weather server, and the card it sends.'],
     ['mcp_apps', 'Pages that MCP tools answer with', "Some tools answer with a small web page, such as sliders for a budget. It opens in your browser, shut off from everything but its own server. What it wants to say waits until you agree.", 'Clock, Env, FS, IO, Net, Process, Rand, Stream', 'A budget planner, one of the example apps of the MCP project, opened from <code>oma</code>.'],
     ['mcp_login', 'Signing in to MCP servers through the browser', 'Signs in to a remote MCP server through your browser and keeps the login fresh. It also works over <code>ssh</code>: paste the address your browser ended on.', 'Clock, Env, FS, IO, Net, Process, Rand', 'Signing in to a test service on this machine.'],
-    ['context', 'What the model is sent, by part', 'Shows what fills the context: the conversation, each skill, each tool, each instructions file and the harness\'s own words. The total is what the model\'s provider counted; the parts are estimates.', '', 'After one question, by part and then skill by skill.'],
     ['skills', 'Instructions opened only when needed', 'A skill is a folder with instructions for one kind of job. The model sees only names and descriptions, and opens one when a job matches. The files are the same as Claude Code\'s.', 'FS', 'Two skills, and the model opens the one that fits.'],
   ] },
   { id: 'together', title: 'Several things at once', parts: [
@@ -41,5 +42,13 @@ window.GROUPS = [
     ['usage', 'What was used, and about what it cost', 'Adds up the tokens of every saved conversation, helpers included, by day, month, model, conversation or folder. It knows the prices of some models, and takes a list of your own. A model without a price gets a question mark, never a zero.', 'FS', 'Three days of work, by day and then by model.'],
     ['progress', 'Notices when the model goes round in circles', 'Counts what the model does. After 30 steps of mostly reading what it already had, without a changed file, it is told to write a first version. The package only counts, so it touches nothing.', '', 'It reads the same file again and again, is told so, and writes.'],
     ['undo', 'Takes back file changes, and redoes them', 'Takes back the files changed for your last message, and brings them back if you ask. It needs no git. What shell commands changed is not covered.', 'FS', 'One file put back and one removed, and then both again.'],
+    ['context', 'What the model is sent, by part', 'Shows what fills the context: the conversation, each skill, each tool, each instructions file and the harness\'s own words. The total is what the model\'s provider counted; the parts are estimates.', '', 'After one question, by part and then skill by skill.'],
   ] },
+];
+
+// What you don't see at work: for building and testing harnesses.
+window.ALSO = [
+  ['harness_starter', 'The harness that new ones are made from'],
+  ['harness_test', 'Tests that write files and start programs, and a scripted model to test a harness with'],
+  ['worker_rpc', 'Messages to and from a program that keeps running, one per line'],
 ];

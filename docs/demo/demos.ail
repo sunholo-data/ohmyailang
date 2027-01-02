@@ -183,13 +183,50 @@ template: bold
 "
 
 -- Also for the pictures of what it makes.
+-- A tool for splitting a bill. The first version loses the odd cents.
+pure func splitter(sum: string) -> string = "module split
+
+-- What the first person pays, in cents. Each of the others pays total / people.
+pure func first(total: int, people: int) -> int
+requires { total >= 0, people > 0 }
+ensures { result + (people - 1) * (total / people) == total }
+tests [((900, 3), 300)]
+{ ${sum} }
+
+pure func money(cents: int) -> string tests [(1005, \"10.05\")] {
+  \"\${show(cents / 100)}.\${if cents % 100 < 10 then \"0\" else \"\"}\${show(cents % 100)}\"
+}
+
+-- Split a bill, given in cents.
+export func split_bill(a: { cents: int, people: int }) -> string {
+  if a.cents < 0 || a.people < 1 then \"That can't be split.\"
+  else \"The first pays \${money(first(a.cents, a.people))}, each of the others \${money(a.cents / a.people)}.\"
+}
+"
+
+-- The person describes a harness, oma makes it, and the person uses it. The model really opens the skill make-harness first, but
+-- that shows a folder of this machine.
+pure func makeHarness(p: Place) -> Demo {
+  let path = "fair-recipe/tools/split.ail"
+  let d = chat(p, 30, 88, [], [], script([
+    use([write("fair-recipe/harness.json", "{\n  \"name\": \"fair\",\n  \"about\": \"You split bills. Use split_bill, and never work it out yourself.\",\n  \"can\": [],\n  \"parts\": []\n}\n")]),
+    use([write(path, splitter("total / people"))]), use([write(path, splitter("total - (people - 1) * (total / people)"))]),
+    use([bash("oma new-harness --from fair-recipe")]),
+    say("`fair` is ready. Its one tool is **proved**: for any bill and any number of people, the shares add up to the total. My first version lost the odd cents, and was refused.\n\nIt can't touch files or run commands. Start it with `./fair/fair`.\n"),
+    use([("split_bill", [("cents", jint(10000)), ("people", jint(3))])]), say("The first pays **33.34**, and the other two **33.33** each.\n")
+  ]))
+  { d | command: ["/bin/sh"], env: [("PS1", "$ "), ("OMA_MODEL", "gpt-demo"), ("FAIR_MODEL", "gpt-demo"), ("OPENAI_BASE_URL", "${p.url}/v1")],
+    steps: [Rest(500), Cut] ++ typed("oma") ++ [Until("Tab changes"), Rest(800)] ++ ask("Make me an agent that splits bills. The shares must always add up to the total.") ++ [Rest(2500)]
+      ++ line("/quit", 1500) ++ typed("clear; ./fair/fair 'We are three, and the bill is 100.00.'") ++ [Until("33.33"), Rest(3000)] }
+}
+
 export pure func papers(p: Place) -> Demo = big(p, [("sales.csv", sales())], "Make a one-page Word report from sales.csv, and two slides.", script([
   use([read("sales.csv")]), use([write("report.docx", report())]), use([write("slides.pptx", slides())]),
   say("Both are ready:\n\n| file | what is in it |\n|---|---|\n| report.docx | the numbers, and what to do about them |\n| slides.pptx | the same in two slides |\n\n**The news is that tea sold more than coffee in December**, for the first time.\n")
 ]))
 
 -- The recordings on the front page, with the names of their tabs.
-export pure func front() -> [(string, string, Place -> Demo)] = [("fix", "Fix a bug", fix), ("own_tool", "Write its own tool", ownTool), ("papers", "Make a report and slides", papers), ("web", "Read a PDF from the web", web), ("helpers", "Share out the work", helpers)]
+export pure func front() -> [(string, string, Place -> Demo)] = [("make_harness", "Make a harness", makeHarness), ("fix", "Fix a bug", fix), ("own_tool", "Write its own tool", ownTool), ("papers", "Make a report and slides", papers), ("web", "Read a PDF from the web", web), ("helpers", "Share out the work", helpers)]
 
 -- ---- One for each package ----
 
@@ -287,6 +324,11 @@ pure func mcpServers(p: Place) -> Demo {
   withFiles(beside(p, small(p, line("/mcp", 3000) ++ ask("How cold is it in Ulm?"), []), weather, turns), [servers("town", "${p.url}/weather")])
 }
 
+pure func cards(p: Place) -> Demo {
+  let turns = [use([("mcp__town__weather", [])]), say("Wear a coat: it is **3 degrees**.\n")]
+  withFiles(beside(p, small(p, ask("Show me the weather in Ulm."), []), weather, turns), [servers("town", "${p.url}/weather")])
+}
+
 pure func mcpLogin(p: Place) -> Demo {
   let d = beside(p, small(p, line("/mcp", 2500) ++ typed("/login work") ++ [Until("Signed in to"), Rest(1000)] ++ typed("/mcp") ++ [Until("1 tools"), Rest(2000)], []), \r. signIn(p.url, r), [])
   -- The person's browser: it takes a moment, and then follows the address.
@@ -352,8 +394,8 @@ pure func newHarness(p: Place) -> Demo = shell(p, 22,
   ++ [Until("./tidy/tidy"), Rest(1000)] ++ line("wc -l tidy/*.ail", 1000), [])
 
 export pure func parts() -> [(string, Place -> Demo)] = [
-  ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("usage", usage), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
-  ("web_pages", webPages), ("documents", documents), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("context", context), ("todo", todo), ("questions", questions), ("permissions", permissions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
+  ("describe_harness", makeHarness), ("new_harness", newHarness), ("background_jobs", backgroundJobs), ("subagents", subagents), ("sessions", sessions), ("replay", replay), ("usage", usage), ("progress", progress), ("coding_tools", codingTools), ("extensions", extensions), ("undo", undo),
+  ("web_pages", webPages), ("documents", documents), ("a2ui", cards), ("acp", acp), ("agui", agui), ("mcp_servers", mcpServers), ("mcp_login", mcpLogin), ("skills", skills), ("context", context), ("todo", todo), ("questions", questions), ("permissions", permissions), ("model_choice", modelChoice), ("terminal_ui", terminalUi)
 ]
 
 -- ---- Compaction: not a recording, but how much of the conversation went to the model in each request ----
