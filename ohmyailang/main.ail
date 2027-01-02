@@ -7,7 +7,7 @@ import std/env (getArgs, getEnvOr, getPid)
 import std/fs (readFileResult, fileExists, mkdirAllResult)
 import std/io (print, println, eprint, eprintln, readLineOpt, exit)
 import std/list (reverse, drop, filter, flatMap, forEachE, length as listLength)
-import std/option (Option, Some, None, getOrElse, isSome)
+import std/option (Option, Some, None, isSome)
 import std/terminal (info)
 import std/result (Result, Ok, Err)
 import std/string (startsWith, split, join, stringToInt, trim, endsWith, contains)
@@ -53,52 +53,111 @@ import ohmyailang/session (append, create, createAt, folder, latest, load, noteM
 import ohmyailang/models (available, lacking, refusal, roomFor, usual)
 import pkg/sunholo/model_choice/list (Choice, level, pick, rows, shown)
 
-export type Options = { undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, web: bool, search: string, background: bool, watcher: int, app: string, apps: bool, pages: bool, aside: string, mcp: bool, mcpFiles: [string], extensions: bool, ownTools: bool, ask: bool, askSaid: bool, askIn: string, files: [string], json: bool, agui: bool, acp: bool, mcpOnly: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
+export type Options = { help: bool, undo: string, list: bool, model: string, effort: string, edit: string, maxSteps: int, resume: bool, helpers: bool, helper: bool, questions: bool, skills: bool, web: bool, search: string, background: bool, watcher: int, app: string, apps: bool, pages: bool, aside: string, mcp: bool, mcpFiles: [string], extensions: bool, ownTools: bool, ask: bool, askSaid: bool, askIn: string, files: [string], json: bool, agui: bool, acp: bool, mcpOnly: bool, plain: bool, session: string, context: int, prompt: string } deriving (Eq)
 
-pure func defaults() -> Options = { undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, web: true, search: "", background: true, watcher: 0, app: "", apps: false, pages: false, aside: "", mcp: true, mcpFiles: [], extensions: true, ownTools: false, ask: false, askSaid: false, askIn: "", files: [], json: false, agui: false, acp: false, mcpOnly: false, plain: false, session: "", context: 0, prompt: "" }
+pure func defaults() -> Options = { help: false, undo: "", list: false, model: "", effort: "", edit: "", maxSteps: 200, resume: false, helpers: true, helper: false, questions: true, skills: true, web: true, search: "", background: true, watcher: 0, app: "", apps: false, pages: false, aside: "", mcp: true, mcpFiles: [], extensions: true, ownTools: false, ask: false, askSaid: false, askIn: "", files: [], json: false, agui: false, acp: false, mcpOnly: false, plain: false, session: "", context: 0, prompt: "" }
 
-pure func usage() -> string = "usage: oma [--models] [-m MODEL] [--effort LEVEL] [--edit text|lines] [--max-steps N] [--context TOKENS] [-e FILE.ail] [--no-extensions] [--own-tools] [--ask] [--no-ask] [--no-helpers] [--no-skills] [--no-questions] [--mcp FILE.json] [--no-mcp] [--mcp-only] [--search SERVICE] [--no-web] [--no-background] [--plain] [--json] [--agui] [--acp] [--resume] [PROMPT]\n       oma new-harness [NAME]    make a harness of your own\n       oma replay [SESSION] [--context TOKENS]... [--events]    try limits on a saved conversation\n       oma usage [--by day|month|model|session|folder] [--from DAY] [--to DAY] [--here]    what was used, and about what it cost"
+export pure func usage() -> string = join("\n", [
+  "usage: oma [FLAGS] [--] [PROMPT]",
+  "       oma new-harness [NAME]    make a harness of your own",
+  "       oma replay [SESSION] [--context TOKENS]... [--events]    try limits on a saved conversation",
+  "       oma usage [--by day|month|model|session|folder] [--from DAY] [--to DAY] [--here]    what was used, and about what it cost",
+  "",
+  "Flags:",
+  "  -m MODEL          use this model (short name or full model name)",
+  "  --models          list available models",
+  "  --effort LEVEL    how hard the model thinks (none, minimal, low, medium, high, xhigh, max, default)",
+  "  --edit MODE       edit by exact text (default) or lines",
+  "  --max-steps N     limit model calls (default 200)",
+  "  --context TOKENS  conversation token limit",
+  "  --resume          go on with the newest conversation in this folder",
+  "  --session PATH    open or create this session file",
+  "  -e FILE.ail       load an extension file",
+  "  --no-extensions   start without ~/.oma/extensions",
+  "  --own-tools       let the model make tools of its own for this session",
+  "  --ask             ask before shell commands, MCP tools and edits outside the project",
+  "  --no-ask          do not ask first",
+  "  --no-helpers      turn off helpers",
+  "  --no-skills       leave out skills",
+  "  --no-questions    turn off model questions",
+  "  --mcp FILE.json   add an MCP servers file",
+  "  --no-mcp          turn off MCP servers",
+  "  --mcp-only        give the model only the --mcp servers' tools",
+  "  --search SERVICE  web search service (ollama, brave, exa, tavily, off)",
+  "  --no-web          turn off web reading and searching",
+  "  --no-background   turn off background jobs",
+  "  --plain           chat line by line instead of opening the screen",
+  "  --json            print one JSON event per line",
+  "  --agui            run once for a web app that speaks AG-UI",
+  "  --acp             speak the Agent Client Protocol for an editor",
+  "  -h, --help        show this help",
+  "",
+  "Use -- before a prompt that starts with -."
+])
+
+pure func isValue(s: string) -> bool = s != "" && not startsWith(s, "-")
+
+pure func addPrompt(before: string, words: [string]) -> string {
+  let more = join(" ", words)
+  if before == "" then more else if more == "" then before else "${before} ${more}"
+}
 
 export pure func parseArgs(args: [string], o: Options) -> Result[Options, string] = match args {
   [] => Ok(if o.mcpOnly then { o | extensions: false, files: [], ownTools: false, helpers: false, skills: false, web: false, background: false, questions: false } else o),
-  "--help" :: _ => Err(usage()),
+  "-h" :: _ => Ok({ o | help: true }),
+  "--help" :: _ => Ok({ o | help: true }),
   "--models" :: rest => parseArgs(rest, { o | list: true }),
-  "-m" :: m :: rest => parseArgs(rest, { o | model: m }),
-  "--effort" :: e :: rest => match level(e) {
+  "-m" :: m :: rest => if isValue(m) then parseArgs(rest, { o | model: m }) else Err("-m needs a model"),
+  "-m" :: _ => Err("-m needs a model"),
+  "--effort" :: e :: rest => if not isValue(e) then Err("--effort needs a level") else match level(e) {
     Ok(_) => parseArgs(rest, { o | effort: e }),
     Err(why) => Err(why)
   },
+  "--effort" :: _ => Err("--effort needs a level"),
   "--edit" :: e :: rest => if e == "text" || e == "lines" then parseArgs(rest, { o | edit: e }) else Err("--edit is text or lines"),
+  "--edit" :: _ => Err("--edit is text or lines"),
   "--max-steps" :: n :: rest => match stringToInt(n) {
     Some(k) if k > 0 => parseArgs(rest, { o | maxSteps: k }),
     _ => Err("--max-steps needs a number above 0")
   },
+  "--max-steps" :: _ => Err("--max-steps needs a number above 0"),
   "--context" :: n :: rest => match stringToInt(n) {
     Some(k) if k > 0 => parseArgs(rest, { o | context: k }),
     _ => Err("--context needs a number of tokens above 0")
   },
-  "-e" :: f :: rest => if endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
+  "--context" :: _ => Err("--context needs a number of tokens above 0"),
+  "-e" :: f :: rest => if isValue(f) && endsWith(f, ".ail") then parseArgs(rest, { o | files: o.files ++ [f] }) else Err("-e needs an .ail file"),
+  "-e" :: _ => Err("-e needs an .ail file"),
   "--no-extensions" :: rest => parseArgs(rest, { o | extensions: false }),
   "--ask" :: rest => parseArgs(rest, { o | ask: true, askSaid: true }),
   "--no-ask" :: rest => parseArgs(rest, { o | ask: false, askSaid: true }),
   -- For the program that shows this run: where it will put the answers.
-  "--ask-in" :: dir :: rest => parseArgs(rest, { o | ask: true, askSaid: true, askIn: dir }),
+  "--ask-in" :: dir :: rest => if isValue(dir) then parseArgs(rest, { o | ask: true, askSaid: true, askIn: dir }) else Err("--ask-in needs a folder"),
+  "--ask-in" :: _ => Err("--ask-in needs a folder"),
   "--own-tools" :: rest => parseArgs(rest, { o | ownTools: true }),
-  "--mcp" :: f :: rest => parseArgs(rest, { o | mcpFiles: o.mcpFiles ++ [f] }),
+  "--mcp" :: f :: rest => if isValue(f) then parseArgs(rest, { o | mcpFiles: o.mcpFiles ++ [f] }) else Err("--mcp needs a file"),
+  "--mcp" :: _ => Err("--mcp needs a file"),
   "--no-mcp" :: rest => parseArgs(rest, { o | mcp: false }),
   -- For a program that has its own rules for what an agent may do: the model gets no tools but those of the --mcp servers.
   "--mcp-only" :: rest => parseArgs(rest, { o | mcpOnly: true }),
-  "--search" :: name :: rest => parseArgs(rest, { o | search: name }),
+  "--search" :: name :: rest => if isValue(name) then parseArgs(rest, { o | search: name }) else Err("--search needs a service"),
+  "--search" :: _ => Err("--search needs a service"),
   "--no-web" :: rest => parseArgs(rest, { o | web: false }),
   "--no-background" :: rest => parseArgs(rest, { o | background: false }),
   -- For a run that a screen starts: the screen's process, which background jobs belong to.
-  "--jobs-of" :: n :: rest => parseArgs(rest, { o | watcher: getOrElse(stringToInt(n), 0) }),
+  "--jobs-of" :: n :: rest => match stringToInt(n) {
+    Some(k) if k > 0 => parseArgs(rest, { o | watcher: k }),
+    _ => Err("--jobs-of needs a process id above 0")
+  },
+  "--jobs-of" :: _ => Err("--jobs-of needs a process id above 0"),
   -- Also for the screen: it shows apps, and what the open ones say goes with a message.
   "--apps" :: rest => parseArgs(rest, { o | apps: true }),
   -- The screen is one that draws web pages.
   "--pages" :: rest => parseArgs(rest, { o | pages: true }),
   "--aside" :: text :: rest => parseArgs(rest, { o | aside: text }),
-  "--app" :: file :: rest => parseArgs(rest, { o | app: file }),
+  "--aside" :: _ => Err("--aside needs text"),
+  "--app" :: file :: rest => if isValue(file) then parseArgs(rest, { o | app: file }) else Err("--app needs a file"),
+  "--app" :: _ => Err("--app needs a file"),
   "--no-questions" :: rest => parseArgs(rest, { o | questions: false }),
   -- For runs that another run starts: nobody is there to answer or to follow a list.
   "--helper" :: rest => parseArgs(rest, { o | helper: true, questions: false }),
@@ -109,11 +168,54 @@ export pure func parseArgs(args: [string], o: Options) -> Result[Options, string
   "--acp" :: rest => parseArgs(rest, { o | acp: true }),
   "--plain" :: rest => parseArgs(rest, { o | plain: true }),
   -- For a helper: the folder where the run that started it keeps files for /undo.
-  "--undo" :: dir :: rest => parseArgs(rest, { o | undo: dir }),
-  "--session" :: path :: rest => parseArgs(rest, { o | session: path }),
+  "--undo" :: dir :: rest => if isValue(dir) then parseArgs(rest, { o | undo: dir }) else Err("--undo needs a folder"),
+  "--undo" :: _ => Err("--undo needs a folder"),
+  "--session" :: path :: rest => if isValue(path) then parseArgs(rest, { o | session: path }) else Err("--session needs a path"),
+  "--session" :: _ => Err("--session needs a path"),
   "--resume" :: rest => parseArgs(rest, { o | resume: true }),
-  "--" :: rest => parseArgs([], { o | prompt: join(" ", rest) }),
-  x :: rest => parseArgs(rest, { o | prompt: trim("${o.prompt} ${x}") })
+  "--" :: rest => parseArgs([], { o | prompt: addPrompt(o.prompt, rest) }),
+  x :: rest => if startsWith(x, "-") then Err("unknown flag ${x}; try --help") else parseArgs(rest, { o | prompt: addPrompt(o.prompt, [x]) })
+}
+
+test "parseArgs rejects unknown flags and names them" {
+  (match parseArgs(["--modles"], defaults()) { Err(e) => contains(e, "--modles"), Ok(_) => false }) &&
+  (match parseArgs(["-x", "hi"], defaults()) { Err(e) => contains(e, "-x"), Ok(_) => false }) &&
+  (match parseArgs(["-"], defaults()) { Err(e) => contains(e, "-"), Ok(_) => false }) &&
+  (match parseArgs(["hi", "--nope"], defaults()) { Err(e) => contains(e, "--nope"), Ok(_) => false })
+}
+
+test "parseArgs rejects flags without values and names them" {
+  (match parseArgs(["-m"], defaults()) { Err(e) => contains(e, "-m"), Ok(_) => false }) &&
+  (match parseArgs(["-m", "--resume"], defaults()) { Err(e) => contains(e, "-m"), Ok(_) => false }) &&
+  (match parseArgs(["--effort"], defaults()) { Err(e) => contains(e, "--effort"), Ok(_) => false }) &&
+  (match parseArgs(["--effort", "--ask"], defaults()) { Err(e) => contains(e, "--effort"), Ok(_) => false }) &&
+  (match parseArgs(["--edit"], defaults()) { Err(e) => contains(e, "--edit"), Ok(_) => false }) &&
+  (match parseArgs(["--max-steps"], defaults()) { Err(e) => contains(e, "--max-steps"), Ok(_) => false }) &&
+  (match parseArgs(["--context"], defaults()) { Err(e) => contains(e, "--context"), Ok(_) => false }) &&
+  (match parseArgs(["-e"], defaults()) { Err(e) => contains(e, "-e"), Ok(_) => false }) &&
+  (match parseArgs(["-e", "--ask"], defaults()) { Err(e) => contains(e, "-e"), Ok(_) => false }) &&
+  (match parseArgs(["--mcp"], defaults()) { Err(e) => contains(e, "--mcp"), Ok(_) => false }) &&
+  (match parseArgs(["--mcp", "--no-web"], defaults()) { Err(e) => contains(e, "--mcp"), Ok(_) => false }) &&
+  (match parseArgs(["--search"], defaults()) { Err(e) => contains(e, "--search"), Ok(_) => false }) &&
+  (match parseArgs(["--session"], defaults()) { Err(e) => contains(e, "--session"), Ok(_) => false }) &&
+  (match parseArgs(["--session", "--resume"], defaults()) { Err(e) => contains(e, "--session"), Ok(_) => false }) &&
+  (match parseArgs(["--jobs-of"], defaults()) { Err(e) => contains(e, "--jobs-of"), Ok(_) => false }) &&
+  (match parseArgs(["--jobs-of", "x"], defaults()) { Err(e) => contains(e, "--jobs-of"), Ok(_) => false }) &&
+  (match parseArgs(["--jobs-of", "0"], defaults()) { Err(e) => contains(e, "--jobs-of"), Ok(_) => false }) &&
+  (match parseArgs(["--ask-in"], defaults()) { Err(e) => contains(e, "--ask-in"), Ok(_) => false }) &&
+  (match parseArgs(["--aside"], defaults()) { Err(e) => contains(e, "--aside"), Ok(_) => false }) &&
+  (match parseArgs(["--app"], defaults()) { Err(e) => contains(e, "--app"), Ok(_) => false }) &&
+  (match parseArgs(["--undo"], defaults()) { Err(e) => contains(e, "--undo"), Ok(_) => false })
+}
+
+test "parseArgs accepts help flags and dashes in prompts" {
+  (match parseArgs(["-h"], defaults()) { Ok(o) => o.help, Err(_) => false }) &&
+  (match parseArgs(["--help"], defaults()) { Ok(o) => o.help, Err(_) => false }) &&
+  (match parseArgs(["--", "--modles"], defaults()) { Ok(o) => not o.help && o.prompt == "--modles", Err(_) => false }) &&
+  (match parseArgs(["--", "-m", "haiku"], defaults()) { Ok(o) => o.model == "" && o.prompt == "-m haiku", Err(_) => false }) &&
+  (match parseArgs(["say", "--", "-v"], defaults()) { Ok(o) => o.prompt == "say -v", Err(_) => false }) &&
+  (match parseArgs(["fix --help and -v"], defaults()) { Ok(o) => not o.help && o.prompt == "fix --help and -v", Err(_) => false }) &&
+  (match parseArgs(["go", "--effort", "low", "--jobs-of", "42"], defaults()) { Ok(o) => o.prompt == "go" && o.effort == "low" && o.watcher == 42, Err(_) => false })
 }
 
 pure func parent(dir: string) -> string tests [("/a/b", "/a"), ("/a", ""), ("", "")] {
@@ -480,7 +582,7 @@ func openWith(o: Options, home: string, c: Choice, screen: bool, search: Option[
 -- For bin/oma: the name of the key this run needs and doesn't have.
 export func needs() -> () ! {IO, FS, Env} = match parseArgs(getArgs(), defaults()) {
   Err(_) => (),
-  Ok(o) => match choose(o, getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) { Ok(c) => print(lacking(c.model)), Err(_) => () }
+  Ok(o) => if o.help || o.list then () else match choose(o, getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) { Ok(c) => print(lacking(c.model)), Err(_) => () }
 }
 
 pure func modelFlags(o: Options) -> [string] = (if o.model == "" then [] else ["-m", o.model]) ++ (if o.effort == "" then [] else ["--effort", o.effort]) ++ (if o.edit == "" then [] else ["--edit", o.edit])
@@ -517,7 +619,10 @@ export func main() -> () ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net,
     eprintln("oma: ${e}")
     exit(1)
   },
-  Ok(said) => {
+  Ok(said) => if said.help then {
+    println(usage())
+    exit(0)
+  } else {
     let o = if said.askSaid then said else { said | ask: asksFirst(getEnvOr("HOME", "")) }
     exit(if o.list then listModels(getEnvOr("HOME", ""), getEnvOr("OMA_CWD", "")) else if o.acp then forAcp(o) else if o.agui then forWeb(o) else if o.app != "" then forApp(o) else start(o))
   }

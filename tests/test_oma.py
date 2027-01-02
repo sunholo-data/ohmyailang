@@ -169,9 +169,37 @@ def test_runs_through_a_link(oma, tmp_path):
 
 
 def test_help_and_needs_a_model(oma):
-    assert oma([], "--help") == 1 and "usage" in oma.err
+    for flag in ("--help", "-h"):
+        assert oma([], flag) == 0 and "usage:" in oma.out and oma.err == "" and not oma.stub.seen
+    readme = (pathlib.Path(__file__).parent.parent / "README.md").read_text()
+    flag_lines = [l.strip() for l in oma.out.splitlines() if l.startswith("  -")]
+    assert len(flag_lines) >= 25
+    for line in flag_lines:
+        for tok in line.split("  ")[0].replace(",", " ").split():
+            if tok.startswith("-"):
+                assert tok in readme, f"{tok} in --help is missing from README.md"
     assert oma([], "go", OMA_MODEL="") == 1 and "no model can run yet" in oma.err
     assert not oma.stub.seen
+
+
+@pytest.mark.parametrize("args,named", [
+    (["--modles"], "--modles"),
+    (["-x", "hi"], "-x"),
+    (["-m"], "-m"),
+    (["-m", "--resume"], "-m"),
+    (["--jobs-of", "x"], "--jobs-of"),
+])
+def test_bad_flags_do_not_call_the_model(oma, args, named):
+    assert oma([], *args) == 1
+    assert named in oma.err
+    assert not oma.stub.seen
+
+
+def test_dashes_in_prompts(oma):
+    assert oma([{"say": "ok"}], "--", "--modles") == 0, oma.err
+    assert oma.stub.seen[0]["messages"][1]["content"] == "--modles"
+    assert oma([{"say": "ok"}], "fix --help and -v") == 0, oma.err
+    assert oma.stub.seen[0]["messages"][1]["content"] == "fix --help and -v"
 
 
 def tag_of(text):

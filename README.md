@@ -21,6 +21,7 @@ bin/oma                         # opens the screen
 bin/oma -m haiku                # with another model; oma --models lists them
 bin/oma "fix the failing test"  # one job
 bin/oma --resume "now add one for the empty case"
+bin/oma --help                  # all flags (-h works too)
 ```
 
 To have `oma` in every folder: `ln -s "$PWD/bin/oma" ~/.local/bin/oma`, or any other folder on your `PATH`.
@@ -336,7 +337,7 @@ It adds up the tokens of every saved conversation, helpers included, and says ab
 know gets a `?`. Put prices of your own in `~/.oma/prices`, one model on a line: `my-model 0.30 0.03 2.50` is dollars for a million tokens of input, cached
 input and output. This comes from the [`usage`](https://github.com/sunholo-data/ailang-packages/tree/main/packages/usage) package.
 
-Conversations are in `~/.oma/sessions`, one file each, with one JSON line for each thing that happened and when.
+Conversations are in `~/.oma/sessions`, one file each, with one JSON line for each thing that happened and when. `--session PATH` opens a specific file.
 
 ## In a web app
 
