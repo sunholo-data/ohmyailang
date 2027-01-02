@@ -9,6 +9,18 @@ sets the order of work. Each linked issue below gives the acceptance criteria. F
 the live labels and open pull requests first. Pick only an open `mission:ready` issue without an open
 PR and skip anything marked `needs:person`, `needs:package` or `needs:ailang`.
 
+## Every change people can see is on the website
+
+The website's [What's new](https://www.sunholo.com/ohmyailang/new.html) page is where new features are reviewed. A change that people
+can see is not done until, in the same pull request:
+
+1. `docs/news.js` has an entry at the top of `NEWS`: the date, a short title, what it does for the person, and a command to type
+   if there is one. Write for somebody who doesn't know the code. Take it out of `NEXT` if it was there.
+2. The README says how to use it, and `docs/index.html` or `docs/parts.js` is still true.
+
+`docs/demo/record NAME` makes a recording. It needs macOS for now. If a change needs one and you can't make it, say which in the
+pull request, and leave `demo` out of the entry. Fixes that nobody would notice, and changes to tests, need no entry.
+
 ## How the harness fits together
 
 The [loop](../../ohmyailang/loop.ail) saves the conversation as JSON lines. A separate worker
