@@ -128,14 +128,14 @@ footer p{max-width:none}
       <div><h4>Shows more than text</h4><p>Tools on MCP servers can answer with a card or a small app. Tern draws the cards, other terminals show their text, and apps open in your browser.</p><p class="see"><a href="packages.html#a2ui">A card</a><a href="packages.html#mcp_apps">An app</a><a href="packages.html#tern_surface">In Tern</a></p></div>
       <div><h4>Works in other programs</h4><p><code>--json</code> gives a script one event per line. <code style="white-space:nowrap">--agui</code> does a run for a web app that speaks AG-UI. <code style="white-space:nowrap">--acp</code> puts it in an editor that speaks the Agent Client Protocol.</p><p class="see"><a href="packages.html#acp">In an editor</a><a href="packages.html#agui">In a web app</a></p></div>
       <div><h4>Keeps a to-do list</h4><p>For a longer job it writes down the steps and ticks them off, so you can see how far it is.</p><p class="see"><a href="packages.html#todo">See it</a></p></div>
-      <div><h4>Asks when it's your call</h4><p>A question ends its turn. Type a number, or answer in your own words, now or tomorrow.</p><p class="see"><a href="packages.html#questions">See it</a></p></div>
+      <div><h4>Asks when it's your call</h4><p>A question ends its turn. Type a number, click a choice in Tern, or answer in your own words, now or tomorrow.</p><p class="see"><a href="packages.html#questions">See it</a></p></div>
       <div><h4>Asks before it matters</h4><p>With <code>--ask</code> it works freely inside your project, where AILANG can hold it to limits, and asks you before a shell command or a change anywhere else. You choose what “always” means, and your rules for Claude Code and Codex count too.</p><p class="see"><a href="packages.html#permissions">See it</a></p></div>
     </div>
   </div>
   <div class="kind" id="model">
     <h3>The model</h3>
     <div class="does">
-      <div><h4>Uses the model you choose</h4><p>OpenAI, Claude, Gemini (also on Google Cloud), OpenRouter, or a local one with Ollama. Tab goes to the next one, even mid-conversation.</p><p class="see"><a href="packages.html#model_choice">See it</a></p></div>
+      <div><h4>Uses the model you choose</h4><p>OpenAI, Claude, Gemini (also on Google Cloud), OpenRouter, or a local one with Ollama. Tab switches models mid-conversation, and <code>/effort</code> sets how hard the model thinks.</p><p class="see"><a href="packages.html#model_choice">See it</a></p></div>
       <div><h4>Talks to each service directly</h4><p>Each service streams in a way of its own. A package for each gives the loop the same reply, so nothing else has to know which model it is.</p><p class="see"><a href="packages.html#openai_responses">OpenAI</a><a href="packages.html#anthropic_messages">Claude</a><a href="packages.html#gemini_messages">Gemini</a></p></div>
     </div>
   </div>
@@ -143,10 +143,10 @@ footer p{max-width:none}
     <h3>What it can do</h3>
     <div class="does">
       <div><h4>Works on your code</h4><p>It reads, searches, edits and runs commands. An edit that doesn't fit the file as it is now is refused, and AILANG code is checked as soon as it is saved.</p><p class="see"><a href="packages.html#coding_tools">See it</a></p></div>
-      <div><h4>Writes its own tools</h4><p>An extension is one AILANG file. Its type says what it may touch, and code that touches anything else doesn't compile. With <code>--own-tools</code> it makes them without asking, within limits you set.</p><p class="see"><a href="packages.html#extensions">See it</a></p></div>
+      <div><h4>Writes its own tools</h4><p>An extension is one AILANG file: its type says what it may touch, and anything else doesn't compile. Hooks can interrupt a reply as it streams, and ready-made <a href="https://github.com/sunholo-data/ohmyailang/tree/main/extensions">examples</a> list AILANG signatures and callers or block risky commands. With <code>--own-tools</code> it writes tools without asking, within limits you set.</p><p class="see"><a href="packages.html#extensions">See it</a></p></div>
       <div><h4>Reads almost anything</h4><p>Web pages, PDFs, Office files and e-books become Markdown on your own machine, and so do scans and pictures of text. With a key for Ollama, Brave, Exa or Tavily it searches the web too.</p><p class="see"><a href="packages.html#web_pages">The web</a><a href="packages.html#documents">Documents</a></p></div>
       <div><h4>Makes documents</h4><p>Word, PowerPoint, Excel and OpenDocument files, in a look that comes with it or your own. In a Word file you have, it changes the words and leaves the rest as it is.</p><p class="see"><a href="packages.html#documents">See it</a></p></div>
-      <div><h4>Knows your skills</h4><p>It opens the same <code>SKILL.md</code> folders as Claude Code, each only when it is needed.</p><p class="see"><a href="packages.html#skills">See it</a></p></div>
+      <div><h4>Knows your instructions and skills</h4><p>It reads your own and your project's <code>AGENTS.md</code> or <code>CLAUDE.md</code> files, and opens the same <code>SKILL.md</code> folders as Claude Code, each only when it is needed.</p><p class="see"><a href="packages.html#skills">See it</a></p></div>
       <div><h4>Uses MCP servers</h4><p>It reads the usual <code>mcp.json</code>, with servers on your machine or elsewhere. <code>/login</code> signs in to those that want it.</p><p class="see"><a href="packages.html#mcp_servers">See it</a><a href="packages.html#mcp_login">Signing in</a><a href="packages.html#mcp_apps">Apps</a></p></div>
     </div>
   </div>
@@ -154,13 +154,13 @@ footer p{max-width:none}
     <h3>Several things at once</h3>
     <div class="does">
       <div><h4>Shares out the work</h4><p>Helpers take parts of a job at the same time, each with a conversation of its own.</p><p class="see"><a href="packages.html#subagents">See it</a></p></div>
-      <div><h4>Works in the background</h4><p>Long commands and helpers run on while you talk, and report back.</p><p class="see"><a href="packages.html#background_jobs">See it</a></p></div>
+      <div><h4>Works in the background</h4><p>Long commands and helpers run on while you talk, and report back. <code>/jobs</code> lists or stops them.</p><p class="see"><a href="packages.html#background_jobs">See it</a></p></div>
     </div>
   </div>
   <div class="kind" id="remember">
     <h3>What it remembers</h3>
     <div class="does">
-      <div><h4>Keeps going</h4><p>Long conversations are cut down to what still matters. Every session is saved, and <code style="white-space:nowrap">--resume</code> goes on with it.</p><p class="see"><a href="packages.html#compaction">Long conversations</a><a href="packages.html#sessions">Sessions</a></p></div>
+      <div><h4>Keeps going</h4><p>Long conversations are cut down to what still matters, automatically or with <code>/compact</code>. Every session is saved, and <code style="white-space:nowrap">--resume</code> goes on with it.</p><p class="see"><a href="packages.html#compaction">Long conversations</a><a href="packages.html#sessions">Sessions</a></p></div>
       <div><h4>Takes changes back</h4><p><code>/undo</code> puts back the files from your last message, the helpers' changes included. <code>/redo</code> brings them again. <code>/rewind</code> goes back to an earlier message, files and all.</p><p class="see"><a href="packages.html#undo">See it</a></p></div>
       <div><h4>Shows what fills the context</h4><p><code>/context</code> shows what the model is sent, by part: the conversation, skills, tools and instructions, and about how many tokens each is.</p><p class="see"><a href="packages.html#context">See it</a></p></div>
       <div><h4>Shows what it cost</h4><p><code style="white-space:nowrap">oma usage</code> adds up the tokens of all your conversations by day, model or folder, and says about what they cost. If it doesn't know a price, it says so.</p><p class="see"><a href="packages.html#usage">See it</a></p></div>
@@ -188,7 +188,7 @@ footer p{max-width:none}
 
 <section class="band tern">
   <div class="two">
-    <div><h2>At home in Tern</h2><p>In the <a href="https://stencil.so/tern">Tern</a> terminal, <code>oma</code> hands the drawing over. Diagrams, formulas and tables are drawn as such, code is highlighted, and tool cards open and close. Questions come with buttons, and Tern shows when <code>oma</code> is waiting for you. It works over <code>ssh</code> too.</p><p>Any other terminal gets the screen above.</p><img src="demo/tern-intro.png" width="1400" height="784" loading="lazy" alt="Oh My AILANG just opened in Tern"></div>
+    <div><h2>At home in Tern</h2><p>In the <a href="https://stencil.so/tern">Tern</a> terminal, <code>oma</code> hands the drawing over. Diagrams, formulas and tables are drawn as such, code is highlighted, and tool cards open and close. Both permission prompts and the model's own questions come with buttons you can click, and Tern shows when <code>oma</code> is waiting for you. It works over <code>ssh</code> too.</p><p>Any other terminal gets the screen above.</p><img src="demo/tern-intro.png" width="1400" height="784" loading="lazy" alt="Oh My AILANG just opened in Tern"></div>
     <img src="demo/tern-rich.png" width="1400" height="1204" loading="lazy" alt="An answer in Tern with a flow chart, a formula, a tip and a table">
   </div>
 </section>
