@@ -56,7 +56,7 @@ export pure func loadedFiles(extensions: [string], mcpFlags: [string]) -> [strin
 -- What a call does. Extensions and the model's own tools are AILANG with effects that were agreed to, and a helper asks for itself.
 func deed(p: Permits, exts: [Extension], name: string, arguments: string) -> Deed ! {Process} = match findTool(exts, name) {
   Some(_) => Free,
-  None => if startsWith(name, "mcp__") then outsider(name, arguments) else if name == "show" then Uses(name, arguments) else if name == "background" then match Background.parse(arguments, true) { Ok(Command(_, c)) => Runs(c), _ => Free }
+  None => if startsWith(name, "mcp__") then outsider(name, arguments) else if name == "show" then Uses(name, arguments) else if name == "make_harness" then Runs("oma new-harness --from ${match decode(arguments) { Ok(j) => getOrElse(getString(j, "recipe"), ""), Err(_) => "" }}") else if name == "background" then match Background.parse(arguments, true) { Ok(Command(_, c)) => Runs(c), _ => Free }
     else {
       let action = decodeAction(name, arguments)
       match action { Bash(c, _) => Runs(c), _ => match fileOf(action) { "" => Free, f => if p.asking then Changes(real(p.cwd, f)) else Free } }

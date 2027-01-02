@@ -31,7 +31,21 @@ What the person asked for: $ARGUMENTS
    | `undo` | `/undo`, `/redo` and `/rewind` |
 
    It always has a chat and saved conversations.
-3. **Write a tool for what it does again and again, or must get right,** one AILANG file each, `NAME-recipe/tools/FILE.ail`. Every exported function is a tool.
+3. **Write down what it promises, before any code,** in `NAME-recipe/promises.json`. Take each promise from the person's own words, and say what holds it:
+
+   ```json
+   [
+     { "promise": "The count is right",
+       "examples": [{ "tool": "count_lines", "arguments": { "path": "a.txt" }, "files": { "a.txt": "one\n\ntwo\n" }, "says": "2 not empty" }] },
+     { "promise": "It never changes a file", "without": ["write", "run"] },
+     { "promise": "A share is never over 100%", "contracts": ["percent"] }
+   ]
+   ```
+
+   - "Never", "always" and "at most" want a contract (`contracts` names functions whose `ensures` must be proved) or a limit (`without`: the harness has no such built-in tool).
+   - Give a tool an example or two. Work out the answer from the files yourself, never by running the tool. More examples come when it is built, from someone who can't see your code.
+   - If a promise can't be shown, leave it with nothing to hold it. It will say "not shown", and the person should know.
+4. **Write a tool for what it does again and again, or must get right,** one AILANG file each, `NAME-recipe/tools/FILE.ail`. Every exported function is a tool.
    Its comment is the description its model reads, its type gives the arguments (one record of string, int, float, bool or lists of those), and its effects are all it may touch:
 
    ```ailang
@@ -69,11 +83,14 @@ What the person asked for: $ARGUMENTS
    - Write `harness.json` first. Then saving a tool tells you at once whether it holds: its tests and contracts are tried, and the answer is in the result. There is no need to run `ailang check` or `ailang test` yourself.
    - Syntax that is easy to get wrong: `tests [...]` comes after the type and before a body in `{ }`; `&&` and `||`; no loops, so use `map`, `filter`, `foldl` or recursion; no `xs[0]`, so use `nth` or a `match`;
      `length` is in both std/list and std/string, so import one as another name: `import std/string (length as strLength)`. `ailang docs std/list` lists a module, and `ailang prompt` teaches the language.
-4. **Build it** where the person wants it: `oma new-harness --from NAME-recipe`. It writes the folder `NAME`. If a tool fails a test or breaks a contract, nothing is made and it says
-   which input did it. Mend the tool, not the test, unless the test is wrong.
-   After a change to the recipe, `oma new-harness --from NAME-recipe --again` builds it into the same folder. Don't copy files into it by hand.
-5. **Try it.** Call its tool on a small file where you know the answer: `cd NAME/tools && ailang run --relax-modules --caps FS --entry count_lines --args-json '{"path": "/tmp/x.txt"}' count.ail`.
+5. **Build it** where the person wants it, with the tool `make_harness` and the recipe's folder. It writes the folder `NAME`. First it tries the tests, contracts and promises. Then an examiner, who has
+   the person's words and your tools' names and arguments but not the code, writes examples, and they are run. If anything is wrong, nothing is made and it says which input did it.
+   - Mend the tool so that it does what was asked for any input. The next build brings examples you haven't seen, so fitting the code to these ones doesn't help.
+   - The examiner can be mistaken. If an example contradicts the person's words, or asks for something they never wanted, call `make_harness` again with an `objection` that says which and why.
+   - "refused" means the tool said it couldn't, where an answer was expected. It doesn't stop the build. Mend it if the person is likely to need it, and tell them if you don't.
+   - After a change to the recipe, call it again: it builds into the same folder. Don't copy files into it by hand.
+6. **Try it.** Call its tool on a small file where you know the answer: `cd NAME/tools && ailang run --relax-modules --caps FS --entry count_lines --args-json '{"path": "/tmp/x.txt"}' count.ail`.
    `NAME/NAME --models` starts it without asking a model. A run with a model costs money, so leave that to the person, or ask.
-6. **Say how it stands:** how to start it, what it may touch, what the tests and proofs showed in the words `oma` used, and what wasn't shown. Claim nothing that neither a tool nor `can` holds.
+7. **Say how it stands:** how to start it, what it may touch, each promise with the word `oma` gave it, what the examiner tried in plain words, what the tools refuse, and what wasn't shown or examined. `NAME/EXAMINED.md` has it all. Claim nothing that neither a tool nor `can` holds.
 
-To change one that exists, change its recipe and build with `--again`. If the recipe is gone, the harness's own folder is one: copy its `harness.json` and `tools/` into a new folder, and change that.
+To change one that exists, change its recipe and build again. If the recipe is gone, the harness's own folder is one: copy its `harness.json` and `tools/` into a new folder, and change that.

@@ -8,7 +8,7 @@ import std/list (forEachE, map, length as listLength)
 import std/json (getString)
 import std/option (Option, Some, None, getOrElse, isSome)
 import std/result (Result, Ok, Err)
-import std/string (join, length, substring, startsWith, trim)
+import std/string (contains, join, length, substring, startsWith, trim)
 import pkg/sunholo/compaction/log (fromHarness, message, toolResult)
 import pkg/sunholo/compaction/room (Why, Full, Refused, goOn, recallTool, tooLong)
 import ohmyailang/compact as Compact (onlyNotes, recall)
@@ -18,6 +18,7 @@ import pkg/sunholo/extensions/load (Host, reload)
 import pkg/sunholo/extensions/own as Own (isOwn)
 import pkg/sunholo/extensions/run (call, refusal, rewrite)
 import ohmyailang/helpers (help, helperTools, inBackground)
+import ohmyailang/making (makeHarness, makes, makingTool)
 import pkg/sunholo/background_jobs/job as Background (news, tool)
 import pkg/sunholo/background_jobs/run as Jobs (ended)
 import ohmyailang/model (Setup, Reply, Failure, ask)
@@ -73,7 +74,7 @@ export func room(s: Setup, exts: [Extension], why: Why) -> (bool, int) ! {IO, FS
 -- What the model is offered now, but for `recall`.
 export func toolsNow(s: Setup, exts: [Extension]) -> [ToolSchema] ! {FS} = withBuiltIns(builtIns(s), exts)
 
-func builtIns(s: Setup) -> [ToolSchema] ! {FS} = if s.mcpOnly then Offer.schemas(s.mcp.found, mostTools()) else Documents.offered(schemas(s.edit)) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.helper then [] else [Pages.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ Offer.schemas(s.mcp.found, mostTools())
+func builtIns(s: Setup) -> [ToolSchema] ! {FS} = if s.mcpOnly then Offer.schemas(s.mcp.found, mostTools()) else Documents.offered(schemas(s.edit)) ++ (if s.web.on then WebTools.tools(s.web.search) else []) ++ helperTools(s) ++ (if isSome(s.jobs) then [Background.tool(s.helpers)] else []) ++ (if s.helper then [] else [Todo.tool()]) ++ (if s.helper then [] else [Pages.tool()]) ++ (if s.asks then [Ask.tool()] else []) ++ (if listLength(s.skills) == 0 then [] else [Skills.tool()]) ++ (if makes(s) then [makingTool()] else []) ++ Offer.schemas(s.mcp.found, mostTools())
 
 -- The extensions, and after them the tools the model made for itself. Only files that changed are read again.
 export func load(s: Setup, old: [Extension]) -> [Extension] ! {FS, Process} {
@@ -122,6 +123,9 @@ pure func notOffered(mcpOnly: bool, name: string) -> bool
 tests [((true, "bash"), true), ((true, "mcp__world__read"), false), ((true, "recall"), false), ((false, "bash"), false)]
 { mcpOnly && name != "recall" && not startsWith(name, "mcp__") }
 
+-- A command that builds a harness from a recipe, without an examiner.
+pure func buildsRecipe(arguments: string) -> bool tests [("oma new-harness --from a", true), ("oma new-harness a", false), ("ls", false)] { contains(arguments, "new-harness --from ") }
+
 func perform(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, Env, Process, Stream, SharedMem, Clock, Net} = match refused(s.permits, s.json, exts, c.name, c.arguments) {
   "" => performNow(s, exts, c),
   no => no
@@ -160,6 +164,10 @@ func performNow(s: Setup, exts: [Extension], c: ToolCall) -> string ! {IO, FS, E
   } else if c.name == "background" && isSome(s.jobs) then {
     started(s.json, "background ${clip(c.arguments, 200)}", if s.helpers then "AI, FS, Process" else "Process", "")
     match s.jobs { Some(place) => Jobs.call(place, if s.helpers then Some(inBackground(s)) else None, c.arguments), None => "" }
+  } else if c.name == "make_harness" && makes(s) then makeHarness(s, host(s), c.arguments)
+  else if c.name == "bash" && makes(s) && buildsRecipe(c.arguments) then {
+    started(s.json, "bash ${clip(c.arguments, 200)}", "Process", "")
+    "error: use the tool make_harness for this. It builds the same, and has the tools examined first"
   } else if c.name == "skill" then {
     started(s.json, "skill ${clip(c.arguments, 200)}", "FS", "")
     SkillFolder.open(s.skills, c.arguments)

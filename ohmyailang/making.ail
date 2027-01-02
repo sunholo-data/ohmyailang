@@ -1,0 +1,180 @@
+module ohmyailang/making
+
+-- The `make_harness` tool: builds a harness from a recipe, after someone who can't see the code has examined its tools.
+-- sunholo/new_harness builds and sunholo/promises examines; this asks the model, and remembers the examples for the session.
+import std/ai (ToolSchema)
+import std/clock (now)
+import std/fs (mkdirAllResult, readFileResult, writeFileResult)
+import std/json (decode, encode, getInt, getString, jint, jo, js, kv)
+import std/list (any, filter, filterMap, flatMap, map, length as listLength)
+import std/option (Option, Some, None, getOrElse)
+import std/result (Result, Ok, Err)
+import std/string (find, join, length, startsWith, substring, trim)
+import pkg/sunholo/coding_tools/text (clip)
+import pkg/sunholo/compaction/log (Said, isPerson, message)
+import pkg/sunholo/extensions/load (Host)
+import pkg/sunholo/new_harness/make (from, remake, toExamine)
+import pkg/sunholo/new_harness/plan (Plan)
+import pkg/sunholo/promises/check (Place, examine)
+import pkg/sunholo/promises/examiner (Exam, Marked, Ran, answers, encoded, fails, found, kept, marked, marking, marks, question)
+import ohmyailang/model (Setup, askQuietly)
+import ohmyailang/report (helperDid, helperUsed, started)
+import ohmyailang/session (append, createAt, entries, noteHelpers)
+
+-- It belongs to the skill that explains recipes.
+export pure func makes(s: Setup) -> bool = not s.helper && any(\k. k.name == "make-harness", s.skills)
+
+export pure func makingTool() -> ToolSchema = { name: "make_harness", description: "Build a harness (an agent of its own) from a recipe folder, as the skill make-harness explains. Its tools are tested first, and examined by someone who can't see the code. Also builds again after a change.",
+  parameters: "{\"type\":\"object\",\"properties\":{\"recipe\":{\"type\":\"string\",\"description\":\"The recipe's folder, such as tidy-recipe\"},\"objection\":{\"type\":\"string\",\"description\":\"Only if an example contradicts the person's words: which one, and why. New examples are written.\"}},\"required\":[\"recipe\"]}" }
+
+-- What the person wrote. After /make-harness the skill's own text follows their words.
+pure func theirs(content: string) -> string tests [("Add it up", "Add it up"), ("Use the skill make-harness for this: a ledger\n\n# Make", "a ledger"), ("Use the skill make-harness for this.\n\n# Make", "")] {
+  if not startsWith(content, "Use the skill ") then content else {
+    let first = substring(content, 0, getOrElse(at(content, "\n\n"), length(content)))
+    match at(first, " for this: ") { Some(n) => substring(first, n + 11, length(first)), None => "" }
+  }
+}
+
+pure func at(s: string, part: string) -> Option[int] = if find(s, part) < 0 then None else Some(find(s, part))
+
+pure func lastOf(s: string, n: int) -> string tests [(("abcd", 2), "cd"), (("a", 2), "a")] { if length(s) <= n then s else substring(s, length(s) - n, length(s)) }
+
+func wish(session: string) -> string ! {FS} = match readFileResult(session) {
+  Ok(text) => lastOf(join("\n\n", filter(\t. trim(t) != "", filterMap(\e. match e { Said(m) if isPerson(m) => Some(theirs(m.content)), _ => None }, entries(text)))), 12000),
+  Err(_) => ""
+}
+
+-- The marked examples so far, for one wish and one set of tools and arguments. `rounds` is how often new ones were asked for; `held` are
+-- the tools that passed them all.
+type Kept = { wish: string, taken: string, marks: [Marked], rounds: int, held: string }
+
+func keptIn(file: string, wish: string, taken: string) -> Kept ! {FS} {
+  let none = { wish: wish, taken: taken, marks: [], rounds: 0, held: "" }
+  match readFileResult(file) {
+    Err(_) => none,
+    Ok(t) => match decode(t) {
+      Ok(j) if getString(j, "wish") == Some(wish) => { none | rounds: getOrElse(getInt(j, "rounds"), 0), marks: if getString(j, "taken") == Some(taken) then kept(getOrElse(getString(j, "marks"), "")) else [], held: getOrElse(getString(j, "held"), "") },
+      _ => none
+    }
+  }
+}
+
+func keep(file: string, k: Kept) -> () ! {FS} {
+  let _ = writeFileResult(file, encode(jo([kv("wish", js(k.wish)), kv("taken", js(k.taken)), kv("rounds", jint(k.rounds)), kv("held", js(k.held)), kv("marks", js(encoded(k.marks)))])))
+  ()
+}
+
+-- A model that gets a question and no tools, so there is nothing it could look at. It is asked once more if `read` can't use the answer.
+func asked[a](s: Setup, h: Host, doing: string, question: string, read: string -> Result[a, string], tries: int) -> Result[a, string] ! {IO, FS, Process, Stream, Clock} {
+  let path = "${s.session}.helpers/${show(now())}-examiner.jsonl"
+  helperDid(s.json, "examiner", doing)
+  let made = match createAt(path, s.model, s.effort, s.edit, s.undo.cwd) { Ok(_) => append(path, message("user", question)), Err(e) => Err(e) }
+  let got = match made {
+    Err(e) => Err(e),
+    Ok(_) => match askQuietly({ s | session: path }, h) {
+      Err(f) => Err(f.why),
+      Ok(r) => {
+        let _ = append(path, message("assistant", r.content))
+        let _ = noteHelpers(s.session, 1, r.tokensIn, r.cached, r.tokensOut + r.thinking)
+        helperUsed(s.json, "examiner", r.tokensIn, r.tokensOut + r.thinking)
+        read(r.content)
+      }
+    }
+  }
+  match got {
+    Ok(x) => {
+      helperDid(s.json, "examiner", "done")
+      Ok(x)
+    },
+    Err(why) => {
+      helperDid(s.json, "examiner", why)
+      if tries > 1 then asked(s, h, doing, question, read, tries - 1) else Err(why)
+    }
+  }
+}
+
+func markedBy(s: Setup, h: Host, wish: string, rs: [Ran]) -> Result[[Marked], string] ! {IO, FS, Process, Stream, Clock} = match marking(wish, rs) {
+  "" => marked(rs, ""),
+  q => asked(s, h, "marking the tools' answers", q, \said. marked(rs, said), 2)
+}
+
+-- An old example keeps its mark as long as the tool says the same.
+pure func known(old: [Marked], r: Ran) -> [Marked] = filter(\m. m.call == r, old)
+
+pure func mostRounds() -> int = 4
+
+-- The report, and whether the harness may be built.
+type Verdict = { report: [string], passed: bool }
+
+pure func advice(rounds: int) -> string = "Nothing is made. Mend the tool so that it does this for every input, not for these examples: after a change there will be new ones. If an example contradicts the person's words, call make_harness with an objection.${if rounds >= mostRounds() then " There will be no new examples until the person has written more, so if you can't agree with these, ask the person who is right." else ""}"
+
+pure func unexamined(why: string) -> string = "NOT EXAMINED: ${why}. Tell the person."
+
+-- The old examples first. Only when those hold, and the tools have changed since they last did, are there new ones.
+func examined(s: Setup, h: Host, file: string, place: Place, tools: [ToolSchema], objection: string) -> Verdict ! {IO, FS, Process, Stream, Clock} {
+  let code = join("\n", map(\f. f.content, place.tools))
+  let before = keptIn(file, wish(s.session), join("\n", map(\t. "${t.name} ${t.parameters}", tools)))
+  let old = if objection != "" && before.rounds < mostRounds() then { before | marks: [] } else before
+  if old.wish == "" then { report: [unexamined("there is no request to go by")], passed: true } else {
+    let again = examine(place, map(\m. m.call.exam, old.marks))
+    let same = flatMap(\r. known(old.marks, r), again)
+    match markedBy(s, h, old.wish, filter(\r. known(old.marks, r) == [], again)) {
+      Err(why) => { report: [unexamined(why)], passed: true },
+      Ok(changed) => {
+        let sofar = same ++ changed
+        if fails(sofar) then {
+          keep(file, { old | marks: sofar })
+          { report: marks(sofar) ++ [advice(old.rounds)], passed: false }
+        } else if sofar != [] && (old.held == code || old.rounds >= mostRounds()) then { report: marks(sofar), passed: true }
+        else renewed(s, h, file, place, tools, objection, { old | marks: sofar }, code)
+      }
+    }
+  }
+}
+
+func renewed(s: Setup, h: Host, file: string, place: Place, tools: [ToolSchema], objection: string, old: Kept, code: string) -> Verdict ! {IO, FS, Process, Stream, Clock} {
+  let names = map(\t. t.name, tools)
+  let before = if old.marks == [] then [] else marks(old.marks)
+  match asked(s, h, "writing examples without seeing the code", question(old.wish, tools, objection), \said. answers(names, said), 2) {
+    Err(why) => { report: before ++ [unexamined(why)], passed: true },
+    Ok(es) => match markedBy(s, h, old.wish, examine({ place | dir: "${place.dir}/new" }, es)) {
+      Err(why) => { report: before ++ [unexamined(why)], passed: true },
+      Ok(fresh) => {
+        let all = old.marks ++ fresh
+        let bad = fails(fresh)
+        keep(file, { old | marks: all, rounds: old.rounds + 1, held: if bad then "" else code })
+        { report: marks(all) ++ (if found(fresh) then [] else [unexamined("none of the new examples could be tried")]) ++ (if bad then [advice(old.rounds + 1)] else []), passed: not bad }
+      }
+    }
+  }
+}
+
+func built(p: Plan, recipe: string, ailang: string, lines: [string]) -> string ! {FS, Process} = match remake(p.name, p, recipe, ailang) {
+  Err(why) => "error: ${join("\n", lines ++ [why])}",
+  Ok(_) => {
+    let _ = writeFileResult("${p.name}/EXAMINED.md", "# What was shown about ${p.name}'s tools\n\n```\n${join("\n", lines)}\n```\n")
+    join("\n", lines ++ ["Done, and it checks. Start it with ./${p.name}/${p.name}. What was shown is in ${p.name}/EXAMINED.md"])
+  }
+}
+
+pure func folder(path: string) -> string tests [("a/", "a"), ("./a", "a"), ("a", "a"), ("/x/a", "/x/a")] {
+  let p = if startsWith(path, "./") then substring(path, 2, length(path)) else path
+  if length(p) > 1 && substring(p, length(p) - 1, length(p)) == "/" then substring(p, 0, length(p) - 1) else p
+}
+
+export func makeHarness(s: Setup, h: Host, arguments: string) -> string ! {IO, FS, Process, Stream, Clock} {
+  let (recipe, objection) = match decode(arguments) { Ok(j) => (folder(trim(getOrElse(getString(j, "recipe"), ""))), trim(getOrElse(getString(j, "objection"), ""))), Err(_) => ("", "") }
+  started(s.json, "make_harness ${clip(recipe, 200)}", "AI, FS, Process", "")
+  if recipe == "" then "error: recipe must be the recipe's folder" else match from(recipe, "", s.ailang) {
+    Err(why) => "error: ${why}",
+    Ok((p, lines)) => match toExamine(recipe, p, s.ailang) {
+      Err(why) => "error: ${why}",
+      Ok(x) => {
+        let beyond = map(\n. "NOT EXAMINED: ${n}, because it uses more than files.", x.beyond)
+        let _ = mkdirAllResult("${s.session}.helpers")
+        let v = if listLength(x.tools) == 0 then { report: [], passed: true } else examined(s, h, "${s.session}.helpers/${p.name}.exams", x.place, x.tools, objection)
+        if v.passed then built(p, recipe, s.ailang, lines ++ v.report ++ beyond) else "error: ${join("\n", lines ++ v.report)}"
+      }
+    }
+  }
+}
